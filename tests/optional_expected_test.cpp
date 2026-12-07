@@ -1506,6 +1506,62 @@ TEST(SumtypeReviewRegressionsTest, VoidInspectErrorEmptyInheritanceImmovableAndN
         EXPECT_TRUE(er1 == m2);
         EXPECT_TRUE(m1 == er2);
     }
+
+    // Derived classes shadowing internal member names must not hijack deduced-this lookups.
+    {
+        struct DerivedOpt : loia::Optional<int> {
+            using loia::Optional<int>::Optional;
+            bool engaged_ = true;
+            int storage_ = 999;
+        };
+
+        static_assert(DerivedOpt{}.value_or(77) == 77);
+        static_assert(DerivedOpt{42}.value_or(77) == 42);
+        DerivedOpt d_empty;
+        EXPECT_EQ(d_empty.value_or(77), 77);
+        EXPECT_EQ(d_empty.or_else([] { return loia::Optional<int>(88); }), loia::Optional<int>(88));
+        DerivedOpt d_full(12);
+        EXPECT_EQ(*d_full, 12);
+        EXPECT_EQ(d_full.transform([](int v) { return v + 1; }), loia::Optional<int>(13));
+        EXPECT_EQ(d_full.filter([](int v) { return v > 10; }), loia::Optional<int>(12));
+
+        struct DerivedExp : loia::Expected<int, int> {
+            using loia::Expected<int, int>::Expected;
+
+            struct FakeStorage {
+                constexpr bool has_val() const noexcept { return true; }
+            } storage_;
+        };
+
+        static_assert(DerivedExp(loia::unexpect, 5).value_or(77) == 77);
+        static_assert(DerivedExp(loia::unexpect, 5).error() == 5);
+        static_assert(DerivedExp(loia::in_place, 19).value() == 19);
+
+        struct DerivedVoidExp : loia::Expected<void, int> {
+            using loia::Expected<void, int>::Expected;
+
+            struct FakeStorage {
+                constexpr bool has_val() const noexcept { return true; }
+            } storage_;
+        };
+
+        static_assert(DerivedVoidExp(loia::unexpect, 9).error() == 9);
+        static_assert(DerivedVoidExp(loia::unexpect, 9).error_or(1) == 9);
+
+        struct DerivedUnexp : loia::Unexpected<int> {
+            using loia::Unexpected<int>::Unexpected;
+            int err_ = 999;
+        };
+
+        static_assert(DerivedUnexp(3).error() == 3);
+
+        struct DerivedOk : loia::Ok<int> {
+            using loia::Ok<int>::Ok;
+            int val_ = 999;
+        };
+
+        static_assert(DerivedOk(4).value() == 4);
+    }
 }
 
 } // namespace
