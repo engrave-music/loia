@@ -61,6 +61,29 @@ struct OptionalTransformTag {};
 
 struct OptionalLayoutAccess;
 
+template <class Self>
+inline constexpr bool is_rvalue_self_v = !is_lvalue_reference_v<Self> && !is_const_v<remove_reference_t<Self>>;
+
+template <class Self, class U>
+using like_t = conditional_t<is_lvalue_reference_v<Self>, conditional_t<is_const_v<remove_reference_t<Self>>, const U &, U &>,
+                             conditional_t<is_const_v<remove_reference_t<Self>>, const U &&, U &&>>;
+
+template <class Self, class U>
+[[nodiscard]] constexpr like_t<Self, remove_reference_t<U>> forward_like(U &&x) noexcept {
+    return static_cast<like_t<Self, remove_reference_t<U>>>(x);
+}
+
+template <class Self, class U>
+using move_or_cref_t = conditional_t<is_rvalue_self_v<Self>, U &&, const U &>;
+
+template <class Self, class U>
+[[nodiscard]] constexpr move_or_cref_t<Self, remove_reference_t<U>> move_or_cref(U &&x) noexcept {
+    return static_cast<move_or_cref_t<Self, remove_reference_t<U>>>(x);
+}
+
+template <class Self, class U>
+using inspect_ref_t = conditional_t<is_lvalue_reference_v<Self> && !is_const_v<remove_reference_t<Self>>, U &, const U &>;
+
 // Empty-base storage for stateless non-final empty T: allows [[no_unique_address]] to
 // overlap storage_ with engaged_, yielding sizeof(Optional<Empty>) == 1 on both MSVC and Itanium ABIs.
 template <class T, bool UseEmptyOpt = (is_stateless_empty_v<T> && !is_final_v<T>)>
@@ -290,68 +313,29 @@ public:
         return loia::addressof(storage_.ref());
     }
 
-    [[nodiscard]] constexpr T &operator*() & noexcept {
-        detail::debug_assert(engaged_);
-        return storage_.ref();
+    template <class Self>
+    [[nodiscard]] constexpr detail::like_t<Self, T> operator*(this Self &&self) noexcept {
+        detail::debug_assert(self.engaged_);
+        return detail::forward_like<Self>(self.storage_.ref());
     }
 
-    [[nodiscard]] constexpr const T &operator*() const & noexcept {
-        detail::debug_assert(engaged_);
-        return storage_.ref();
+    template <class Self>
+    [[nodiscard]] constexpr detail::like_t<Self, T> value(this Self &&self) noexcept {
+        if (!self.engaged_) __builtin_trap();
+        return detail::forward_like<Self>(self.storage_.ref());
     }
 
-    [[nodiscard]] constexpr T &&operator*() && noexcept {
-        detail::debug_assert(engaged_);
-        return loia::move(storage_.ref());
+    template <class U, class Self>
+        requires((detail::is_rvalue_self_v<Self> ? is_move_constructible_v<T> : is_copy_constructible_v<T>) && is_convertible_v<U &&, T>)
+    [[nodiscard]] constexpr T value_or(this Self &&self, U &&default_val) {
+        return self.engaged_ ? detail::move_or_cref<Self>(self.storage_.ref()) : static_cast<T>(loia::forward<U>(default_val));
     }
 
-    [[nodiscard]] constexpr const T &&operator*() const && noexcept {
-        detail::debug_assert(engaged_);
-        return loia::move(storage_.ref());
-    }
-
-    [[nodiscard]] constexpr T &value() & noexcept {
-        if (!engaged_) __builtin_trap();
-        return storage_.ref();
-    }
-
-    [[nodiscard]] constexpr const T &value() const & noexcept {
-        if (!engaged_) __builtin_trap();
-        return storage_.ref();
-    }
-
-    [[nodiscard]] constexpr T &&value() && noexcept {
-        if (!engaged_) __builtin_trap();
-        return loia::move(storage_.ref());
-    }
-
-    [[nodiscard]] constexpr const T &&value() const && noexcept {
-        if (!engaged_) __builtin_trap();
-        return loia::move(storage_.ref());
-    }
-
-    template <class U>
-        requires(is_copy_constructible_v<T> && is_convertible_v<U &&, T>)
-    [[nodiscard]] constexpr T value_or(U &&default_val) const & {
-        return engaged_ ? storage_.ref() : static_cast<T>(loia::forward<U>(default_val));
-    }
-
-    template <class U>
-        requires(is_move_constructible_v<T> && is_convertible_v<U &&, T>)
-    [[nodiscard]] constexpr T value_or(U &&default_val) && {
-        return engaged_ ? loia::move(storage_.ref()) : static_cast<T>(loia::forward<U>(default_val));
-    }
-
-    template <class F>
-        requires(is_copy_constructible_v<T> && Invocable<F> && is_convertible_v<invoke_result_t<F>, T>)
-    [[nodiscard]] constexpr T value_or_else(F &&f) const & {
-        return engaged_ ? storage_.ref() : static_cast<T>(loia::invoke(loia::forward<F>(f)));
-    }
-
-    template <class F>
-        requires(is_move_constructible_v<T> && Invocable<F> && is_convertible_v<invoke_result_t<F>, T>)
-    [[nodiscard]] constexpr T value_or_else(F &&f) && {
-        return engaged_ ? loia::move(storage_.ref()) : static_cast<T>(loia::invoke(loia::forward<F>(f)));
+    template <class F, class Self>
+        requires((detail::is_rvalue_self_v<Self> ? is_move_constructible_v<T> : is_copy_constructible_v<T>) && Invocable<F> &&
+                 is_convertible_v<invoke_result_t<F>, T>)
+    [[nodiscard]] constexpr T value_or_else(this Self &&self, F &&f) {
+        return self.engaged_ ? detail::move_or_cref<Self>(self.storage_.ref()) : static_cast<T>(loia::invoke(loia::forward<F>(f)));
     }
 
     [[nodiscard]] constexpr Optional take() noexcept
@@ -421,186 +405,73 @@ public:
 
     // Monadic operations.
 
-    template <class F>
-        requires detail::OptionalAndThenFn<F, T &>
-    [[nodiscard]] constexpr auto and_then(F &&f) & {
-        using Result = remove_cvref_t<invoke_result_t<F, T &>>;
-        return engaged_ ? loia::invoke(loia::forward<F>(f), storage_.ref()) : Result{};
+    template <class F, class Self>
+        requires detail::OptionalAndThenFn<F, detail::like_t<Self, T>>
+    [[nodiscard]] constexpr auto and_then(this Self &&self, F &&f) {
+        using Result = remove_cvref_t<invoke_result_t<F, detail::like_t<Self, T>>>;
+        return self.engaged_ ? loia::invoke(loia::forward<F>(f), detail::forward_like<Self>(self.storage_.ref())) : Result{};
     }
 
-    template <class F>
-        requires detail::OptionalAndThenFn<F, const T &>
-    [[nodiscard]] constexpr auto and_then(F &&f) const & {
-        using Result = remove_cvref_t<invoke_result_t<F, const T &>>;
-        return engaged_ ? loia::invoke(loia::forward<F>(f), storage_.ref()) : Result{};
-    }
-
-    template <class F>
-        requires detail::OptionalAndThenFn<F, T &&>
-    [[nodiscard]] constexpr auto and_then(F &&f) && {
-        using Result = remove_cvref_t<invoke_result_t<F, T &&>>;
-        return engaged_ ? loia::invoke(loia::forward<F>(f), loia::move(storage_.ref())) : Result{};
-    }
-
-    template <class F>
-        requires detail::OptionalAndThenFn<F, const T &&>
-    [[nodiscard]] constexpr auto and_then(F &&f) const && {
-        using Result = remove_cvref_t<invoke_result_t<F, const T &&>>;
-        return engaged_ ? loia::invoke(loia::forward<F>(f), loia::move(storage_.ref())) : Result{};
-    }
-
-    template <class F>
-        requires detail::OptionalTransformFn<F, T &>
-    [[nodiscard]] constexpr auto transform(F &&f) & {
-        using U = remove_cv_t<invoke_result_t<F, T &>>;
-        if (!engaged_) return Optional<U>{};
+    template <class F, class Self>
+        requires detail::OptionalTransformFn<F, detail::like_t<Self, T>>
+    [[nodiscard]] constexpr auto transform(this Self &&self, F &&f) {
+        using U = remove_cv_t<invoke_result_t<F, detail::like_t<Self, T>>>;
+        if (!self.engaged_) return Optional<U>{};
         if constexpr (is_void_v<U>) {
-            loia::invoke(loia::forward<F>(f), storage_.ref());
+            loia::invoke(loia::forward<F>(f), detail::forward_like<Self>(self.storage_.ref()));
             return Optional<U>(in_place);
         } else {
-            return Optional<U>(detail::OptionalTransformTag{}, loia::forward<F>(f), storage_.ref());
+            return Optional<U>(detail::OptionalTransformTag{}, loia::forward<F>(f), detail::forward_like<Self>(self.storage_.ref()));
         }
     }
 
-    template <class F>
-        requires detail::OptionalTransformFn<F, const T &>
-    [[nodiscard]] constexpr auto transform(F &&f) const & {
-        using U = remove_cv_t<invoke_result_t<F, const T &>>;
-        if (!engaged_) return Optional<U>{};
-        if constexpr (is_void_v<U>) {
-            loia::invoke(loia::forward<F>(f), storage_.ref());
-            return Optional<U>(in_place);
-        } else {
-            return Optional<U>(detail::OptionalTransformTag{}, loia::forward<F>(f), storage_.ref());
-        }
+    template <class F, class Self>
+        requires((detail::is_rvalue_self_v<Self> ? is_move_constructible_v<T> : is_copy_constructible_v<T>) &&
+                 detail::OptionalOrElseFn<F, Optional>)
+    [[nodiscard]] constexpr Optional or_else(this Self &&self, F &&f) {
+        return self.engaged_ ? detail::move_or_cref<Self>(self) : loia::invoke(loia::forward<F>(f));
     }
 
-    template <class F>
-        requires detail::OptionalTransformFn<F, T &&>
-    [[nodiscard]] constexpr auto transform(F &&f) && {
-        using U = remove_cv_t<invoke_result_t<F, T &&>>;
-        if (!engaged_) return Optional<U>{};
-        if constexpr (is_void_v<U>) {
-            loia::invoke(loia::forward<F>(f), loia::move(storage_.ref()));
-            return Optional<U>(in_place);
-        } else {
-            return Optional<U>(detail::OptionalTransformTag{}, loia::forward<F>(f), loia::move(storage_.ref()));
-        }
-    }
-
-    template <class F>
-        requires detail::OptionalTransformFn<F, const T &&>
-    [[nodiscard]] constexpr auto transform(F &&f) const && {
-        using U = remove_cv_t<invoke_result_t<F, const T &&>>;
-        if (!engaged_) return Optional<U>{};
-        if constexpr (is_void_v<U>) {
-            loia::invoke(loia::forward<F>(f), loia::move(storage_.ref()));
-            return Optional<U>(in_place);
-        } else {
-            return Optional<U>(detail::OptionalTransformTag{}, loia::forward<F>(f), loia::move(storage_.ref()));
-        }
-    }
-
-    template <class F>
-        requires(is_copy_constructible_v<T> && detail::OptionalOrElseFn<F, Optional>)
-    [[nodiscard]] constexpr Optional or_else(F &&f) const & {
-        return engaged_ ? *this : loia::invoke(loia::forward<F>(f));
-    }
-
-    template <class F>
-        requires(is_move_constructible_v<T> && detail::OptionalOrElseFn<F, Optional>)
-    [[nodiscard]] constexpr Optional or_else(F &&f) && {
-        return engaged_ ? loia::move(*this) : loia::invoke(loia::forward<F>(f));
-    }
-
-    template <class Pred>
-        requires(is_copy_constructible_v<T> && Invocable<Pred, const T &> && ConvertibleTo<invoke_result_t<Pred, const T &>, bool>)
-    [[nodiscard]] constexpr Optional filter(Pred &&pred) const & {
-        if (engaged_ && static_cast<bool>(loia::invoke(loia::forward<Pred>(pred), storage_.ref()))) {
-            return *this;
+    template <class Pred, class Self>
+        requires((detail::is_rvalue_self_v<Self> ? is_move_constructible_v<T> : is_copy_constructible_v<T>) && Invocable<Pred, const T &> &&
+                 ConvertibleTo<invoke_result_t<Pred, const T &>, bool>)
+    [[nodiscard]] constexpr Optional filter(this Self &&self, Pred &&pred) {
+        if (self.engaged_ && static_cast<bool>(loia::invoke(loia::forward<Pred>(pred), static_cast<const T &>(self.storage_.ref())))) {
+            return detail::move_or_cref<Self>(self);
         }
         return nullopt;
     }
 
-    template <class Pred>
-        requires(is_move_constructible_v<T> && Invocable<Pred, const T &> && ConvertibleTo<invoke_result_t<Pred, const T &>, bool>)
-    [[nodiscard]] constexpr Optional filter(Pred &&pred) && {
-        if (engaged_ && static_cast<bool>(loia::invoke(loia::forward<Pred>(pred), static_cast<const T &>(storage_.ref())))) {
-            return loia::move(*this);
+    template <class F, class Self>
+        requires(Invocable<F, detail::inspect_ref_t<Self, T>>)
+    constexpr Self &&inspect(this Self &&self, F &&f) {
+        if (self.engaged_) {
+            loia::invoke(loia::forward<F>(f), static_cast<detail::inspect_ref_t<Self, T>>(self.storage_.ref()));
         }
-        return nullopt;
+        return loia::forward<Self>(self);
     }
 
-    template <class F>
-        requires(Invocable<F, T &>)
-    constexpr Optional &inspect(F &&f) & {
-        if (engaged_) {
-            loia::invoke(loia::forward<F>(f), storage_.ref());
-        }
-        return *this;
-    }
-
-    template <class F>
-        requires(Invocable<F, const T &>)
-    constexpr const Optional &inspect(F &&f) const & {
-        if (engaged_) {
-            loia::invoke(loia::forward<F>(f), storage_.ref());
-        }
-        return *this;
-    }
-
-    template <class F>
-        requires(Invocable<F, const T &>)
-    constexpr Optional &&inspect(F &&f) && {
-        if (engaged_) {
-            loia::invoke(loia::forward<F>(f), static_cast<const T &>(storage_.ref()));
-        }
-        return loia::move(*this);
-    }
-
-    template <class F>
-        requires(Invocable<F, const T &>)
-    constexpr const Optional &&inspect(F &&f) const && {
-        if (engaged_) {
-            loia::invoke(loia::forward<F>(f), static_cast<const T &>(storage_.ref()));
-        }
-        return loia::move(*this);
-    }
-
-    [[nodiscard]] constexpr T flatten() const &
-        requires(detail::is_optional_v<T> && is_copy_constructible_v<T>)
+    template <class Self>
+    [[nodiscard]] constexpr T flatten(this Self &&self)
+        requires(detail::is_optional_v<T> && (detail::is_rvalue_self_v<Self> ? is_move_constructible_v<T> : is_copy_constructible_v<T>) )
     {
-        return engaged_ ? storage_.ref() : T{};
+        return self.engaged_ ? detail::move_or_cref<Self>(self.storage_.ref()) : T{};
     }
 
-    [[nodiscard]] constexpr T flatten() &&
-        requires(detail::is_optional_v<T> && is_move_constructible_v<T>)
-    {
-        return engaged_ ? loia::move(storage_.ref()) : T{};
-    }
-
-    template <class E>
-        requires(is_copy_constructible_v<T>)
-    [[nodiscard]] constexpr Expected<T, decay_t<E>> ok_or(E &&err) const & {
+    template <class E, class Self>
+        requires(detail::is_rvalue_self_v<Self> ? is_move_constructible_v<T> : is_copy_constructible_v<T>)
+    [[nodiscard]] constexpr Expected<T, decay_t<E>> ok_or(this Self &&self, E &&err) {
         using ErrT = decay_t<E>;
-        if (engaged_) return Expected<T, ErrT>(in_place, storage_.ref());
+        if (self.engaged_) return Expected<T, ErrT>(in_place, detail::move_or_cref<Self>(self.storage_.ref()));
         return Expected<T, ErrT>(unexpect, loia::forward<E>(err));
     }
 
-    template <class E>
-        requires(is_move_constructible_v<T>)
-    [[nodiscard]] constexpr Expected<T, decay_t<E>> ok_or(E &&err) && {
-        using ErrT = decay_t<E>;
-        if (engaged_) return Expected<T, ErrT>(in_place, loia::move(storage_.ref()));
-        return Expected<T, ErrT>(unexpect, loia::forward<E>(err));
-    }
-
-    template <class F>
-        requires(is_copy_constructible_v<T> && Invocable<F>)
-    [[nodiscard]] constexpr auto ok_or_else(F &&f) const & {
+    template <class F, class Self>
+        requires((detail::is_rvalue_self_v<Self> ? is_move_constructible_v<T> : is_copy_constructible_v<T>) && Invocable<F>)
+    [[nodiscard]] constexpr auto ok_or_else(this Self &&self, F &&f) {
         using RawErr = invoke_result_t<F>;
         using ErrT = conditional_t<is_void_v<RawErr>, void, decay_t<RawErr>>;
-        if (engaged_) return Expected<T, ErrT>(in_place, storage_.ref());
+        if (self.engaged_) return Expected<T, ErrT>(in_place, detail::move_or_cref<Self>(self.storage_.ref()));
         if constexpr (is_void_v<ErrT>) {
             loia::invoke(loia::forward<F>(f));
             return Expected<T, ErrT>(unexpect);
@@ -609,32 +480,21 @@ public:
         }
     }
 
-    template <class F>
-        requires(is_move_constructible_v<T> && Invocable<F>)
-    [[nodiscard]] constexpr auto ok_or_else(F &&f) && {
-        using RawErr = invoke_result_t<F>;
-        using ErrT = conditional_t<is_void_v<RawErr>, void, decay_t<RawErr>>;
-        if (engaged_) return Expected<T, ErrT>(in_place, loia::move(storage_.ref()));
-        if constexpr (is_void_v<ErrT>) {
-            loia::invoke(loia::forward<F>(f));
-            return Expected<T, ErrT>(unexpect);
-        } else {
-            return Expected<T, ErrT>(unexpect, loia::invoke(loia::forward<F>(f)));
-        }
-    }
-
-    [[nodiscard]] constexpr auto transpose() const &
+    template <class Self>
+    [[nodiscard]] constexpr auto transpose(this Self &&self)
         requires(detail::OptionalExpectedParts<T>::is_expected)
     {
         using ValT = typename detail::OptionalExpectedParts<T>::val_t;
         using ErrT = typename detail::OptionalExpectedParts<T>::err_t;
         using Out = Expected<Optional<ValT>, ErrT>;
-        if (!engaged_) return Out(in_place, nullopt);
-        if (storage_.ref().has_value()) {
+        if (!self.engaged_) return Out(in_place, nullopt);
+        if (self.storage_.ref().has_value()) {
             if constexpr (is_void_v<ValT>) {
                 return Out(in_place, in_place);
+            } else if constexpr (is_lvalue_reference_v<ValT> || !detail::is_rvalue_self_v<Self>) {
+                return Out(in_place, in_place, *self.storage_.ref());
             } else {
-                return Out(in_place, in_place, *storage_.ref());
+                return Out(in_place, in_place, loia::move(*self.storage_.ref()));
             }
         }
         if constexpr (is_never_v<ErrT>) {
@@ -642,32 +502,7 @@ public:
         } else if constexpr (is_void_v<ErrT>) {
             return Out(unexpect);
         } else {
-            return Out(unexpect, storage_.ref().error());
-        }
-    }
-
-    [[nodiscard]] constexpr auto transpose() &&
-        requires(detail::OptionalExpectedParts<T>::is_expected)
-    {
-        using ValT = typename detail::OptionalExpectedParts<T>::val_t;
-        using ErrT = typename detail::OptionalExpectedParts<T>::err_t;
-        using Out = Expected<Optional<ValT>, ErrT>;
-        if (!engaged_) return Out(in_place, nullopt);
-        if (storage_.ref().has_value()) {
-            if constexpr (is_void_v<ValT>) {
-                return Out(in_place, in_place);
-            } else if constexpr (is_lvalue_reference_v<ValT>) {
-                return Out(in_place, in_place, *storage_.ref());
-            } else {
-                return Out(in_place, in_place, loia::move(*storage_.ref()));
-            }
-        }
-        if constexpr (is_never_v<ErrT>) {
-            loia::unreachable();
-        } else if constexpr (is_void_v<ErrT>) {
-            return Out(unexpect);
-        } else {
-            return Out(unexpect, loia::move(storage_.ref()).error());
+            return Out(unexpect, detail::move_or_cref<Self>(self.storage_.ref()).error());
         }
     }
 
@@ -1032,45 +867,20 @@ template <class T>
 Optional(T) -> Optional<T>;
 
 template <class T, class U>
-    requires(!is_void_v<T> && !is_void_v<U> && NothrowEqComparable<T, U>)
+    requires((is_void_v<T> && is_void_v<U>) || (!is_void_v<T> && !is_void_v<U> && NothrowEqComparable<T, U>) )
 [[nodiscard]] constexpr bool operator==(const Optional<T> &lhs, const Optional<U> &rhs) noexcept {
     if (lhs.has_value() != rhs.has_value()) return false;
-    return !lhs.has_value() ||
-           static_cast<bool>(static_cast<const remove_reference_t<T> &>(*lhs) == static_cast<const remove_reference_t<U> &>(*rhs));
-}
-
-[[nodiscard]] constexpr bool operator==(const Optional<void> &lhs, const Optional<void> &rhs) noexcept {
-    return lhs.has_value() == rhs.has_value();
-}
-
-[[nodiscard]] constexpr bool operator!=(const Optional<void> &lhs, const Optional<void> &rhs) noexcept {
-    return lhs.has_value() != rhs.has_value();
-}
-
-template <class T, class U>
-    requires(!is_void_v<T> && !is_void_v<U> && NothrowEqComparable<T, U>)
-[[nodiscard]] constexpr bool operator!=(const Optional<T> &lhs, const Optional<U> &rhs) noexcept {
-    return !(lhs == rhs);
+    if constexpr (is_void_v<T>) {
+        return true;
+    } else {
+        return !lhs.has_value() ||
+               static_cast<bool>(static_cast<const remove_reference_t<T> &>(*lhs) == static_cast<const remove_reference_t<U> &>(*rhs));
+    }
 }
 
 template <class T>
 [[nodiscard]] constexpr bool operator==(const Optional<T> &opt, NullOptT) noexcept {
     return !opt.has_value();
-}
-
-template <class T>
-[[nodiscard]] constexpr bool operator==(NullOptT, const Optional<T> &opt) noexcept {
-    return !opt.has_value();
-}
-
-template <class T>
-[[nodiscard]] constexpr bool operator!=(const Optional<T> &opt, NullOptT) noexcept {
-    return opt.has_value();
-}
-
-template <class T>
-[[nodiscard]] constexpr bool operator!=(NullOptT, const Optional<T> &opt) noexcept {
-    return opt.has_value();
 }
 
 template <class T, class U>
@@ -1083,18 +893,6 @@ template <class T, class U>
     requires(!is_void_v<U> && !detail::is_optional_v<T> && !SameAs<T, NullOptT> && NothrowEqComparable<T, U>)
 [[nodiscard]] constexpr bool operator==(const T &val, const Optional<U> &opt) noexcept {
     return opt.has_value() && static_cast<bool>(val == static_cast<const remove_reference_t<U> &>(*opt));
-}
-
-template <class T, class U>
-    requires(!is_void_v<T> && !detail::is_optional_v<U> && !SameAs<U, NullOptT> && NothrowEqComparable<T, U>)
-[[nodiscard]] constexpr bool operator!=(const Optional<T> &opt, const U &val) noexcept {
-    return !(opt == val);
-}
-
-template <class T, class U>
-    requires(!is_void_v<U> && !detail::is_optional_v<T> && !SameAs<T, NullOptT> && NothrowEqComparable<T, U>)
-[[nodiscard]] constexpr bool operator!=(const T &val, const Optional<U> &opt) noexcept {
-    return !(val == opt);
 }
 
 template <class T>

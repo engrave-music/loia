@@ -70,13 +70,20 @@ inline constexpr f32 kDefaultMaxLoadFactor = 0.8f;
     return b;
 }
 
-[[nodiscard]] inline HashBucket *alloc_zeroed_buckets(usize count) noexcept {
-    if (count == 0) return nullptr;
-    HashBucket *p = loia::alloc_array<HashBucket>(count);
-    if (!p) loia::oom_abort();
-    loia::mem_set(p, 0, count * sizeof(HashBucket));
-    return p;
+struct HashProbeResult {
+    usize bucket_idx;
+    u32 dist_and_fp;
+    bool found;
+};
+
+[[nodiscard]] constexpr u32 dist_and_fp_from_hash(u64 h) noexcept {
+    return HashBucket::kDistInc | static_cast<u32>(h & HashBucket::kFingerprintMask);
 }
+
+[[nodiscard]] HashBucket *alloc_zeroed_buckets(usize count) noexcept;
+[[nodiscard]] HashProbeResult find_insert_spot_for_new(const HashBucket *buckets, usize mask, u32 shift, u64 h) noexcept;
+void place_and_shift_up_in(HashBucket *buckets, usize mask, HashBucket bucket, usize idx) noexcept;
+void erase_bucket_at(HashBucket *buckets, usize mask, usize idx) noexcept;
 
 template <class T>
 consteval bool is_nothrow_swap_hash_functor() noexcept {
@@ -172,11 +179,7 @@ struct DenseHashCore {
     using hasher = H;
     using key_equal = Eq;
 
-    struct ProbeResult {
-        usize bucket_idx;
-        u32 dist_and_fp;
-        bool found;
-    };
+    using ProbeResult = HashProbeResult;
 
     DenseHashCore() noexcept(is_nothrow_default_constructible_v<H> && is_nothrow_default_constructible_v<Eq>) = default;
 
@@ -263,17 +266,13 @@ struct DenseHashCore {
         }
     }
 
-    [[nodiscard]] static constexpr u32 dist_and_fp_from_hash(u64 h) noexcept {
-        return HashBucket::kDistInc | static_cast<u32>(h & HashBucket::kFingerprintMask);
-    }
-
     [[nodiscard]] constexpr usize bucket_idx_from_hash(u64 h) const noexcept { return static_cast<usize>(h >> shift_); }
 
     template <class KArg>
     [[nodiscard]] usize find_value_idx(const KArg &k) const noexcept {
         if (bucket_count_ == 0) return kHashNotFound;
         const u64 h = mixed_hash(k);
-        u32 dist_and_fp = dist_and_fp_from_hash(h);
+        u64 dist_and_fp = dist_and_fp_from_hash(h);
         usize idx = bucket_idx_from_hash(h);
         while (true) {
             const HashBucket b = buckets_[idx];
@@ -284,7 +283,6 @@ struct DenseHashCore {
             } else if (dist_and_fp > b.dist_and_fingerprint) {
                 return kHashNotFound;
             }
-            if (dist_and_fp >= HashBucket::kMaxDistAndFp) __builtin_trap();
             dist_and_fp += HashBucket::kDistInc;
             idx = (idx + 1) & bucket_mask_;
         }
@@ -307,24 +305,7 @@ struct DenseHashCore {
     }
 
     [[nodiscard]] ProbeResult find_insert_spot_for_new(u64 h) const noexcept {
-        u32 dist_and_fp = dist_and_fp_from_hash(h);
-        usize idx = bucket_idx_from_hash(h);
-        while (dist_and_fp <= buckets_[idx].dist_and_fingerprint) {
-            if (dist_and_fp >= HashBucket::kMaxDistAndFp) __builtin_trap();
-            dist_and_fp += HashBucket::kDistInc;
-            idx = (idx + 1) & bucket_mask_;
-        }
-        return ProbeResult{idx, dist_and_fp, false};
-    }
-
-    static void place_and_shift_up_in(HashBucket *buckets, usize mask, HashBucket bucket, usize idx) noexcept {
-        while (buckets[idx].dist_and_fingerprint != 0) {
-            loia::swap(bucket, buckets[idx]);
-            if (bucket.dist_and_fingerprint >= HashBucket::kMaxDistAndFp) __builtin_trap();
-            bucket.dist_and_fingerprint += HashBucket::kDistInc;
-            idx = (idx + 1) & mask;
-        }
-        buckets[idx] = bucket;
+        return detail::find_insert_spot_for_new(buckets_, bucket_mask_, shift_, h);
     }
 
     void place_and_shift_up(HashBucket bucket, usize idx) noexcept { place_and_shift_up_in(buckets_, bucket_mask_, bucket, idx); }
@@ -347,14 +328,8 @@ struct DenseHashCore {
         const usize n = values_.size();
         for (usize i = 0; i < n; ++i) {
             const u64 h = mixed_hash(extract_key(values_[i]));
-            u32 dist_and_fp = dist_and_fp_from_hash(h);
-            usize idx = static_cast<usize>(h >> new_shift);
-            while (dist_and_fp <= new_buckets[idx].dist_and_fingerprint) {
-                if (dist_and_fp >= HashBucket::kMaxDistAndFp) __builtin_trap();
-                dist_and_fp += HashBucket::kDistInc;
-                idx = (idx + 1) & new_mask;
-            }
-            place_and_shift_up_in(new_buckets, new_mask, HashBucket{dist_and_fp, static_cast<u32>(i)}, idx);
+            const auto spot = detail::find_insert_spot_for_new(new_buckets, new_mask, new_shift, h);
+            place_and_shift_up_in(new_buckets, new_mask, HashBucket{spot.dist_and_fp, static_cast<u32>(i)}, spot.bucket_idx);
         }
         if (buckets_) {
             loia::free_array(buckets_, bucket_count_);
@@ -420,26 +395,16 @@ struct DenseHashCore {
         }
     }
 
-    void erase_bucket_at(usize idx) noexcept {
-        usize next_idx = (idx + 1) & bucket_mask_;
-        while (buckets_[next_idx].dist_and_fingerprint >= HashBucket::kDistInc * 2U) {
-            buckets_[idx] = HashBucket{buckets_[next_idx].dist_and_fingerprint - HashBucket::kDistInc, buckets_[next_idx].value_idx};
-            idx = next_idx;
-            next_idx = (next_idx + 1) & bucket_mask_;
-        }
-        buckets_[idx] = HashBucket{0, 0};
-    }
-
     void erase_at_bucket_and_value(usize bucket_idx, usize value_idx) noexcept {
         const usize last_idx = values_.size() - 1;
         if (value_idx == last_idx) {
-            erase_bucket_at(bucket_idx);
+            detail::erase_bucket_at(buckets_, bucket_mask_, bucket_idx);
             values_.pop_back();
             return;
         }
         const u64 moved_h = mixed_hash(extract_key(values_[last_idx]));
         values_.swap_remove(value_idx);
-        erase_bucket_at(bucket_idx);
+        detail::erase_bucket_at(buckets_, bucket_mask_, bucket_idx);
         usize idx = bucket_idx_from_hash(moved_h);
         const u32 old_last = static_cast<u32>(last_idx);
         while (buckets_[idx].dist_and_fingerprint == 0 || buckets_[idx].value_idx != old_last) {
@@ -603,11 +568,7 @@ struct SegmentedHashCore {
         [[nodiscard]] void *raw_slot(usize i) noexcept { return static_cast<void *>(storage + i * sizeof(ValueType)); }
     };
 
-    struct ProbeResult {
-        usize bucket_idx;
-        u32 dist_and_fp;
-        bool found;
-    };
+    using ProbeResult = HashProbeResult;
 
     struct SlotHandle {
         u32 slot_idx;
@@ -750,17 +711,13 @@ struct SegmentedHashCore {
         }
     }
 
-    [[nodiscard]] static constexpr u32 dist_and_fp_from_hash(u64 h) noexcept {
-        return HashBucket::kDistInc | static_cast<u32>(h & HashBucket::kFingerprintMask);
-    }
-
     [[nodiscard]] constexpr usize bucket_idx_from_hash(u64 h) const noexcept { return static_cast<usize>(h >> shift_); }
 
     template <class KArg>
     [[nodiscard]] usize find_slot_idx(const KArg &k) const noexcept {
         if (bucket_count_ == 0) return kHashNotFound;
         const u64 h = mixed_hash(k);
-        u32 dist_and_fp = dist_and_fp_from_hash(h);
+        u64 dist_and_fp = dist_and_fp_from_hash(h);
         usize idx = bucket_idx_from_hash(h);
         while (true) {
             const HashBucket b = buckets_[idx];
@@ -771,7 +728,6 @@ struct SegmentedHashCore {
             } else if (dist_and_fp > b.dist_and_fingerprint) {
                 return kHashNotFound;
             }
-            if (dist_and_fp >= HashBucket::kMaxDistAndFp) __builtin_trap();
             dist_and_fp += HashBucket::kDistInc;
             idx = (idx + 1) & bucket_mask_;
         }
@@ -794,14 +750,7 @@ struct SegmentedHashCore {
     }
 
     [[nodiscard]] ProbeResult find_insert_spot_for_new(u64 h) const noexcept {
-        u32 dist_and_fp = dist_and_fp_from_hash(h);
-        usize idx = bucket_idx_from_hash(h);
-        while (dist_and_fp <= buckets_[idx].dist_and_fingerprint) {
-            if (dist_and_fp >= HashBucket::kMaxDistAndFp) __builtin_trap();
-            dist_and_fp += HashBucket::kDistInc;
-            idx = (idx + 1) & bucket_mask_;
-        }
-        return ProbeResult{idx, dist_and_fp, false};
+        return detail::find_insert_spot_for_new(buckets_, bucket_mask_, shift_, h);
     }
 
     [[nodiscard]] SlotHandle acquire_slot() noexcept {
@@ -829,8 +778,7 @@ struct SegmentedHashCore {
         }
         segments_[sh.seg_idx]->live_mask |= (u64(1) << sh.in_block);
         ++size_;
-        DenseHashCore<K, ValueType, IsMap, H, Eq>::place_and_shift_up_in(buckets_, bucket_mask_, HashBucket{dist_and_fp, sh.slot_idx},
-                                                                         bucket_idx);
+        place_and_shift_up_in(buckets_, bucket_mask_, HashBucket{dist_and_fp, sh.slot_idx}, bucket_idx);
     }
 
     void rehash_buckets(usize new_bucket_count) noexcept {
@@ -857,15 +805,8 @@ struct SegmentedHashCore {
                 mask &= mask - 1;
                 const u32 slot_idx = static_cast<u32>((s << kBlockShift) | bit);
                 const u64 h = mixed_hash(extract_key(*seg->slot_ptr(bit)));
-                u32 dist_and_fp = dist_and_fp_from_hash(h);
-                usize idx = static_cast<usize>(h >> new_shift);
-                while (dist_and_fp <= new_buckets[idx].dist_and_fingerprint) {
-                    if (dist_and_fp >= HashBucket::kMaxDistAndFp) __builtin_trap();
-                    dist_and_fp += HashBucket::kDistInc;
-                    idx = (idx + 1) & new_mask;
-                }
-                DenseHashCore<K, ValueType, IsMap, H, Eq>::place_and_shift_up_in(new_buckets, new_mask, HashBucket{dist_and_fp, slot_idx},
-                                                                                 idx);
+                const auto spot = detail::find_insert_spot_for_new(new_buckets, new_mask, new_shift, h);
+                place_and_shift_up_in(new_buckets, new_mask, HashBucket{spot.dist_and_fp, slot_idx}, spot.bucket_idx);
             }
         }
         if (buckets_) {
@@ -944,18 +885,8 @@ struct SegmentedHashCore {
         }
     }
 
-    void erase_bucket_at(usize idx) noexcept {
-        usize next_idx = (idx + 1) & bucket_mask_;
-        while (buckets_[next_idx].dist_and_fingerprint >= HashBucket::kDistInc * 2U) {
-            buckets_[idx] = HashBucket{buckets_[next_idx].dist_and_fingerprint - HashBucket::kDistInc, buckets_[next_idx].value_idx};
-            idx = next_idx;
-            next_idx = (next_idx + 1) & bucket_mask_;
-        }
-        buckets_[idx] = HashBucket{0, 0};
-    }
-
     void erase_at_bucket_and_slot(usize bucket_idx, u32 slot_idx) noexcept {
-        erase_bucket_at(bucket_idx);
+        detail::erase_bucket_at(buckets_, bucket_mask_, bucket_idx);
         const usize seg_idx = static_cast<usize>(slot_idx) >> kBlockShift;
         const u32 in_block = static_cast<u32>(slot_idx & kBlockMask);
         Segment *seg = segments_[seg_idx];

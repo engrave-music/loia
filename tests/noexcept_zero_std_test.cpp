@@ -1003,5 +1003,27 @@ int main() {
         if (!once || !once.is_inline() || loia::move(once)() != 42 || static_cast<bool>(once)) return 138;
     }
 
+    // Bit, BitSet, ASCII, ReverseIterator, hex-float charconv, and new utility/algo/math APIs under zero std.
+    {
+        static_assert(loia::popcount(loia::u32{0b101101u}) == 4);
+        static_assert(loia::countr_zero(loia::u64{0x80u}) == 7);
+        static_assert(loia::TriviallyRelocatable<loia::BitSet<70>>);
+        loia::BitSet<70> bs;
+        bs.set(3);
+        bs.set(67);
+        if (bs.count() != 2 || bs.find_first() != loia::Optional<loia::usize>(3) || bs.find_next(3) != loia::Optional<loia::usize>(67) ||
+            bs.find_next(67).has_value()) {
+            return 139;
+        }
+        if (!loia::is_ascii_xdigit('F') || loia::to_ascii_lower('Z') != 'z') return 140;
+        const auto hx = loia::from_chars_hex<loia::f64>("1.8p+1");
+        if (!hx.is_ok() || *hx != 3.0) return 141;
+        loia::Array<int, 4> arr{3, 1, 4, 2};
+        loia::ReverseIterator<int *> rb(arr.end());
+        if (*rb != 2 || rb[3] != 3) return 142;
+        if (loia::mem_cmp("abc", "abc", 3) != 0 || loia::cstr_len("abc") != 3) return 143;
+        if (loia::accumulate(arr.begin(), arr.end(), 0) != 10) return 144;
+    }
+
     return 0;
 }

@@ -1,6 +1,7 @@
 #include "loia/charconv.h"
 
 #include "charconv_internal.h"
+#include "loia/fmt.h"
 
 namespace loia {
 
@@ -567,6 +568,179 @@ FloatScanResult scan_float_prefix(StrView s) noexcept {
     }
 
     return FloatScanResult{mantissa, digit_exp10 + raw_exp, valid_end, neg, truncated, true};
+}
+
+struct HexFloatScanResult {
+    u64 sig;
+    i64 exp2;
+    const char *end;
+    bool neg;
+    bool sticky;
+    bool valid;
+};
+
+inline void append_hex_nibble(u64 &sig, i32 &filled_bits, bool &sticky, u32 d) noexcept {
+    if (filled_bits <= 60) {
+        sig |= static_cast<u64>(d) << static_cast<u32>(60 - filled_bits);
+        filled_bits += 4;
+    } else if (filled_bits < 64) {
+        const u32 rem = static_cast<u32>(64 - filled_bits);
+        const u32 drop = 4u - rem;
+        sig |= static_cast<u64>(d >> drop);
+        if ((d & ((1u << drop) - 1u)) != 0u) sticky = true;
+        filled_bits = 64;
+    } else if (d != 0u) {
+        sticky = true;
+    }
+}
+
+HexFloatScanResult scan_hex_float_prefix(StrView s) noexcept {
+    HexFloatScanResult out{};
+    if (s.empty()) return out;
+
+    const char *p = s.data();
+    const char *const last = p + s.size();
+    bool neg = false;
+    if (*p == '-') {
+        neg = true;
+        ++p;
+        if (p == last) return out;
+    }
+
+    u64 sig = 0;
+    i32 filled_bits = 0;
+    i64 msb_exp2 = 0;
+    bool sticky = false;
+    bool has_any_digit = false;
+
+    while (p < last && *p == '0') {
+        has_any_digit = true;
+        ++p;
+    }
+    while (p < last) {
+        const u32 d = kDigitTable[static_cast<u8>(*p)];
+        if (d >= 16u) break;
+        has_any_digit = true;
+        if (filled_bits == 0) {
+            const i32 d_bits = 32 - __builtin_clz(d);
+            sig = static_cast<u64>(d) << static_cast<u32>(64 - d_bits);
+            filled_bits = d_bits;
+            msb_exp2 = static_cast<i64>(d_bits - 1);
+        } else {
+            msb_exp2 += 4;
+            append_hex_nibble(sig, filled_bits, sticky, d);
+        }
+        ++p;
+    }
+
+    if (p < last && *p == '.') {
+        ++p;
+        if (filled_bits == 0) {
+            i64 frac_zeros = 0;
+            while (p < last && *p == '0') {
+                has_any_digit = true;
+                ++frac_zeros;
+                ++p;
+            }
+            if (p < last) {
+                const u32 d = kDigitTable[static_cast<u8>(*p)];
+                if (d < 16u) {
+                    has_any_digit = true;
+                    const i32 d_bits = 32 - __builtin_clz(d);
+                    sig = static_cast<u64>(d) << static_cast<u32>(64 - d_bits);
+                    filled_bits = d_bits;
+                    msb_exp2 = -4LL * (frac_zeros + 1LL) + static_cast<i64>(d_bits - 1);
+                    ++p;
+                }
+            }
+        }
+        while (p < last) {
+            const u32 d = kDigitTable[static_cast<u8>(*p)];
+            if (d >= 16u) break;
+            has_any_digit = true;
+            append_hex_nibble(sig, filled_bits, sticky, d);
+            ++p;
+        }
+    }
+
+    if (!has_any_digit) return out;
+
+    const char *valid_end = p;
+    i64 raw_exp = 0;
+    if (p < last && (*p == 'p' || *p == 'P')) {
+        const char *q = p + 1;
+        bool exp_neg = false;
+        if (q < last && (*q == '+' || *q == '-')) {
+            exp_neg = (*q == '-');
+            ++q;
+        }
+        if (q < last && static_cast<u32>(static_cast<u8>(*q)) - static_cast<u32>('0') < 10u) {
+            while (q < last) {
+                const u32 dig = static_cast<u32>(static_cast<u8>(*q)) - static_cast<u32>('0');
+                if (dig >= 10u) break;
+                if (raw_exp < kMaxAbsExp) {
+                    raw_exp = raw_exp * 10LL + static_cast<i64>(dig);
+                }
+                ++q;
+            }
+            if (exp_neg) raw_exp = -raw_exp;
+            valid_end = q;
+        }
+    }
+
+    return HexFloatScanResult{sig, msb_exp2 + raw_exp, valid_end, neg, sticky, true};
+}
+
+Expected<u64, ParseNumError> hex_float_to_ieee_bits(const HexFloatScanResult &scan, const IeeeFormat &fmt) noexcept {
+    const u64 sign_bit = scan.neg ? (u64{1} << (fmt.mant_bits + fmt.exp_bits - 1)) : 0ULL;
+    if (scan.sig == 0ULL) {
+        return sign_bit;
+    }
+    if (scan.exp2 > fmt.max_exp) {
+        return Unexpected(ParseNumError::Overflow);
+    }
+    if (scan.exp2 >= fmt.min_exp) {
+        const u32 shift = static_cast<u32>(64 - fmt.mant_bits);
+        u64 m = scan.sig >> shift;
+        const u64 rem = scan.sig & ((u64{1} << shift) - 1ULL);
+        const u64 half = u64{1} << (shift - 1u);
+        const bool round_up = (rem > half) || (rem == half && (scan.sticky || ((m & 1ULL) != 0ULL)));
+        i32 ieee_exp = static_cast<i32>(scan.exp2) + fmt.exp_bias;
+        if (round_up) {
+            ++m;
+            if (m == (u64{1} << fmt.mant_bits)) {
+                m >>= 1;
+                ++ieee_exp;
+                if (ieee_exp >= fmt.infinite_exp) {
+                    return Unexpected(ParseNumError::Overflow);
+                }
+            }
+        }
+        const u64 mant_mask = (u64{1} << (fmt.mant_bits - 1)) - 1ULL;
+        return sign_bit | (static_cast<u64>(ieee_exp) << (fmt.mant_bits - 1)) | (m & mant_mask);
+    }
+
+    // Subnormal range: exp2 in [min_exp - mant_bits, min_exp - 1].
+    if (scan.exp2 < static_cast<i64>(fmt.min_exp - fmt.mant_bits)) {
+        return Unexpected(ParseNumError::Underflow);
+    }
+    const u32 shift = static_cast<u32>((64 - fmt.mant_bits) + (fmt.min_exp - static_cast<i32>(scan.exp2)));
+    if (shift == 64u) {
+        // Bit 63 of scan.sig is the exact halfway bit to the smallest subnormal (0 is even).
+        if ((scan.sig & ((u64{1} << 63) - 1ULL)) != 0ULL || scan.sticky) {
+            return sign_bit | 1ULL;
+        }
+        return Unexpected(ParseNumError::Underflow);
+    }
+    u64 m = scan.sig >> shift;
+    const u64 rem = scan.sig & ((u64{1} << shift) - 1ULL);
+    const u64 half = u64{1} << (shift - 1u);
+    const bool round_up = (rem > half) || (rem == half && (scan.sticky || ((m & 1ULL) != 0ULL)));
+    if (round_up) {
+        ++m;
+    }
+    // If m carries to (1 << (mant_bits - 1)), bit (mant_bits - 1) sets biased_exp = 1 (min normal).
+    return sign_bit | m;
 }
 
 // --- Pure-integer exact IEEE-754 formatted float output (Fixed / Scientific / General) ---
@@ -1268,6 +1442,40 @@ Expected<Parsed<f32>, ParseNumError> from_chars_f32_prefix(StrView s) noexcept {
     auto val = charconv::parse_f32_exact_decimal(s.data(), scan.end);
     if (!val) return Unexpected(val.error());
     return Parsed<f32>{*val, rest};
+}
+
+Expected<f64, ParseNumError> from_chars_hex_f64(StrView s) noexcept {
+    const HexFloatScanResult scan = scan_hex_float_prefix(s);
+    if (!scan.valid || scan.end != s.data() + s.size()) return Unexpected(ParseNumError::Invalid);
+    auto bits = hex_float_to_ieee_bits(scan, kF64Format);
+    if (!bits) return Unexpected(bits.error());
+    return __builtin_bit_cast(f64, *bits);
+}
+
+Expected<f32, ParseNumError> from_chars_hex_f32(StrView s) noexcept {
+    const HexFloatScanResult scan = scan_hex_float_prefix(s);
+    if (!scan.valid || scan.end != s.data() + s.size()) return Unexpected(ParseNumError::Invalid);
+    auto bits = hex_float_to_ieee_bits(scan, kF32Format);
+    if (!bits) return Unexpected(bits.error());
+    return __builtin_bit_cast(f32, static_cast<u32>(*bits));
+}
+
+Expected<Parsed<f64>, ParseNumError> from_chars_hex_f64_prefix(StrView s) noexcept {
+    const HexFloatScanResult scan = scan_hex_float_prefix(s);
+    if (!scan.valid) return Unexpected(ParseNumError::Invalid);
+    auto bits = hex_float_to_ieee_bits(scan, kF64Format);
+    if (!bits) return Unexpected(bits.error());
+    const StrView rest(scan.end, static_cast<usize>((s.data() + s.size()) - scan.end));
+    return Parsed<f64>{__builtin_bit_cast(f64, *bits), rest};
+}
+
+Expected<Parsed<f32>, ParseNumError> from_chars_hex_f32_prefix(StrView s) noexcept {
+    const HexFloatScanResult scan = scan_hex_float_prefix(s);
+    if (!scan.valid) return Unexpected(ParseNumError::Invalid);
+    auto bits = hex_float_to_ieee_bits(scan, kF32Format);
+    if (!bits) return Unexpected(bits.error());
+    const StrView rest(scan.end, static_cast<usize>((s.data() + s.size()) - scan.end));
+    return Parsed<f32>{__builtin_bit_cast(f32, static_cast<u32>(*bits)), rest};
 }
 
 Optional<StrView> to_chars_u64(Span<char> buf, u64 value, int radix) noexcept {

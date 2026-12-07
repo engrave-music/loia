@@ -71,6 +71,8 @@ void stop_state_release(StopState *state) noexcept;
 [[nodiscard]] bool stop_state_is_requested(const StopState *state) noexcept;
 [[nodiscard]] bool stop_state_register_waiter(StopState *state, StopWaiter *waiter) noexcept;
 void stop_state_unregister_waiter(StopState *state, StopWaiter *waiter) noexcept;
+void condvar_waiter_enter(const loia::CondVar *cv) noexcept;
+void condvar_waiter_leave(const loia::CondVar *cv) noexcept;
 
 void call_once_slow(u32 &state, void (*fn)(void *), void *ctx);
 
@@ -425,12 +427,20 @@ struct CondVar {
     void wait(MutexGuard<T> &guard, Pred pred) {
         detail::RawMutex *const user_mu = guard.raw_mutex();
         detail::debug_assert(user_mu != nullptr);
-        while (!eval_pred(guard, pred)) {
+        if (eval_pred(guard, pred)) {
+            return;
+        }
+        detail::condvar_waiter_enter(this);
+        auto leave = loia::make_defer([this]() noexcept { detail::condvar_waiter_leave(this); });
+        for (;;) {
             inner_mu_.lock();
             user_mu->unlock();
             wait_raw(inner_mu_);
             inner_mu_.unlock();
             user_mu->lock();
+            if (eval_pred(guard, pred)) {
+                return;
+            }
         }
     }
 
@@ -449,17 +459,24 @@ struct CondVar {
     [[nodiscard]] bool wait_until(MutexGuard<T> &guard, TimePoint deadline, Pred pred) {
         detail::RawMutex *const user_mu = guard.raw_mutex();
         detail::debug_assert(user_mu != nullptr);
-        while (!eval_pred(guard, pred)) {
+        if (eval_pred(guard, pred)) {
+            return true;
+        }
+        detail::condvar_waiter_enter(this);
+        auto leave = loia::make_defer([this]() noexcept { detail::condvar_waiter_leave(this); });
+        for (;;) {
             inner_mu_.lock();
             user_mu->unlock();
             const bool woke = wait_until_raw(inner_mu_, deadline);
             inner_mu_.unlock();
             user_mu->lock();
+            if (eval_pred(guard, pred)) {
+                return true;
+            }
             if (!woke) {
-                return eval_pred(guard, pred);
+                return false;
             }
         }
-        return true;
     }
 
     // Takes StopToken by value so StopState stays retained for the entire wait + unregistration
@@ -484,6 +501,8 @@ struct CondVar {
             return false;
         }
         auto unregister = loia::make_defer([state, &waiter]() noexcept { detail::stop_state_unregister_waiter(state, &waiter); });
+        detail::condvar_waiter_enter(this);
+        auto leave = loia::make_defer([this]() noexcept { detail::condvar_waiter_leave(this); });
         for (;;) {
             inner_mu_.lock();
             if (detail::stop_state_is_requested(state)) {
@@ -529,6 +548,8 @@ struct CondVar {
             return false;
         }
         auto unregister = loia::make_defer([state, &waiter]() noexcept { detail::stop_state_unregister_waiter(state, &waiter); });
+        detail::condvar_waiter_enter(this);
+        auto leave = loia::make_defer([this]() noexcept { detail::condvar_waiter_leave(this); });
         for (;;) {
             inner_mu_.lock();
             if (detail::stop_state_is_requested(state)) {

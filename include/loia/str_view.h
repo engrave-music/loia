@@ -132,11 +132,7 @@ public:
         return StrView(data_ + i, size_ - i);
     }
 
-    [[nodiscard]] constexpr StrView trim_start(StrView chars) const noexcept {
-        usize i = 0;
-        while (i < size_ && chars.find(data_[i]).has_value()) ++i;
-        return StrView(data_ + i, size_ - i);
-    }
+    [[nodiscard]] constexpr StrView trim_start(StrView chars) const noexcept { return substr(find_first_not_of(chars).value_or(size_)); }
 
     [[nodiscard]] constexpr StrView trim_end() const noexcept {
         usize n = size_;
@@ -145,9 +141,8 @@ public:
     }
 
     [[nodiscard]] constexpr StrView trim_end(StrView chars) const noexcept {
-        usize n = size_;
-        while (n > 0 && chars.find(data_[n - 1]).has_value()) --n;
-        return StrView(data_, n);
+        const auto last = find_last_not_of(chars);
+        return StrView(data_, last ? *last + 1 : 0);
     }
 
     [[nodiscard]] constexpr StrView trim() const noexcept { return trim_start().trim_end(); }
@@ -189,14 +184,19 @@ public:
 
     [[nodiscard]] constexpr int compare(StrView other) const noexcept {
         const usize n = size_ < other.size_ ? size_ : other.size_;
-        for (usize i = 0; i < n; ++i) {
-            const auto a = static_cast<unsigned char>(data_[i]);
-            const auto b = static_cast<unsigned char>(other.data_[i]);
-            if (a != b) return a < b ? -1 : 1;
+        if consteval {
+            for (usize i = 0; i < n; ++i) {
+                const auto a = static_cast<u8>(data_[i]);
+                const auto b = static_cast<u8>(other.data_[i]);
+                if (a != b) return a < b ? -1 : 1;
+            }
+        } else {
+            if (n != 0) {
+                const int order = __builtin_memcmp(data_, other.data_, n);
+                if (order != 0) return order < 0 ? -1 : 1;
+            }
         }
-        if (size_ < other.size_) return -1;
-        if (size_ > other.size_) return 1;
-        return 0;
+        return (size_ > other.size_) - (size_ < other.size_);
     }
 
     [[nodiscard]] constexpr bool starts_with(StrView prefix) const noexcept {
@@ -218,8 +218,14 @@ public:
     [[nodiscard]] constexpr bool contains(char c) const noexcept { return find(c).has_value(); }
 
     [[nodiscard]] constexpr Optional<usize> find(char c, usize pos = 0) const noexcept {
-        for (usize i = pos; i < size_; ++i) {
-            if (data_[i] == c) return i;
+        if (pos >= size_) return nullopt;
+        if consteval {
+            for (usize i = pos; i < size_; ++i) {
+                if (data_[i] == c) return i;
+            }
+        } else {
+            const auto *hit = static_cast<const char *>(__builtin_memchr(data_ + pos, static_cast<unsigned char>(c), size_ - pos));
+            if (hit) return static_cast<usize>(hit - data_);
         }
         return nullopt;
     }
@@ -230,6 +236,18 @@ public:
         if (needle.size_ > size_ - pos) return nullopt;
         const usize limit = size_ - needle.size_;
         const char first = needle.data_[0];
+        if !consteval {
+            if (needle.size_ == 1) return find(first, pos);
+            const usize tail = needle.size_ - 1;
+            while (pos <= limit) {
+                const auto *hit = static_cast<const char *>(__builtin_memchr(data_ + pos, static_cast<u8>(first), limit - pos + 1));
+                if (!hit) return nullopt;
+                const usize i = static_cast<usize>(hit - data_);
+                if (hit[tail] == needle.data_[tail] && equal_bytes(hit + 1, needle.data_ + 1, tail - 1)) return i;
+                pos = i + 1;
+            }
+            return nullopt;
+        }
         for (usize i = pos; i <= limit; ++i) {
             if (data_[i] == first && equal_bytes(data_ + i + 1, needle.data_ + 1, needle.size_ - 1)) {
                 return i;
@@ -275,8 +293,12 @@ public:
     [[nodiscard]] constexpr Optional<usize> find_first_of(char c, usize pos = 0) const noexcept { return find(c, pos); }
 
     [[nodiscard]] constexpr Optional<usize> find_first_of(StrView chars, usize pos = 0) const noexcept {
+        if (pos >= size_) return nullopt;
+        if (chars.empty()) return nullopt;
+        if (chars.size_ == 1) return find_first_of(chars[0], pos);
+        const ByteSet set(chars);
         for (usize i = pos; i < size_; ++i) {
-            if (chars.find(data_[i]).has_value()) return i;
+            if (set.contains(data_[i])) return i;
         }
         return nullopt;
     }
@@ -291,10 +313,13 @@ public:
     }
 
     [[nodiscard]] constexpr Optional<usize> find_last_of(StrView chars, usize pos) const noexcept {
-        if (size_ == 0 || chars.size_ == 0) return nullopt;
+        if (size_ == 0) return nullopt;
+        if (chars.empty()) return nullopt;
+        if (chars.size_ == 1) return find_last_of(chars[0], pos);
+        const ByteSet set(chars);
         usize i = pos < size_ ? pos : size_ - 1;
         for (;;) {
-            if (chars.find(data_[i]).has_value()) return i;
+            if (set.contains(data_[i])) return i;
             if (i == 0) break;
             --i;
         }
@@ -309,8 +334,12 @@ public:
     }
 
     [[nodiscard]] constexpr Optional<usize> find_first_not_of(StrView chars, usize pos = 0) const noexcept {
+        if (pos >= size_) return nullopt;
+        if (chars.empty()) return pos;
+        if (chars.size_ == 1) return find_first_not_of(chars[0], pos);
+        const ByteSet set(chars);
         for (usize i = pos; i < size_; ++i) {
-            if (!chars.find(data_[i]).has_value()) return i;
+            if (!set.contains(data_[i])) return i;
         }
         return nullopt;
     }
@@ -338,9 +367,12 @@ public:
 
     [[nodiscard]] constexpr Optional<usize> find_last_not_of(StrView chars, usize pos) const noexcept {
         if (size_ == 0) return nullopt;
+        if (chars.empty()) return pos < size_ ? pos : size_ - 1;
+        if (chars.size_ == 1) return find_last_not_of(chars[0], pos);
+        const ByteSet set(chars);
         usize i = pos < size_ ? pos : size_ - 1;
         for (;;) {
-            if (!chars.find(data_[i]).has_value()) return i;
+            if (!set.contains(data_[i])) return i;
             if (i == 0) break;
             --i;
         }
@@ -371,6 +403,22 @@ public:
     friend constexpr bool operator>=(StrView lhs, StrView rhs) noexcept { return lhs.compare(rhs) >= 0; }
 
 private:
+    struct ByteSet {
+        u64 words[4]{};
+
+        constexpr explicit ByteSet(StrView chars) noexcept {
+            for (char ch : chars) {
+                const u8 b = static_cast<u8>(ch);
+                words[b >> 6] |= u64{1} << (b & 63);
+            }
+        }
+
+        constexpr bool contains(char ch) const noexcept {
+            const u8 b = static_cast<u8>(ch);
+            return (words[b >> 6] & (u64{1} << (b & 63))) != 0;
+        }
+    };
+
     static constexpr bool is_ascii_space(char c) noexcept {
         return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
     }

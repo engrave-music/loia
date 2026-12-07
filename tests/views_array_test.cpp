@@ -228,6 +228,21 @@ TEST(StrViewTest, EdgeCasesAndUnsignedCompare) {
     EXPECT_EQ(b[2], static_cast<loia::u8>(0xff));
 }
 
+constexpr bool byte_search_edges() {
+    constexpr loia::StrView set("\0\x40\x80\xff", 4);
+    constexpr loia::StrView bytes("\x80\x40\0\xff"
+                                  "abaabb\xff",
+                                  11);
+    return bytes.find_first_of(set, 4) == 10u && bytes.find_last_of(set, 9) == 3u && bytes.find_first_not_of(set) == 4u &&
+           bytes.find_last_not_of(set) == 9u && bytes.trim(set) == "abaabb" && bytes.find("abb") == 7u &&
+           bytes.find(loia::StrView("\0\xff", 2), 1) == 2u && bytes.find('\xff', 4) == 10u && !bytes.find("aba", 5) &&
+           !bytes.find('a', ~loia::usize{0}) && !bytes.find_first_of(set, bytes.size());
+}
+
+static_assert(byte_search_edges());
+
+TEST(StrViewTest, BinarySearchSetsAndOverlappingCandidates) { EXPECT_TRUE(byte_search_edges()); }
+
 TEST(StrViewTest, ZeroHeaderStdInterop) {
     std::string s = "zero-std interop";
     std::string_view sv_std = s;

@@ -120,6 +120,31 @@ void emit_aligned(Sink &out, StrView prefix, StrView body, const FormatSpec &spe
     }
 }
 
+template <unsigned Shift>
+char *write_power_of_two(char *end, u64 v, const char *digits) noexcept {
+    do {
+        *--end = digits[v & ((1u << Shift) - 1)];
+        v >>= Shift;
+    } while (v != 0);
+    return end;
+}
+
+char *write_decimal(char *end, u64 v) noexcept {
+    while (v >= 100) {
+        const usize pair = static_cast<usize>(v % 100) * 2;
+        end -= 2;
+        __builtin_memcpy(end, detail::charconv::kDigits100 + pair, 2);
+        v /= 100;
+    }
+    if (v < 10) {
+        *--end = static_cast<char>('0' + v);
+    } else {
+        end -= 2;
+        __builtin_memcpy(end, detail::charconv::kDigits100 + v * 2, 2);
+    }
+    return end;
+}
+
 template <class Sink>
 void format_uint_impl(Sink &out, u64 mag, bool neg, const FormatSpec &spec) {
     u32 radix = 10;
@@ -163,18 +188,15 @@ void format_uint_impl(Sink &out, u64 mag, bool neg, const FormatSpec &spec) {
 
     const char *digits_table = upper ? "0123456789ABCDEF" : "0123456789abcdef";
     char digits_buf[64];
-    usize digit_pos = sizeof(digits_buf);
-    if (mag == 0) {
-        digits_buf[--digit_pos] = '0';
-    } else {
-        u64 v = mag;
-        while (v != 0) {
-            digits_buf[--digit_pos] = digits_table[v % radix];
-            v /= radix;
-        }
+    char *const end = digits_buf + sizeof(digits_buf);
+    char *begin;
+    switch (radix) {
+        case 16: begin = write_power_of_two<4>(end, mag, digits_table); break;
+        case 8: begin = write_power_of_two<3>(end, mag, digits_table); break;
+        case 2: begin = write_power_of_two<1>(end, mag, digits_table); break;
+        default: begin = write_decimal(end, mag); break;
     }
-
-    emit_aligned(out, StrView(prefix_buf, prefix_len), StrView(digits_buf + digit_pos, sizeof(digits_buf) - digit_pos), spec, true, true);
+    emit_aligned(out, StrView(prefix_buf, prefix_len), StrView(begin, static_cast<usize>(end - begin)), spec, true, true);
 }
 
 template <class Sink>

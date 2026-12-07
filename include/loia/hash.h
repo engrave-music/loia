@@ -65,6 +65,15 @@ constexpr void mul128(u64 &a, u64 &b) noexcept {
     return (static_cast<u64>(p[0]) << 16) | (static_cast<u64>(p[k >> 1]) << 8) | static_cast<u64>(p[k - 1]);
 }
 
+[[nodiscard]] inline u64 finish_hash_bytes(u64 a, u64 b, usize len, u64 seed) noexcept {
+    a ^= kHashSecret1;
+    b ^= seed;
+    mul128(a, b);
+    return wymix(a ^ kHashSecret0 ^ static_cast<u64>(len), b ^ kHashSecret1);
+}
+
+[[nodiscard]] u64 hash_bytes_long(const void *data, usize len, u64 seed) noexcept;
+
 template <class S>
 concept CharStringLike = !is_pointer_v<remove_cvref_t<S>> && !is_array_v<remove_cvref_t<S>> && requires(const remove_cvref_t<S> &s) {
     requires(SameAs<decltype(s.data()), const char *> || SameAs<decltype(s.data()), char *>);
@@ -107,48 +116,19 @@ constexpr decltype(auto) adl_tuple_get(const T &t) noexcept {
 
 [[nodiscard]] inline u64 hash_bytes(const void *data, usize len, u64 seed = detail::kDefaultHashSeed) noexcept {
     seed ^= detail::wymix(seed ^ detail::kHashSecret0, detail::kHashSecret1);
+    if (len > 16) return detail::hash_bytes_long(data, len, seed);
     u64 a = 0;
     u64 b = 0;
-    if (len <= 16) {
-        if (len >= 4) {
-            const auto *p = static_cast<const u8 *>(data);
-            const usize mid = (len >> 3) << 2;
-            a = (static_cast<u64>(detail::read_u32_unaligned(p)) << 32) | detail::read_u32_unaligned(p + mid);
-            b = (static_cast<u64>(detail::read_u32_unaligned(p + len - 4)) << 32) | detail::read_u32_unaligned(p + len - 4 - mid);
-        } else if (len > 0) {
-            const auto *p = static_cast<const u8 *>(data);
-            a = detail::read_small_bytes(p, len);
-            b = 0;
-        }
-    } else {
-        const auto *start = static_cast<const u8 *>(data);
-        const auto *end = start + len;
-        const auto *p = start;
-        usize rem = len;
-        if (rem > 48) {
-            u64 see1 = seed;
-            u64 see2 = seed;
-            do {
-                seed = detail::wymix(detail::read_u64_unaligned(p) ^ detail::kHashSecret1, detail::read_u64_unaligned(p + 8) ^ seed);
-                see1 = detail::wymix(detail::read_u64_unaligned(p + 16) ^ detail::kHashSecret2, detail::read_u64_unaligned(p + 24) ^ see1);
-                see2 = detail::wymix(detail::read_u64_unaligned(p + 32) ^ detail::kHashSecret3, detail::read_u64_unaligned(p + 40) ^ see2);
-                p += 48;
-                rem -= 48;
-            } while (rem > 48);
-            seed ^= see1 ^ see2;
-        }
-        while (rem > 16) {
-            seed = detail::wymix(detail::read_u64_unaligned(p) ^ detail::kHashSecret1, detail::read_u64_unaligned(p + 8) ^ seed);
-            p += 16;
-            rem -= 16;
-        }
-        a = detail::read_u64_unaligned(end - 16);
-        b = detail::read_u64_unaligned(end - 8);
+    if (len >= 4) {
+        const auto *p = static_cast<const u8 *>(data);
+        const usize mid = (len >> 3) << 2;
+        a = (static_cast<u64>(detail::read_u32_unaligned(p)) << 32) | detail::read_u32_unaligned(p + mid);
+        b = (static_cast<u64>(detail::read_u32_unaligned(p + len - 4)) << 32) | detail::read_u32_unaligned(p + len - 4 - mid);
+    } else if (len > 0) {
+        const auto *p = static_cast<const u8 *>(data);
+        a = detail::read_small_bytes(p, len);
     }
-    a ^= detail::kHashSecret1;
-    b ^= seed;
-    detail::mul128(a, b);
-    return detail::wymix(a ^ detail::kHashSecret0 ^ static_cast<u64>(len), b ^ detail::kHashSecret1);
+    return detail::finish_hash_bytes(a, b, len, seed);
 }
 
 template <class H>

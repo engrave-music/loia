@@ -25,6 +25,19 @@ template <class T>
 const T *addressof(const T &&) = delete;
 
 template <class T>
+[[nodiscard]] constexpr T *launder(T *p) noexcept {
+    return __builtin_launder(p);
+}
+
+template <class T>
+[[nodiscard]] constexpr const T &as_const(T &t) noexcept {
+    return t;
+}
+
+template <class T>
+void as_const(const T &&) = delete;
+
+template <class T>
 [[nodiscard]] constexpr remove_reference_t<T> &&move(T &&t) noexcept {
     return static_cast<remove_reference_t<T> &&>(t);
 }
@@ -90,6 +103,178 @@ constexpr void adl_swap(T &a, T &b) noexcept(noexcept(loia::swap(a, b))) {
 }
 
 } // namespace detail::adl_swap_impl
+
+namespace detail {
+
+template <class Iter>
+struct IterTraits {
+    using value_type = typename Iter::value_type;
+    using difference_type = typename Iter::difference_type;
+    using pointer = typename Iter::pointer;
+    using reference = typename Iter::reference;
+};
+
+template <class T>
+struct IterTraits<T *> {
+    using value_type = remove_cv_t<T>;
+    using difference_type = isize;
+    using pointer = T *;
+    using reference = T &;
+};
+
+} // namespace detail
+
+template <class Iter>
+class ReverseIterator {
+    template <class>
+    friend class ReverseIterator;
+
+    using Traits = detail::IterTraits<Iter>;
+
+public:
+    using iterator_type = Iter;
+    using value_type = typename Traits::value_type;
+    using difference_type = typename Traits::difference_type;
+    using pointer = typename Traits::pointer;
+    using reference = typename Traits::reference;
+
+    constexpr ReverseIterator() = default;
+
+    explicit constexpr ReverseIterator(Iter it) noexcept(is_nothrow_move_constructible_v<Iter>) : current_(loia::move(it)) {}
+
+    template <class Other>
+        requires(!SameAs<Iter, Other> && is_convertible_v<const Other &, Iter>)
+    constexpr ReverseIterator(const ReverseIterator<Other> &other) noexcept(is_nothrow_constructible_v<Iter, const Other &>)
+        : current_(other.current_) {}
+
+    [[nodiscard]] constexpr Iter base() const noexcept(is_nothrow_copy_constructible_v<Iter>) { return current_; }
+
+    [[nodiscard]] constexpr reference operator*() const noexcept(is_nothrow_copy_constructible_v<Iter> && noexcept(*--declval<Iter &>())) {
+        Iter it = current_;
+        return *--it;
+    }
+
+    [[nodiscard]] constexpr pointer operator->() const
+        noexcept(is_nothrow_copy_constructible_v<Iter> && noexcept((--declval<Iter &>()).operator->()))
+        requires requires(Iter it) { it.operator->(); }
+    {
+        Iter it = current_;
+        return (--it).operator->();
+    }
+
+    [[nodiscard]] constexpr pointer operator->() const noexcept(noexcept(**this))
+        requires(!requires(Iter it) { it.operator->(); } && is_lvalue_reference_v<reference>)
+    {
+        return loia::addressof(**this);
+    }
+
+    constexpr ReverseIterator &operator++() noexcept(noexcept(--current_)) {
+        --current_;
+        return *this;
+    }
+
+    constexpr ReverseIterator operator++(int) noexcept(is_nothrow_copy_constructible_v<Iter> && is_nothrow_move_constructible_v<Iter> &&
+                                                       noexcept(++*this)) {
+        auto old = *this;
+        ++*this;
+        return old;
+    }
+
+    constexpr ReverseIterator &operator--() noexcept(noexcept(++current_)) {
+        ++current_;
+        return *this;
+    }
+
+    constexpr ReverseIterator operator--(int) noexcept(is_nothrow_copy_constructible_v<Iter> && is_nothrow_move_constructible_v<Iter> &&
+                                                       noexcept(--*this)) {
+        auto old = *this;
+        --*this;
+        return old;
+    }
+
+    constexpr ReverseIterator &operator+=(difference_type n) noexcept(noexcept(current_ -= n))
+        requires requires(Iter it) { it -= n; }
+    {
+        current_ -= n;
+        return *this;
+    }
+
+    constexpr ReverseIterator &operator-=(difference_type n) noexcept(noexcept(current_ += n))
+        requires requires(Iter it) { it += n; }
+    {
+        current_ += n;
+        return *this;
+    }
+
+    [[nodiscard]] constexpr ReverseIterator operator+(difference_type n) const noexcept(noexcept(ReverseIterator(current_ - n)))
+        requires requires(const Iter &it) { it - n; }
+    {
+        return ReverseIterator(current_ - n);
+    }
+
+    [[nodiscard]] friend constexpr ReverseIterator operator+(difference_type n, const ReverseIterator &it) noexcept(noexcept(it + n))
+        requires requires(const Iter &base) { base - n; }
+    {
+        return it + n;
+    }
+
+    [[nodiscard]] constexpr ReverseIterator operator-(difference_type n) const noexcept(noexcept(ReverseIterator(current_ + n)))
+        requires requires(const Iter &it) { it + n; }
+    {
+        return ReverseIterator(current_ + n);
+    }
+
+    [[nodiscard]] constexpr reference operator[](difference_type n) const noexcept(noexcept(*(*this + n)))
+        requires requires(const Iter &it) { it - n; }
+    {
+        return *(*this + n);
+    }
+
+    template <class Other>
+        requires requires(const Iter &a, const Other &b) { b - a; }
+    [[nodiscard]] constexpr auto operator-(const ReverseIterator<Other> &other) const noexcept(noexcept(other.current_ - current_)) {
+        return other.current_ - current_;
+    }
+
+    template <class Other>
+        requires NothrowEqComparable<Iter, Other>
+    [[nodiscard]] constexpr bool operator==(const ReverseIterator<Other> &other) const noexcept {
+        return current_ == other.current_;
+    }
+
+    template <class Other>
+        requires NothrowEqComparable<Iter, Other>
+    [[nodiscard]] constexpr bool operator!=(const ReverseIterator<Other> &other) const noexcept {
+        return !(*this == other);
+    }
+
+    template <class Other>
+        requires NothrowLtComparable<Other, Iter>
+    [[nodiscard]] constexpr bool operator<(const ReverseIterator<Other> &other) const noexcept {
+        return other.current_ < current_;
+    }
+
+    template <class Other>
+        requires NothrowLtComparable<Iter, Other>
+    [[nodiscard]] constexpr bool operator<=(const ReverseIterator<Other> &other) const noexcept {
+        return !(other < *this);
+    }
+
+    template <class Other>
+        requires NothrowLtComparable<Iter, Other>
+    [[nodiscard]] constexpr bool operator>(const ReverseIterator<Other> &other) const noexcept {
+        return other < *this;
+    }
+
+    template <class Other>
+        requires NothrowLtComparable<Other, Iter>
+    [[nodiscard]] constexpr bool operator>=(const ReverseIterator<Other> &other) const noexcept {
+        return !(*this < other);
+    }
+
+private:
+    Iter current_{};
+};
 
 struct InPlaceT {
     explicit constexpr InPlaceT() = default;
@@ -342,6 +527,26 @@ inline void mem_move(void *dst, const void *src, usize bytes) noexcept {
 inline void mem_set(void *dst, int val, usize bytes) noexcept {
     if (bytes != 0) {
         __builtin_memset(dst, val, bytes);
+    }
+}
+
+[[nodiscard]] inline int mem_cmp(const void *a, const void *b, usize bytes) noexcept {
+    return bytes == 0 ? 0 : __builtin_memcmp(a, b, bytes);
+}
+
+[[nodiscard]] inline const void *mem_chr(const void *p, int ch, usize bytes) noexcept {
+    return bytes == 0 ? nullptr : __builtin_memchr(p, ch, bytes);
+}
+
+[[nodiscard]] inline void *mem_chr(void *p, int ch, usize bytes) noexcept { return bytes == 0 ? nullptr : __builtin_memchr(p, ch, bytes); }
+
+[[nodiscard]] constexpr usize cstr_len(const char *s) noexcept {
+    if consteval {
+        usize n = 0;
+        while (s[n] != '\0') ++n;
+        return n;
+    } else {
+        return __builtin_strlen(s);
     }
 }
 

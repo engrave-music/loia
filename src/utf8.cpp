@@ -2,7 +2,49 @@
 
 #include "loia/fmt.h"
 
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#elif defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 namespace loia::utf8 {
+
+namespace {
+
+usize ascii_prefix(const char *p, usize n) noexcept {
+    usize i = 0;
+#if defined(__SSE2__)
+    while (n - i >= 16) {
+        const auto bytes = _mm_loadu_si128(reinterpret_cast<const __m128i_u *>(p + i));
+        const unsigned high = static_cast<unsigned>(_mm_movemask_epi8(bytes));
+        if (high != 0) return i + static_cast<usize>(__builtin_ctz(high));
+        i += 16;
+    }
+#elif defined(__ARM_NEON)
+    while (n - i >= 16) {
+        const uint8x16_t bytes = vld1q_u8(reinterpret_cast<const u8 *>(p + i));
+        // Folding the halves also works on NEON targets without horizontal max.
+        const uint8x8_t halves = vmax_u8(vget_low_u8(bytes), vget_high_u8(bytes));
+        if (vget_lane_u64(vreinterpret_u64_u8(halves), 0) & 0x8080808080808080ULL) break;
+        i += 16;
+    }
+#endif
+    while (n - i >= sizeof(u64)) {
+        u64 word;
+        __builtin_memcpy(&word, p + i, sizeof(word));
+        const u64 high = word & 0x8080808080808080ULL;
+        if (high != 0) {
+            static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
+            return i + (static_cast<usize>(__builtin_ctzll(high)) >> 3);
+        }
+        i += sizeof(word);
+    }
+    while (i < n && static_cast<u8>(p[i]) < 0x80) ++i;
+    return i;
+}
+
+} // namespace
 
 Decoded decode_prev(StrView s, usize end_offset) noexcept {
     const StrView prefix = s.substr(0, end_offset);
@@ -18,18 +60,10 @@ Decoded decode_prev(StrView s, usize end_offset) noexcept {
 
 Optional<usize> find_invalid(StrView s) noexcept {
     for (usize i = 0; i < s.size();) {
-        while (s.size() - i >= sizeof(u64)) {
-            u64 word;
-            __builtin_memcpy(&word, s.data() + i, sizeof(word));
-            const u64 high_bits = word & 0x8080808080808080ULL;
-            if (high_bits != 0) {
-                static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
-                i += static_cast<usize>(__builtin_ctzll(high_bits)) >> 3;
-                break;
-            }
-            i += sizeof(word);
+        if (static_cast<u8>(s[i]) < 0x80) {
+            i += ascii_prefix(s.data() + i, s.size() - i);
+            if (i == s.size()) break;
         }
-        if (i == s.size()) break;
         const Decoded d = decode_next(s, i);
         if (!d.valid) return i;
         i += d.len;
@@ -65,13 +99,32 @@ String replace_invalid(StrView s) noexcept {
 
 usize codepoint_count(StrView s) noexcept {
     usize count = 0;
-    for (usize i = 0; i < s.size(); i += decode_next(s, i).len) ++count;
+    for (usize i = 0; i < s.size();) {
+        if (static_cast<u8>(s[i]) < 0x80) {
+            const usize n = ascii_prefix(s.data() + i, s.size() - i);
+            count += n;
+            i += n;
+        } else {
+            i += decode_next(s, i).len;
+            ++count;
+        }
+    }
     return count;
 }
 
 usize byte_offset_for_codepoint(StrView s, usize cp_index) noexcept {
     usize i = 0;
-    for (usize count = 0; count < cp_index && i < s.size(); ++count) i += decode_next(s, i).len;
+    while (cp_index != 0 && i < s.size()) {
+        if (static_cast<u8>(s[i]) < 0x80) {
+            const usize available = s.size() - i;
+            const usize n = ascii_prefix(s.data() + i, cp_index < available ? cp_index : available);
+            cp_index -= n;
+            i += n;
+        } else {
+            i += decode_next(s, i).len;
+            --cp_index;
+        }
+    }
     return i;
 }
 

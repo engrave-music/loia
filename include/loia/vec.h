@@ -10,6 +10,8 @@ namespace loia {
 
 namespace detail {
 struct VecLayoutAccess;
+[[nodiscard]] bool vec_reallocate_trivial(void *&data, usize &cap, usize new_cap, usize elem_size, usize elem_align) noexcept;
+[[nodiscard]] usize vec_grow_capacity(usize cap, usize min_cap, usize max_sz, usize init_cap) noexcept;
 } // namespace detail
 
 template <class T>
@@ -272,31 +274,7 @@ struct Vec {
         if (size_ < cap_) {
             return emplace_back_unchecked(loia::forward<Args>(args)...);
         }
-        const usize new_cap = grow_capacity(size_ + 1);
-        if (new_cap == 0) return nullptr;
-        if constexpr (can_use_realloc_for_args<Args...>()) {
-            if (!any_arg_aliases_buffer(args...)) {
-                if (!reallocate_to(new_cap)) return nullptr;
-                return emplace_back_unchecked(loia::forward<Args>(args)...);
-            }
-        }
-        // Allocate fresh storage and construct the new element while existing elements remain alive.
-        void *mem = loia::alloc_bytes(new_cap * sizeof(T), alignof(T));
-        if (!mem) return nullptr;
-        T *new_data = static_cast<T *>(mem);
-        auto free_guard = loia::make_defer([new_data, new_cap]() noexcept { loia::free_bytes(new_data, new_cap * sizeof(T), alignof(T)); });
-        T *slot = loia::construct_at(new_data + size_, loia::forward<Args>(args)...);
-        free_guard.dismiss();
-        if (size_ > 0) {
-            loia::relocate_n(data_, size_, new_data);
-        }
-        if (data_) {
-            loia::free_bytes(data_, cap_ * sizeof(T), alignof(T));
-        }
-        data_ = new_data;
-        cap_ = new_cap;
-        ++size_;
-        return slot;
+        return try_emplace_back_slow(loia::forward<Args>(args)...);
     }
 
     template <class... Args>
@@ -612,6 +590,36 @@ struct Vec {
     }
 
 private:
+    template <class... Args>
+    [[gnu::noinline, gnu::cold]] T *try_emplace_back_slow(Args &&...args) {
+        if (size_ == max_size()) return nullptr;
+        const usize new_cap = grow_capacity(size_ + 1);
+        if (new_cap == 0) return nullptr;
+        if constexpr (can_use_realloc_for_args<Args...>()) {
+            if (!any_arg_aliases_buffer(args...)) {
+                if (!reallocate_to(new_cap)) return nullptr;
+                return emplace_back_unchecked(loia::forward<Args>(args)...);
+            }
+        }
+        // Allocate fresh storage and construct the new element while existing elements remain alive.
+        void *mem = loia::alloc_bytes(new_cap * sizeof(T), alignof(T));
+        if (!mem) return nullptr;
+        T *new_data = static_cast<T *>(mem);
+        auto free_guard = loia::make_defer([new_data, new_cap]() noexcept { loia::free_bytes(new_data, new_cap * sizeof(T), alignof(T)); });
+        T *slot = loia::construct_at(new_data + size_, loia::forward<Args>(args)...);
+        free_guard.dismiss();
+        if (size_ > 0) {
+            loia::relocate_n(data_, size_, new_data);
+        }
+        if (data_) {
+            loia::free_bytes(data_, cap_ * sizeof(T), alignof(T));
+        }
+        data_ = new_data;
+        cap_ = new_cap;
+        ++size_;
+        return slot;
+    }
+
     void destroy_nonempty() noexcept {
         loia::destroy_n(data_, size_);
         loia::free_bytes(data_, cap_ * sizeof(T), alignof(T));
@@ -692,25 +700,14 @@ private:
     }
 
     [[nodiscard]] usize grow_capacity(usize min_cap) const noexcept {
-        constexpr usize kMax = max_size();
-        if (min_cap > kMax) return 0;
-        if (cap_ == 0) {
-            constexpr usize kInit = sizeof(T) <= 8 ? 8 : 4;
-            const usize c = min_cap > kInit ? min_cap : kInit;
-            return c > kMax ? kMax : c;
-        }
-        const usize half = cap_ >> 1;
-        usize grown = (half > kMax - cap_) ? kMax : (cap_ + half);
-        if (grown < min_cap) grown = min_cap;
-        return grown;
+        return detail::vec_grow_capacity(cap_, min_cap, max_size(), sizeof(T) <= 8 ? 8 : 4);
     }
 
     [[nodiscard]] bool reallocate_to(usize new_cap) noexcept {
         if constexpr (TriviallyRelocatable<T>) {
-            void *p = loia::realloc_bytes(data_, cap_ * sizeof(T), new_cap * sizeof(T), alignof(T));
-            if (!p) return false;
-            data_ = static_cast<T *>(p);
-            cap_ = new_cap;
+            void *storage = data_;
+            if (!detail::vec_reallocate_trivial(storage, cap_, new_cap, sizeof(T), alignof(T))) return false;
+            data_ = static_cast<T *>(storage);
             return true;
         } else {
             void *p = loia::alloc_bytes(new_cap * sizeof(T), alignof(T));

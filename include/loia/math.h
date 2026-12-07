@@ -124,6 +124,33 @@ template <Integral T>
     return llround(static_cast<f64>(v));
 }
 
+[[nodiscard]] inline long lrint(f32 v) noexcept { return __builtin_lrintf(v); }
+
+[[nodiscard]] inline long lrint(f64 v) noexcept { return __builtin_lrint(v); }
+
+template <Integral T>
+[[nodiscard]] inline long lrint(T v) noexcept {
+    return lrint(static_cast<f64>(v));
+}
+
+[[nodiscard]] inline long long llrint(f32 v) noexcept { return __builtin_llrintf(v); }
+
+[[nodiscard]] inline long long llrint(f64 v) noexcept { return __builtin_llrint(v); }
+
+template <Integral T>
+[[nodiscard]] inline long long llrint(T v) noexcept {
+    return llrint(static_cast<f64>(v));
+}
+
+[[nodiscard]] inline f32 nearbyint(f32 v) noexcept { return __builtin_nearbyintf(v); }
+
+[[nodiscard]] inline f64 nearbyint(f64 v) noexcept { return __builtin_nearbyint(v); }
+
+template <Integral T>
+[[nodiscard]] inline f64 nearbyint(T v) noexcept {
+    return nearbyint(static_cast<f64>(v));
+}
+
 [[nodiscard]] inline f32 sqrt(f32 v) noexcept { return __builtin_sqrtf(v); }
 
 [[nodiscard]] inline f64 sqrt(f64 v) noexcept { return __builtin_sqrt(v); }
@@ -213,6 +240,33 @@ template <Integral T>
 template <Integral T>
 [[nodiscard]] inline f64 tan(T v) noexcept {
     return tan(static_cast<f64>(v));
+}
+
+[[nodiscard]] inline f32 sinh(f32 v) noexcept { return __builtin_sinhf(v); }
+
+[[nodiscard]] inline f64 sinh(f64 v) noexcept { return __builtin_sinh(v); }
+
+template <Integral T>
+[[nodiscard]] inline f64 sinh(T v) noexcept {
+    return sinh(static_cast<f64>(v));
+}
+
+[[nodiscard]] inline f32 cosh(f32 v) noexcept { return __builtin_coshf(v); }
+
+[[nodiscard]] inline f64 cosh(f64 v) noexcept { return __builtin_cosh(v); }
+
+template <Integral T>
+[[nodiscard]] inline f64 cosh(T v) noexcept {
+    return cosh(static_cast<f64>(v));
+}
+
+[[nodiscard]] inline f32 tanh(f32 v) noexcept { return __builtin_tanhf(v); }
+
+[[nodiscard]] inline f64 tanh(f64 v) noexcept { return __builtin_tanh(v); }
+
+template <Integral T>
+[[nodiscard]] inline f64 tanh(T v) noexcept {
+    return tanh(static_cast<f64>(v));
 }
 
 [[nodiscard]] inline f32 asin(f32 v) noexcept { return __builtin_asinf(v); }
@@ -352,6 +406,15 @@ template <Integral T>
 template <Integral T>
 [[nodiscard]] constexpr bool is_finite(T v) noexcept {
     return is_finite(static_cast<f64>(v));
+}
+
+[[nodiscard]] constexpr bool is_normal(f32 v) noexcept { return __builtin_isnormal(v) != 0; }
+
+[[nodiscard]] constexpr bool is_normal(f64 v) noexcept { return __builtin_isnormal(v) != 0; }
+
+template <Integral T>
+[[nodiscard]] constexpr bool is_normal(T v) noexcept {
+    return is_normal(static_cast<f64>(v));
 }
 
 [[nodiscard]] constexpr bool signbit(f32 v) noexcept { return __builtin_signbit(v) != 0; }

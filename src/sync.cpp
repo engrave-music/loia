@@ -19,6 +19,36 @@
 
 namespace loia {
 
+namespace {
+
+constexpr usize kCondVarShardCount = 64;
+
+struct alignas(64) CondVarWaiterShard {
+    u32 count = 0;
+};
+
+// Statically zero-initialized sharded active-waiter table (no ctor/dtor, safe across static init/teardown).
+// Preserves sizeof(CondVar) == 16 B (Win) / 88 B (Linux x86_64) while allowing notify_one()/notify_all()
+// to skip inner_mu_ and OS wake calls whenever no waiter is active on the shard.
+CondVarWaiterShard g_cv_waiters[kCondVarShardCount]{};
+
+[[nodiscard]] inline u32 *condvar_shard(const CondVar *cv) noexcept {
+    uptr x = reinterpret_cast<uptr>(cv) >> 4;
+    x ^= x >> 6;
+    x ^= x >> 12;
+    return &g_cv_waiters[static_cast<usize>(x & (kCondVarShardCount - 1u))].count;
+}
+
+} // namespace
+
+namespace detail {
+
+void condvar_waiter_enter(const CondVar *cv) noexcept { __atomic_fetch_add(condvar_shard(cv), 1u, __ATOMIC_SEQ_CST); }
+
+void condvar_waiter_leave(const CondVar *cv) noexcept { __atomic_fetch_sub(condvar_shard(cv), 1u, __ATOMIC_ACQ_REL); }
+
+} // namespace detail
+
 #if defined(_WIN32)
 
 static_assert(sizeof(SRWLOCK) <= sizeof(detail::RawMutex));
@@ -88,12 +118,18 @@ bool CondVar::wait_until_raw(detail::RawMutex &mu, TimePoint deadline) noexcept 
 }
 
 void CondVar::notify_one() noexcept {
+    if (__atomic_load_n(condvar_shard(this), __ATOMIC_SEQ_CST) == 0u) {
+        return;
+    }
     inner_mu_.lock();
     WakeConditionVariable(as_cv(storage_));
     inner_mu_.unlock();
 }
 
 void CondVar::notify_all() noexcept {
+    if (__atomic_load_n(condvar_shard(this), __ATOMIC_SEQ_CST) == 0u) {
+        return;
+    }
     inner_mu_.lock();
     WakeAllConditionVariable(as_cv(storage_));
     inner_mu_.unlock();
@@ -172,12 +208,18 @@ bool CondVar::wait_until_raw(detail::RawMutex &mu, TimePoint deadline) noexcept 
 }
 
 void CondVar::notify_one() noexcept {
+    if (__atomic_load_n(condvar_shard(this), __ATOMIC_SEQ_CST) == 0u) {
+        return;
+    }
     inner_mu_.lock();
     pthread_cond_signal(as_pc(storage_));
     inner_mu_.unlock();
 }
 
 void CondVar::notify_all() noexcept {
+    if (__atomic_load_n(condvar_shard(this), __ATOMIC_SEQ_CST) == 0u) {
+        return;
+    }
     inner_mu_.lock();
     pthread_cond_broadcast(as_pc(storage_));
     inner_mu_.unlock();

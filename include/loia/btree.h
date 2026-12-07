@@ -1079,31 +1079,55 @@ private:
     }
 
     template <class Key>
+    static constexpr bool kCheapLinearKey =
+        (is_arithmetic_v<key_type> || is_pointer_v<key_type> || is_enum_v<key_type>) &&
+        (is_arithmetic_v<remove_cvref_t<Key>> || is_pointer_v<remove_cvref_t<Key>> || is_enum_v<remove_cvref_t<Key>>) &&
+        (SameAs<key_compare, KeyLess<key_type>> || SameAs<key_compare, Less>);
+
+    template <class Key>
     [[nodiscard]] u16 node_lower_bound(const Node *n, const Key &k) const noexcept {
-        u16 lo = 0;
-        u16 hi = n->count;
-        while (lo < hi) {
-            const u16 mid = static_cast<u16>(lo + (hi - lo) / 2);
-            if (less_keys(Params::key_of(slot_ref_const(n, mid)), k)) {
-                lo = static_cast<u16>(mid + 1);
-            } else {
-                hi = mid;
+        const u16 count = n->count;
+        if constexpr (kCheapLinearKey<Key>) {
+            if (count <= 8) {
+                u16 idx = 0;
+                for (u16 i = 0; i < count; ++i) {
+                    idx += static_cast<u16>(less_keys(Params::key_of(slot_ref_const(n, i)), k));
+                }
+                return idx;
             }
+        }
+        u16 lo = 0;
+        u16 len = count;
+        while (len > 0) {
+            const u16 half = static_cast<u16>(len >> 1);
+            const u16 mid = static_cast<u16>(lo + half);
+            const bool go_right = less_keys(Params::key_of(slot_ref_const(n, mid)), k);
+            lo = go_right ? static_cast<u16>(mid + 1) : lo;
+            len = go_right ? static_cast<u16>(len - half - 1) : half;
         }
         return lo;
     }
 
     template <class Key>
     [[nodiscard]] u16 node_upper_bound(const Node *n, const Key &k) const noexcept {
-        u16 lo = 0;
-        u16 hi = n->count;
-        while (lo < hi) {
-            const u16 mid = static_cast<u16>(lo + (hi - lo) / 2);
-            if (!less_keys(k, Params::key_of(slot_ref_const(n, mid)))) {
-                lo = static_cast<u16>(mid + 1);
-            } else {
-                hi = mid;
+        const u16 count = n->count;
+        if constexpr (kCheapLinearKey<Key>) {
+            if (count <= 8) {
+                u16 idx = 0;
+                for (u16 i = 0; i < count; ++i) {
+                    idx += static_cast<u16>(!less_keys(k, Params::key_of(slot_ref_const(n, i))));
+                }
+                return idx;
             }
+        }
+        u16 lo = 0;
+        u16 len = count;
+        while (len > 0) {
+            const u16 half = static_cast<u16>(len >> 1);
+            const u16 mid = static_cast<u16>(lo + half);
+            const bool go_right = !less_keys(k, Params::key_of(slot_ref_const(n, mid)));
+            lo = go_right ? static_cast<u16>(mid + 1) : lo;
+            len = go_right ? static_cast<u16>(len - half - 1) : half;
         }
         return lo;
     }

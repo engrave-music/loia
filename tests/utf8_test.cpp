@@ -173,4 +173,22 @@ TEST(Utf8, AsciiScanAcrossUnalignedWordsAndTails) {
     }
 }
 
+TEST(Utf8, MaximalSubpartsAcrossVectorBoundaries) {
+    for (usize prefix = 13; prefix <= 33; ++prefix) {
+        String bytes = String::repeated('a', prefix);
+        bytes.append("\xF0\x9F\x92"
+                     "x\x80\xF0\x9F\x8E\xB5");
+        bytes.append_repeated('z', 33);
+        const StrView view = bytes.view();
+        EXPECT_EQ(find_invalid(view), prefix);
+        EXPECT_EQ(codepoint_count(view), prefix + 4 + 33);
+        for (usize i = 0; i <= prefix; ++i) EXPECT_EQ(byte_offset_for_codepoint(view, i), i);
+        EXPECT_EQ(byte_offset_for_codepoint(view, prefix + 1), prefix + 3);
+        EXPECT_EQ(byte_offset_for_codepoint(view, prefix + 2), prefix + 4);
+        EXPECT_EQ(byte_offset_for_codepoint(view, prefix + 3), prefix + 5);
+        for (usize i = 0; i <= 33; ++i) EXPECT_EQ(byte_offset_for_codepoint(view, prefix + 4 + i), prefix + 9 + i);
+        EXPECT_EQ(byte_offset_for_codepoint(view, ~usize{0}), view.size());
+    }
+}
+
 } // namespace

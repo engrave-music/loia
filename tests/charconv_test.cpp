@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 #include <loia/charconv.h>
+#include <loia/fmt.h>
 #include <loia/utility.h>
 
 namespace {
@@ -1356,6 +1357,347 @@ TEST(CharconvFloatFormattedTest, RandomF64AndF32DifferentialParity) {
         for (loia::FloatFormat fmt : fmts) {
             check_formatted_matches_std<loia::f32>(v, fmt, prec);
         }
+    }
+}
+
+// --- C99 hexadecimal floating-point parsing tests ---
+
+template <class Float>
+void check_hex_parse_matches_std(std::string_view sv) {
+    HeapSlice hs(sv);
+    Float std_val{};
+    const auto sfc = std::from_chars(sv.data(), sv.data() + sv.size(), std_val, std::chars_format::hex);
+    const auto got = loia::from_chars_hex<Float>(hs.view());
+
+    if (sfc.ec == std::errc{} && sfc.ptr == sv.data() + sv.size()) {
+        ASSERT_TRUE(got.has_value()) << "hex input=" << sv << " err=" << static_cast<int>(got.error());
+        EXPECT_EQ(bits_of(*got), bits_of(std_val)) << "hex input=" << sv;
+    } else if (sfc.ec == std::errc::result_out_of_range && sfc.ptr == sv.data() + sv.size()) {
+        ASSERT_FALSE(got.has_value()) << "expected range error for hex input=" << sv;
+        EXPECT_TRUE(got.error() == loia::ParseNumError::Overflow || got.error() == loia::ParseNumError::Underflow) << "hex input=" << sv;
+    } else {
+        ASSERT_FALSE(got.has_value()) << "expected Invalid for hex input=" << sv;
+        EXPECT_EQ(got.error(), loia::ParseNumError::Invalid) << "hex input=" << sv;
+    }
+}
+
+TEST(CharconvHexFloatParseTest, SyntaxEdgeCasesAndPrefix) {
+    for (const char *bad :
+         {"",    "-",     "+",   "+1",  "+1p0", " 1p0", "1p0 ", "\n1",  ".",        "-.",        ".p0",   "-.p0",  "1p",     "1p+",
+          "1p-", "1.2.3", "nan", "NaN", "-nan", "inf",  "Inf",  "-inf", "Infinity", "-Infinity", "0x1p0", "0X1p0", "1p+abc", "g"}) {
+        HeapSlice hs(bad);
+        auto r64 = loia::from_chars_hex<loia::f64>(hs.view());
+        ASSERT_FALSE(r64.has_value()) << "f64 bad=" << bad;
+        EXPECT_EQ(r64.error(), loia::ParseNumError::Invalid) << "f64 bad=" << bad;
+
+        auto r32 = loia::from_chars_hex<loia::f32>(hs.view());
+        ASSERT_FALSE(r32.has_value()) << "f32 bad=" << bad;
+        EXPECT_EQ(r32.error(), loia::ParseNumError::Invalid) << "f32 bad=" << bad;
+    }
+
+    for (const char *good : {"0",
+                             "-0",
+                             "0.0",
+                             "-0.0",
+                             "000.000",
+                             "-000.000",
+                             "0p5000",
+                             "-0p5000",
+                             "0p-5000",
+                             "-0p-5000",
+                             "0p9999999999999999999999",
+                             "-0.0p-9999999999999999999999",
+                             "1",
+                             "-1",
+                             "a",
+                             "A",
+                             "ff",
+                             "FF",
+                             "007.8",
+                             "-007.8",
+                             "1.",
+                             "-1.",
+                             ".8",
+                             "-.8",
+                             ".08",
+                             "1.p2",
+                             "1.P+2",
+                             ".8p-2",
+                             "1.8p+000000000000000000005",
+                             "1.8p-000000000000000000005",
+                             "1P+0",
+                             "1p-0",
+                             "1a.bcP-3",
+                             "1A.BCp+3"}) {
+        check_hex_parse_matches_std<loia::f64>(good);
+        check_hex_parse_matches_std<loia::f32>(good);
+    }
+
+    struct PrefixCase {
+        const char *input;
+        loia::f64 val;
+        const char *rest;
+    };
+
+    const PrefixCase cases[] = {
+        {"1.8p", 1.5, "p"},       {"1.8p+", 1.5, "p+"},      {"1.8p-x", 1.5, "p-x"}, {"1.2.3", 1.125, ".3"},
+        {"0x1p0", 0.0, "x1p0"},   {"-0.4rem", -0.25, "rem"}, {"1.p+2px", 4.0, "px"}, {".8rem", 0.5, "rem"},
+        {".8em", 0.5546875, "m"}, {"1.8P-1z", 0.75, "z"},    {"0p+9999g", 0.0, "g"},
+    };
+    for (const auto &c : cases) {
+        HeapSlice hs(c.input);
+        auto p64 = loia::from_chars_hex_prefix<loia::f64>(hs.view());
+        ASSERT_TRUE(p64.has_value()) << c.input;
+        EXPECT_EQ(bits_of(p64->value), bits_of(c.val)) << c.input;
+        EXPECT_EQ(p64->rest, c.rest) << c.input;
+
+        auto p32 = loia::from_chars_hex_prefix<loia::f32>(hs.view());
+        ASSERT_TRUE(p32.has_value()) << c.input;
+        EXPECT_EQ(bits_of(p32->value), bits_of(static_cast<loia::f32>(c.val))) << c.input;
+        EXPECT_EQ(p32->rest, c.rest) << c.input;
+    }
+
+    // Overflow/Underflow with trailing junk: whole-slice returns Invalid, prefix returns Overflow/Underflow.
+    EXPECT_EQ(loia::from_chars_hex<loia::f64>("1p2000xyz").error(), loia::ParseNumError::Invalid);
+    EXPECT_EQ(loia::from_chars_hex_prefix<loia::f64>("1p2000xyz").error(), loia::ParseNumError::Overflow);
+    EXPECT_EQ(loia::from_chars_hex<loia::f64>("1p-2000xyz").error(), loia::ParseNumError::Invalid);
+    EXPECT_EQ(loia::from_chars_hex_prefix<loia::f64>("1p-2000xyz").error(), loia::ParseNumError::Underflow);
+    EXPECT_EQ(loia::from_chars_hex<loia::f32>("1p200xyz").error(), loia::ParseNumError::Invalid);
+    EXPECT_EQ(loia::from_chars_hex_prefix<loia::f32>("1p200xyz").error(), loia::ParseNumError::Overflow);
+    EXPECT_EQ(loia::from_chars_hex<loia::f32>("1p-200xyz").error(), loia::ParseNumError::Invalid);
+    EXPECT_EQ(loia::from_chars_hex_prefix<loia::f32>("1p-200xyz").error(), loia::ParseNumError::Underflow);
+
+    // Cv-qualified type arguments return unqualified types.
+    auto cv64 = loia::from_chars_hex<const loia::f64>("1.8p+1");
+    static_assert(loia::SameAs<decltype(cv64), loia::Expected<loia::f64, loia::ParseNumError>>);
+    ASSERT_TRUE(cv64.has_value());
+    EXPECT_EQ(*cv64, 3.0);
+
+    auto cv32 = loia::from_chars_hex_prefix<volatile loia::f32>("1.4p+2!");
+    static_assert(loia::SameAs<decltype(cv32), loia::Expected<loia::Parsed<loia::f32>, loia::ParseNumError>>);
+    ASSERT_TRUE(cv32.has_value());
+    EXPECT_EQ(cv32->value, 5.0f);
+    EXPECT_EQ(cv32->rest, "!");
+}
+
+TEST(CharconvHexFloatParseTest, ExactRoundingSubnormalsOverflowUnderflowAndStickyBits) {
+    // --- f64 exact boundaries ---
+    EXPECT_EQ(loia::from_chars_hex<loia::f64>("1p1024").error(), loia::ParseNumError::Overflow);
+    EXPECT_EQ(loia::from_chars_hex<loia::f64>("-1p1024").error(), loia::ParseNumError::Overflow);
+    EXPECT_EQ(loia::from_chars_hex<loia::f64>("1.fffffffffffff8p+1023").error(), loia::ParseNumError::Overflow);
+    EXPECT_EQ(loia::from_chars_hex<loia::f64>("-1.fffffffffffff8p+1023").error(), loia::ParseNumError::Overflow);
+    {
+        auto below = loia::from_chars_hex<loia::f64>("1.fffffffffffff7ffffffffffffffffffffp+1023");
+        ASSERT_TRUE(below.has_value());
+        EXPECT_EQ(bits_of(*below), bits_of(DBL_MAX));
+
+        auto neg_below = loia::from_chars_hex<loia::f64>("-1.fffffffffffff7ffffffffffffffffffffp+1023");
+        ASSERT_TRUE(neg_below.has_value());
+        EXPECT_EQ(bits_of(*neg_below), bits_of(-DBL_MAX));
+    }
+
+    // f64 underflow midpoint: 2^-1075 rounds to even (0 -> Underflow); +sticky -> DBL_TRUE_MIN.
+    EXPECT_EQ(loia::from_chars_hex<loia::f64>("1p-1075").error(), loia::ParseNumError::Underflow);
+    EXPECT_EQ(loia::from_chars_hex<loia::f64>("-1p-1075").error(), loia::ParseNumError::Underflow);
+    EXPECT_EQ(loia::from_chars_hex<loia::f64>("1p-1076").error(), loia::ParseNumError::Underflow);
+    {
+        // Sticky bit far past 64 bits (20 hex zeros + 1 = bit -84 below MSB).
+        auto above = loia::from_chars_hex<loia::f64>("1.000000000000000000001p-1075");
+        ASSERT_TRUE(above.has_value());
+        EXPECT_EQ(bits_of(*above), bits_of(std::numeric_limits<loia::f64>::denorm_min()));
+
+        auto neg_above = loia::from_chars_hex<loia::f64>("-1.000000000000000000001p-1075");
+        ASSERT_TRUE(neg_above.has_value());
+        EXPECT_EQ(bits_of(*neg_above), bits_of(-std::numeric_limits<loia::f64>::denorm_min()));
+
+        // Exact DBL_TRUE_MIN.
+        auto tmin = loia::from_chars_hex<loia::f64>("1p-1074");
+        ASSERT_TRUE(tmin.has_value());
+        EXPECT_EQ(bits_of(*tmin), bits_of(std::numeric_limits<loia::f64>::denorm_min()));
+
+        // Subnormal -> normal carry at DBL_MIN midpoint: (2^53 - 1) * 2^-1075 = 1.ffffffffffffe * 2^-1023 + 2^-1075 = 0.fffffffffffff8p-1022.
+        auto to_min_norm = loia::from_chars_hex<loia::f64>("0.fffffffffffff8p-1022");
+        ASSERT_TRUE(to_min_norm.has_value());
+        EXPECT_EQ(bits_of(*to_min_norm), bits_of(DBL_MIN));
+
+        auto below_min_norm = loia::from_chars_hex<loia::f64>("0.fffffffffffff7ffffffffffffffffffffp-1022");
+        ASSERT_TRUE(below_min_norm.has_value());
+        EXPECT_EQ(bits_of(*below_min_norm), (loia::u64{1} << 52) - 1ULL);
+    }
+
+    // f64 tie-to-even with sticky bits beyond 53 bits and beyond 64 bits (including split nibble at bit 61/62/63).
+    {
+        // 1 + 2^-53 exact tie (even LSB 0) -> 1.0; +tiny sticky beyond 64 bits -> nextafter(1.0, 2.0).
+        auto even_tie = loia::from_chars_hex<loia::f64>("1.00000000000008p0");
+        ASSERT_TRUE(even_tie.has_value());
+        EXPECT_EQ(bits_of(*even_tie), bits_of(1.0));
+
+        auto even_plus_sticky = loia::from_chars_hex<loia::f64>("1.00000000000008000000000000000000001p0");
+        ASSERT_TRUE(even_plus_sticky.has_value());
+        EXPECT_EQ(bits_of(*even_plus_sticky), bits_of(std::nextafter(1.0, 2.0)));
+
+        // Split nibble at bit 61..64 (leading digit width 1 -> 1 + 15*4 = 61 bits, 16th frac digit straddles bit 64):
+        // '1' (1 bit) + 12*'0' (48 bits) + '0' (4 bits -> 53 bits) + '8' (4 bits -> 57 bits) + '0' (4 bits -> 61 bits) + '1' (bits 62..65, lowest bit dropped into sticky!).
+        auto split_nibble_1 = loia::from_chars_hex<loia::f64>("1.0000000000000801p0");
+        ASSERT_TRUE(split_nibble_1.has_value());
+        EXPECT_EQ(bits_of(*split_nibble_1), bits_of(std::nextafter(1.0, 2.0)));
+
+        // Leading digit width 2 ('2'): 2 + 15*4 = 62 bits -> straddles by 2 bits.
+        auto split_nibble_2 = loia::from_chars_hex<loia::f64>("2.0000000000001001p-1");
+        ASSERT_TRUE(split_nibble_2.has_value());
+        EXPECT_EQ(bits_of(*split_nibble_2), bits_of(std::nextafter(1.0, 2.0)));
+
+        // Leading digit width 3 ('4'): 3 + 15*4 = 63 bits -> straddles by 3 bits.
+        auto split_nibble_3 = loia::from_chars_hex<loia::f64>("4.0000000000002001p-2");
+        ASSERT_TRUE(split_nibble_3.has_value());
+        EXPECT_EQ(bits_of(*split_nibble_3), bits_of(std::nextafter(1.0, 2.0)));
+
+        // 1 + 3*2^-53 exact tie (odd LSB 1) -> rounds up to 1 + 2^-51.
+        auto odd_tie = loia::from_chars_hex<loia::f64>("1.00000000000018p0");
+        ASSERT_TRUE(odd_tie.has_value());
+        EXPECT_EQ(bits_of(*odd_tie), bits_of(1.0) + 2ULL);
+    }
+
+    // --- f32 exact boundaries and direct single-rounding (no f64 double-rounding) ---
+    EXPECT_EQ(loia::from_chars_hex<loia::f32>("1p128").error(), loia::ParseNumError::Overflow);
+    EXPECT_EQ(loia::from_chars_hex<loia::f32>("1.ffffffp+127").error(), loia::ParseNumError::Overflow);
+    {
+        auto below32 = loia::from_chars_hex<loia::f32>("1.fffffeffffffffffffffffp+127");
+        ASSERT_TRUE(below32.has_value());
+        EXPECT_EQ(bits_of(*below32), bits_of(FLT_MAX));
+    }
+    EXPECT_EQ(loia::from_chars_hex<loia::f32>("1p-150").error(), loia::ParseNumError::Underflow);
+    {
+        auto above32 = loia::from_chars_hex<loia::f32>("1.000000000000000000001p-150");
+        ASSERT_TRUE(above32.has_value());
+        EXPECT_EQ(bits_of(*above32), bits_of(std::numeric_limits<loia::f32>::denorm_min()));
+
+        auto to_flt_min = loia::from_chars_hex<loia::f32>("0.ffffffp-126");
+        ASSERT_TRUE(to_flt_min.has_value());
+        EXPECT_EQ(bits_of(*to_flt_min), bits_of(FLT_MIN));
+
+        auto below_flt_min = loia::from_chars_hex<loia::f32>("0.fffffeffffffffffffffffp-126");
+        ASSERT_TRUE(below_flt_min.has_value());
+        EXPECT_EQ(bits_of(*below_flt_min), (loia::u32{1} << 23) - 1u);
+
+        // f32 double-rounding trap: 1 + 2^-24 + 2^-80.
+        // Converting via f64 rounds to exact 1 + 2^-24, then to f32 tie-to-even = 1.0f (WRONG);
+        // direct f32 rounding must give 1 + 2^-23!
+        const char *trap = "1.00000100000000000001p0";
+        auto f64_mid = loia::from_chars_hex<loia::f64>(trap);
+        ASSERT_TRUE(f64_mid.has_value());
+        EXPECT_EQ(bits_of(static_cast<loia::f32>(*f64_mid)), bits_of(1.0f));
+        auto f32_direct = loia::from_chars_hex<loia::f32>(trap);
+        ASSERT_TRUE(f32_direct.has_value());
+        EXPECT_EQ(bits_of(*f32_direct), bits_of(std::nextafter(1.0f, 2.0f)));
+    }
+
+    // Large zero-cancellation tests.
+    {
+        std::string s = "1";
+        s.append(100000, '0');
+        s += "p-400000";
+        HeapSlice hs(s);
+        auto r = loia::from_chars_hex<loia::f64>(hs.view());
+        ASSERT_TRUE(r.has_value());
+        EXPECT_EQ(bits_of(*r), bits_of(1.0));
+    }
+    {
+        std::string s = "0.";
+        s.append(100000, '0');
+        s += "8p400004";
+        HeapSlice hs(s);
+        auto r = loia::from_chars_hex<loia::f64>(hs.view());
+        ASSERT_TRUE(r.has_value());
+        EXPECT_EQ(bits_of(*r), bits_of(8.0));
+    }
+
+    // Rounding-mode independence across all 4 IEEE-754 FPU modes.
+    {
+        const char *rm_inputs[] = {
+            "1.00000000000008p0",       "1.0000000000000800000000000001p0", "1.00000000000018p0",
+            "1.00000100000000000001p0", "0.fffffffffffff8p-1022",           "1.921fb54442d18p+1",
+            "-1.921fb54442d18p+1",
+        };
+        const int modes[] = {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO};
+        loia::Defer restore_round([]() noexcept { std::fesetround(FE_TONEAREST); });
+        std::vector<loia::u64> ref64;
+        std::vector<loia::u32> ref32;
+        std::vector<bool> ok32;
+        std::fesetround(FE_TONEAREST);
+        for (const char *inp : rm_inputs) {
+            auto r64 = loia::from_chars_hex<loia::f64>(inp);
+            ASSERT_TRUE(r64.has_value()) << inp;
+            ref64.push_back(bits_of(*r64));
+            auto r32 = loia::from_chars_hex<loia::f32>(inp);
+            ok32.push_back(r32.has_value());
+            ref32.push_back(r32.has_value() ? bits_of(*r32) : 0u);
+        }
+        for (int mode : modes) {
+            ASSERT_EQ(std::fesetround(mode), 0);
+            for (size_t i = 0; i < sizeof(rm_inputs) / sizeof(rm_inputs[0]); ++i) {
+                auto g64 = loia::from_chars_hex<loia::f64>(rm_inputs[i]);
+                ASSERT_TRUE(g64.has_value());
+                EXPECT_EQ(bits_of(*g64), ref64[i]) << "mode=" << mode << " inp=" << rm_inputs[i];
+                auto g32 = loia::from_chars_hex<loia::f32>(rm_inputs[i]);
+                EXPECT_EQ(g32.has_value(), ok32[i]) << "mode=" << mode << " inp=" << rm_inputs[i];
+                if (ok32[i]) {
+                    EXPECT_EQ(bits_of(*g32), ref32[i]) << "mode=" << mode << " inp=" << rm_inputs[i];
+                }
+            }
+        }
+    }
+}
+
+TEST(CharconvHexFloatParseTest, RandomHexStringsAndStdToCharsRoundTrip) {
+    // Round-trip 10,000 random finite f64 and f32 through std::to_chars(..., hex) -> loia::from_chars_hex.
+    char std_buf[64];
+    loia::u64 rng = 0x9876543210FEDCBAULL;
+    for (int i = 0; i < 10000; ++i) {
+        loia::u64 bits64 = splitmix64(rng);
+        if (((bits64 >> 52) & 0x7FFULL) == 0x7FFULL) bits64 ^= (loia::u64{1} << 52);
+        const loia::f64 v64 = __builtin_bit_cast(loia::f64, bits64);
+        const auto tc64 = std::to_chars(std_buf, std_buf + sizeof(std_buf), v64, std::chars_format::hex);
+        ASSERT_EQ(tc64.ec, std::errc{});
+        const loia::StrView sv64(std_buf, static_cast<loia::usize>(tc64.ptr - std_buf));
+        const auto got64 = loia::from_chars_hex<loia::f64>(sv64);
+        ASSERT_TRUE(got64.has_value()) << std::string(sv64.data(), sv64.size());
+        ASSERT_EQ(bits_of(*got64), bits64) << std::string(sv64.data(), sv64.size());
+
+        loia::u32 bits32 = static_cast<loia::u32>(splitmix64(rng));
+        if (((bits32 >> 23) & 0xFFu) == 0xFFu) bits32 ^= (loia::u32{1} << 23);
+        const loia::f32 v32 = __builtin_bit_cast(loia::f32, bits32);
+        const auto tc32 = std::to_chars(std_buf, std_buf + sizeof(std_buf), v32, std::chars_format::hex);
+        ASSERT_EQ(tc32.ec, std::errc{});
+        const loia::StrView sv32(std_buf, static_cast<loia::usize>(tc32.ptr - std_buf));
+        const auto got32 = loia::from_chars_hex<loia::f32>(sv32);
+        ASSERT_TRUE(got32.has_value()) << std::string(sv32.data(), sv32.size());
+        ASSERT_EQ(bits_of(*got32), bits32) << std::string(sv32.data(), sv32.size());
+    }
+
+    // 10,000 random hex float strings (including long mantissas > 16 hex digits) vs std::from_chars(..., hex).
+    static constexpr char kHexChars[] = "0123456789abcdefABCDEF";
+    for (int i = 0; i < 10000; ++i) {
+        const loia::u64 r1 = splitmix64(rng);
+        const bool neg = (r1 & 1ULL) != 0;
+        const int num_digits = 1 + static_cast<int>((r1 >> 1) % 24ULL);
+        const int dot_pos = static_cast<int>((r1 >> 8) % static_cast<loia::u64>(num_digits + 1));
+
+        std::string s;
+        if (neg) s.push_back('-');
+        for (int j = 0; j < num_digits; ++j) {
+            if (j == dot_pos) s.push_back('.');
+            s.push_back(kHexChars[splitmix64(rng) % 22ULL]);
+        }
+        if ((r1 & 2ULL) != 0) {
+            const int exp_span = (i & 1) ? 320 : 2200;
+            const int exp_val = static_cast<int>((splitmix64(rng) % static_cast<loia::u64>(exp_span))) - (exp_span / 2);
+            s.push_back((r1 & 4ULL) ? 'P' : 'p');
+            if (exp_val >= 0 && (r1 & 8ULL) != 0) s.push_back('+');
+            s += std::to_string(exp_val);
+        }
+        check_hex_parse_matches_std<loia::f64>(s);
+        check_hex_parse_matches_std<loia::f32>(s);
     }
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "loia/alloc.h"
 #include "loia/optional.h"
 #include "loia/span.h"
 #include "loia/traits.h"
@@ -64,6 +65,14 @@ template <class T, class Comp>
     requires(NothrowBinaryPredicate<Comp, const T &>)
 [[nodiscard]] constexpr const T &max(const T &a [[clang::lifetimebound]], const T &b [[clang::lifetimebound]], Comp comp) noexcept {
     return static_cast<bool>(comp(a, b)) ? b : a;
+}
+
+template <class T, class Comp = Less>
+    requires(NothrowBinaryPredicate<Comp, const T &>)
+[[nodiscard]] constexpr Pair<const T &, const T &> minmax(const T &a [[clang::lifetimebound]], const T &b [[clang::lifetimebound]],
+                                                          Comp comp = {}) noexcept {
+    if (static_cast<bool>(comp(b, a))) return {b, a};
+    return {a, b};
 }
 
 template <class T>
@@ -142,7 +151,7 @@ template <class It, class Pred>
 template <class It, class Pred>
 [[nodiscard]] constexpr bool all_of(It first, It last, Pred pred) {
     for (; first != last; ++first) {
-        if (!pred(*first)) return false;
+        if (!static_cast<bool>(pred(*first))) return false;
     }
     return true;
 }
@@ -276,6 +285,22 @@ constexpr void reverse(Span<T, E> s) {
     loia::reverse(s.begin(), s.end());
 }
 
+template <class It>
+constexpr It rotate(It first, It middle, It last) {
+    if (first == middle) return last;
+    if (middle == last) return first;
+    loia::reverse(first, middle);
+    loia::reverse(middle, last);
+    loia::reverse(first, last);
+    return first + (last - middle);
+}
+
+template <class T, usize E>
+constexpr T *rotate(Span<T, E> s, usize middle) {
+    detail::debug_assert(middle <= s.size());
+    return loia::rotate(s.begin(), s.begin() + middle, s.end());
+}
+
 template <class It1, class It2, class Comp>
     requires(NothrowBinaryPredicate<Comp, detail::iter_ref_t<It1>, detail::iter_ref_t<It2>> &&
              NothrowBinaryPredicate<Comp, detail::iter_ref_t<It2>, detail::iter_ref_t<It1>>)
@@ -356,7 +381,7 @@ constexpr void heap_sort(It first, It last, Comp &comp) {
 }
 
 template <class It, class Comp>
-constexpr It partition_median3(It first, It last, Comp &comp) {
+constexpr It partition_median3(It first, It last, Comp &comp, bool &already_partitioned) {
     It mid = first + (last - first) / 2;
     It back = last - 1;
     if (static_cast<bool>(comp(*mid, *first))) adl_swap_impl::adl_swap(*mid, *first);
@@ -368,6 +393,7 @@ constexpr It partition_median3(It first, It last, Comp &comp) {
 
     It i = first;
     It j = pivot;
+    already_partitioned = true;
     for (;;) {
         do {
             ++i;
@@ -376,14 +402,29 @@ constexpr It partition_median3(It first, It last, Comp &comp) {
             --j;
         } while (static_cast<bool>(comp(*pivot, *j)));
         if (i >= j) break;
+        already_partitioned = false;
         adl_swap_impl::adl_swap(*i, *j);
     }
-    adl_swap_impl::adl_swap(*i, *pivot);
+    if (i != pivot) adl_swap_impl::adl_swap(*i, *pivot);
     return i;
 }
 
+// Repair short displacements, with a fixed budget on an unordered partition.
 template <class It, class Comp>
-constexpr void introsort_loop(It first, It last, int depth_limit, Comp &comp) {
+constexpr bool try_insertion_sort(It first, It last, Comp &comp) {
+    unsigned budget = 8;
+    for (It i = first + 1; i != last; ++i) {
+        for (It j = i; j != first && static_cast<bool>(comp(*j, *(j - 1))); --j) {
+            if (budget == 0) return false;
+            --budget;
+            adl_swap_impl::adl_swap(*j, *(j - 1));
+        }
+    }
+    return true;
+}
+
+template <class It, class Comp>
+constexpr void introsort_loop(It begin, It first, It last, int depth_limit, Comp &comp, bool check_sorted) {
     constexpr isize kInsertionThreshold = 16;
     while (last - first > kInsertionThreshold) {
         if (depth_limit == 0) {
@@ -391,26 +432,30 @@ constexpr void introsort_loop(It first, It last, int depth_limit, Comp &comp) {
             return;
         }
         --depth_limit;
-        It cut = partition_median3(first, last, comp);
+        if (check_sorted && try_insertion_sort(first, last, comp)) return;
+        // The preceding pivot is a lower bound for every non-leftmost partition.
+        if (first != begin && !static_cast<bool>(comp(*(first - 1), *(first + (last - first) / 2)))) {
+            It equal_end = first;
+            for (It i = first; i != last; ++i) {
+                if (!static_cast<bool>(comp(*(first - 1), *i))) {
+                    if (i != equal_end) adl_swap_impl::adl_swap(*i, *equal_end);
+                    ++equal_end;
+                }
+            }
+            first = equal_end;
+            check_sorted = true;
+            continue;
+        }
+        It cut = partition_median3(first, last, comp, check_sorted);
         if (cut - first < last - (cut + 1)) {
-            introsort_loop(first, cut, depth_limit, comp);
+            introsort_loop(begin, first, cut, depth_limit, comp, check_sorted);
             first = cut + 1;
         } else {
-            introsort_loop(cut + 1, last, depth_limit, comp);
+            introsort_loop(begin, cut + 1, last, depth_limit, comp, check_sorted);
             last = cut;
         }
     }
     insertion_sort_impl(first, last, comp);
-}
-
-template <class It>
-constexpr It rotate_range(It first, It middle, It last) {
-    if (first == middle) return last;
-    if (middle == last) return first;
-    loia::reverse(first, middle);
-    loia::reverse(middle, last);
-    loia::reverse(first, last);
-    return first + (last - middle);
 }
 
 template <class It, class Comp>
@@ -434,13 +479,39 @@ constexpr void inplace_merge_impl(It first, It mid, It last, Comp &comp) {
         second_cut = mid + len2 / 2;
         first_cut = loia::upper_bound(first, mid, *second_cut, pred);
     }
-    It new_mid = rotate_range(first_cut, mid, second_cut);
+    It new_mid = loia::rotate(first_cut, mid, second_cut);
     inplace_merge_impl(first, first_cut, new_mid, comp);
     inplace_merge_impl(new_mid, second_cut, last, comp);
 }
 
-template <class It, class Comp>
-constexpr void inplace_stable_sort_loop(It first, It last, Comp &comp) {
+template <class It, class T, class Comp>
+void buffered_merge(It first, It mid, It last, T *scratch, Comp &comp) {
+    usize live = 0;
+    auto cleanup = loia::make_defer([&]() noexcept { loia::destroy_n(scratch, live); });
+    for (It it = first; it != mid; ++it) {
+        loia::construct_at(scratch + live, loia::move(*it));
+        ++live;
+    }
+    T *left = scratch;
+    T *const end = scratch + live;
+    It right = mid;
+    while (left != end && right != last) {
+        if (static_cast<bool>(comp(*right, *left))) {
+            *first = loia::move(*right);
+            ++right;
+        } else {
+            *first = loia::move(*left++);
+        }
+        ++first;
+    }
+    while (left != end) {
+        *first = loia::move(*left++);
+        ++first;
+    }
+}
+
+template <class It, class Comp, class Merge>
+constexpr void stable_sort_loop(It first, It last, Comp &comp, Merge merge) {
     constexpr isize kInsertionThreshold = 16;
     const isize n = last - first;
     if (n <= kInsertionThreshold) {
@@ -448,9 +519,9 @@ constexpr void inplace_stable_sort_loop(It first, It last, Comp &comp) {
         return;
     }
     It mid = first + n / 2;
-    inplace_stable_sort_loop(first, mid, comp);
-    inplace_stable_sort_loop(mid, last, comp);
-    inplace_merge_impl(first, mid, last, comp);
+    stable_sort_loop(first, mid, comp, merge);
+    stable_sort_loop(mid, last, comp, merge);
+    if (static_cast<bool>(comp(*mid, *(mid - 1)))) merge(first, mid, last, comp);
 }
 
 template <class SrcIt, class DstIt, class Comp>
@@ -474,12 +545,14 @@ constexpr void merge_pass(SrcIt src, DstIt dst, isize n, isize width, Comp &comp
 }
 
 constexpr int log2_floor(isize n) noexcept {
-    int k = 0;
-    while (n > 1) {
-        n >>= 1;
-        ++k;
+    if (n <= 1) return 0;
+    if consteval {
+        int k = 0;
+        while ((n >>= 1) != 0) ++k;
+        return k;
+    } else {
+        return 63 - __builtin_clzll(static_cast<unsigned long long>(n));
     }
-    return k;
 }
 
 } // namespace detail
@@ -489,7 +562,7 @@ template <class It, class Comp>
 constexpr void sort(It first, It last, Comp comp) {
     const isize n = last - first;
     if (n <= 1) return;
-    detail::introsort_loop(first, last, 2 * detail::log2_floor(n), comp);
+    detail::introsort_loop(first, first, last, 2 * detail::log2_floor(n), comp, true);
 }
 
 template <class It>
@@ -551,8 +624,35 @@ template <class It, class Comp>
     requires(is_invocable_v<Comp &, decltype(*declval<It &>()), decltype(*declval<It &>())> && detail::NothrowElementOrder<Comp, It>)
 constexpr void stable_sort(It first, It last, Comp comp) {
     const isize n = last - first;
-    if (n <= 1) return;
-    detail::inplace_stable_sort_loop(first, last, comp);
+    if (n <= 16) {
+        detail::insertion_sort_impl(first, last, comp);
+        return;
+    }
+    using Ref = detail::iter_ref_t<It>;
+    using T = remove_reference_t<Ref>;
+    if !consteval {
+        if constexpr (is_lvalue_reference_v<Ref> && !is_volatile_v<T> && NothrowMovable<T>) {
+            const usize count = static_cast<usize>(n / 2);
+            auto sort_with_buffer = [&](T *scratch) {
+                detail::stable_sort_loop(first, last, comp,
+                                         [scratch](It a, It m, It b, Comp &order) { detail::buffered_merge(a, m, b, scratch, order); });
+            };
+            if constexpr (is_trivially_default_constructible_v<T> && is_trivially_destructible_v<T> && sizeof(T) <= 64) {
+                constexpr usize slots = 1024 / sizeof(T);
+                if (count <= slots) {
+                    T scratch[slots];
+                    sort_with_buffer(scratch);
+                    return;
+                }
+            }
+            if (T *scratch = loia::alloc_array<T>(count)) {
+                auto cleanup = loia::make_defer([&]() noexcept { loia::free_array(scratch, count); });
+                sort_with_buffer(scratch);
+                return;
+            }
+        }
+    }
+    detail::stable_sort_loop(first, last, comp, detail::inplace_merge_impl<It, Comp>);
 }
 
 template <class It>
@@ -697,6 +797,244 @@ template <class It>
     requires(NothrowEqComparable<detail::iter_ref_t<It>>)
 [[nodiscard]] constexpr It unique(It first, It last) {
     return loia::unique(first, last, [](const auto &a, const auto &b) noexcept { return static_cast<bool>(a == b); });
+}
+
+template <class It, class Comp = Less>
+    requires(NothrowBinaryPredicate<Comp, detail::iter_ref_t<It>>)
+[[nodiscard]] constexpr It min_element(It first, It last, Comp comp = {}) {
+    if (first == last) return last;
+    It best = first;
+    while (++first != last) {
+        if (static_cast<bool>(comp(*first, *best))) best = first;
+    }
+    return best;
+}
+
+template <class It, class Comp = Less>
+    requires(NothrowBinaryPredicate<Comp, detail::iter_ref_t<It>>)
+[[nodiscard]] constexpr It max_element(It first, It last, Comp comp = {}) {
+    if (first == last) return last;
+    It best = first;
+    while (++first != last) {
+        if (static_cast<bool>(comp(*best, *first))) best = first;
+    }
+    return best;
+}
+
+template <class It, class Comp = Less>
+    requires(NothrowBinaryPredicate<Comp, detail::iter_ref_t<It>>)
+[[nodiscard]] constexpr Pair<It, It> minmax_element(It first, It last, Comp comp = {}) {
+    Pair<It, It> result{first, first};
+    if (first == last || ++first == last) return result;
+    if (static_cast<bool>(comp(*first, *result.first)))
+        result.first = first;
+    else
+        result.second = first;
+    while (++first != last) {
+        It low = first;
+        if (++first == last) {
+            if (static_cast<bool>(comp(*low, *result.first)))
+                result.first = low;
+            else if (!static_cast<bool>(comp(*low, *result.second)))
+                result.second = low;
+            break;
+        }
+        It high = first;
+        if (static_cast<bool>(comp(*high, *low))) loia::swap(low, high);
+        if (static_cast<bool>(comp(*low, *result.first))) result.first = low;
+        if (!static_cast<bool>(comp(*high, *result.second))) result.second = high;
+    }
+    return result;
+}
+
+template <class It, class U>
+    requires(NothrowEqComparable<detail::iter_ref_t<It>, U>)
+[[nodiscard]] constexpr usize count(It first, It last, const U &value) {
+    usize n = 0;
+    for (; first != last; ++first) {
+        if (static_cast<bool>(detail::as_const_ref(*first) == value)) ++n;
+    }
+    return n;
+}
+
+template <class It, class Pred>
+[[nodiscard]] constexpr It find_if_not(It first, It last, Pred pred) {
+    for (; first != last; ++first) {
+        if (!static_cast<bool>(pred(*first))) break;
+    }
+    return first;
+}
+
+template <class It, class Pred>
+[[nodiscard]] constexpr It remove_if(It first, It last, Pred pred) {
+    while (first != last && !static_cast<bool>(pred(*first))) ++first;
+    if (first == last) return last;
+    It write = first;
+    while (++first != last) {
+        if (!static_cast<bool>(pred(*first))) {
+            *write = loia::move(*first);
+            ++write;
+        }
+    }
+    return write;
+}
+
+template <class It, class U>
+    requires(NothrowEqComparable<detail::iter_ref_t<It>, U>)
+[[nodiscard]] constexpr It remove(It first, It last, const U &value) {
+    return loia::remove_if(first, last, [&value](const auto &v) noexcept { return static_cast<bool>(v == value); });
+}
+
+template <class It, class T, class Op>
+[[nodiscard]] constexpr T accumulate(It first, It last, T init, Op op) {
+    for (; first != last; ++first) init = op(loia::move(init), *first);
+    return init;
+}
+
+template <class It, class T>
+[[nodiscard]] constexpr T accumulate(It first, It last, T init) {
+    for (; first != last; ++first) init = loia::move(init) + *first;
+    return init;
+}
+
+template <class It1, class It2, class Out, class Comp = Less>
+    requires(NothrowBinaryPredicate<Comp, detail::iter_ref_t<It2>, detail::iter_ref_t<It1>>)
+constexpr Out merge(It1 first1, It1 last1, It2 first2, It2 last2, Out out, Comp comp = {}) {
+    while (first1 != last1 && first2 != last2) {
+        if (static_cast<bool>(comp(*first2, *first1))) {
+            *out = *first2;
+            ++first2;
+        } else {
+            *out = *first1;
+            ++first1;
+        }
+        ++out;
+    }
+    out = loia::copy(first1, last1, out);
+    return loia::copy(first2, last2, out);
+}
+
+template <class It1, class It2, class Out, class Comp = Less>
+    requires(NothrowBinaryPredicate<Comp, detail::iter_ref_t<It1>, detail::iter_ref_t<It2>> &&
+             NothrowBinaryPredicate<Comp, detail::iter_ref_t<It2>, detail::iter_ref_t<It1>>)
+constexpr Out set_difference(It1 first1, It1 last1, It2 first2, It2 last2, Out out, Comp comp = {}) {
+    while (first1 != last1 && first2 != last2) {
+        if (static_cast<bool>(comp(*first1, *first2))) {
+            *out = *first1;
+            ++first1;
+            ++out;
+        } else {
+            if (!static_cast<bool>(comp(*first2, *first1))) ++first1;
+            ++first2;
+        }
+    }
+    return loia::copy(first1, last1, out);
+}
+
+template <class T, usize E, class Comp = Less>
+    requires(NothrowBinaryPredicate<Comp, T &>)
+[[nodiscard]] constexpr T *min_element(Span<T, E> s, Comp comp = {}) {
+    return loia::min_element(s.begin(), s.end(), loia::move(comp));
+}
+
+template <class T, usize E, class Comp = Less>
+    requires(NothrowBinaryPredicate<Comp, T &>)
+[[nodiscard]] constexpr T *max_element(Span<T, E> s, Comp comp = {}) {
+    return loia::max_element(s.begin(), s.end(), loia::move(comp));
+}
+
+template <class T, usize E, class Comp = Less>
+    requires(NothrowBinaryPredicate<Comp, T &>)
+[[nodiscard]] constexpr Pair<T *, T *> minmax_element(Span<T, E> s, Comp comp = {}) {
+    return loia::minmax_element(s.begin(), s.end(), loia::move(comp));
+}
+
+template <class T, usize E, class U>
+    requires(NothrowEqComparable<T, U>)
+[[nodiscard]] constexpr usize count(Span<T, E> s, const U &value) {
+    return loia::count(s.begin(), s.end(), value);
+}
+
+template <class T, usize E, class U>
+    requires(NothrowEqComparable<T, U>)
+[[nodiscard]] constexpr T *remove(Span<T, E> s, const U &value) {
+    return loia::remove(s.begin(), s.end(), value);
+}
+
+template <class T, usize E, class Pred>
+[[nodiscard]] constexpr bool any_of(Span<T, E> s, Pred pred) {
+    return loia::any_of(s.begin(), s.end(), loia::move(pred));
+}
+
+template <class T, usize E, class Pred>
+[[nodiscard]] constexpr bool all_of(Span<T, E> s, Pred pred) {
+    return loia::all_of(s.begin(), s.end(), loia::move(pred));
+}
+
+template <class T, usize E, class Pred>
+[[nodiscard]] constexpr bool none_of(Span<T, E> s, Pred pred) {
+    return loia::none_of(s.begin(), s.end(), loia::move(pred));
+}
+
+template <class T, usize E, class Pred>
+[[nodiscard]] constexpr usize count_if(Span<T, E> s, Pred pred) {
+    return loia::count_if(s.begin(), s.end(), loia::move(pred));
+}
+
+template <class T, usize E, class Pred>
+[[nodiscard]] constexpr T *find_if_not(Span<T, E> s, Pred pred) {
+    return loia::find_if_not(s.begin(), s.end(), loia::move(pred));
+}
+
+template <class T, usize E, class Pred>
+[[nodiscard]] constexpr T *remove_if(Span<T, E> s, Pred pred) {
+    return loia::remove_if(s.begin(), s.end(), loia::move(pred));
+}
+
+template <class T, usize E, class U, class Comp = Less>
+    requires(NothrowBinaryPredicate<Comp, T &, const U &>)
+[[nodiscard]] constexpr T *lower_bound(Span<T, E> s, const U &value, Comp comp = {}) {
+    return loia::lower_bound(s.begin(), s.end(), value, loia::move(comp));
+}
+
+template <class T, usize E, class U, class Comp = Less>
+    requires(NothrowBinaryPredicate<Comp, const U &, T &>)
+[[nodiscard]] constexpr T *upper_bound(Span<T, E> s, const U &value, Comp comp = {}) {
+    return loia::upper_bound(s.begin(), s.end(), value, loia::move(comp));
+}
+
+template <class T, usize E, class U>
+[[nodiscard]] constexpr U accumulate(Span<T, E> s, U init) {
+    return loia::accumulate(s.begin(), s.end(), loia::move(init));
+}
+
+template <class T, usize E, class U, class Op>
+[[nodiscard]] constexpr U accumulate(Span<T, E> s, U init, Op op) {
+    return loia::accumulate(s.begin(), s.end(), loia::move(init), loia::move(op));
+}
+
+template <class T, usize E, class U, usize F, class Out, class Comp = Less>
+    requires(NothrowBinaryPredicate<Comp, U &, T &>)
+constexpr Out merge(Span<T, E> a, Span<U, F> b, Out out, Comp comp = {}) {
+    return loia::merge(a.begin(), a.end(), b.begin(), b.end(), loia::move(out), loia::move(comp));
+}
+
+template <class T, usize E, class U, usize F, class Out, class Comp = Less>
+    requires(NothrowBinaryPredicate<Comp, U &, T &> && NothrowBinaryPredicate<Comp, T &, U &>)
+constexpr Out set_difference(Span<T, E> a, Span<U, F> b, Out out, Comp comp = {}) {
+    return loia::set_difference(a.begin(), a.end(), b.begin(), b.end(), loia::move(out), loia::move(comp));
+}
+
+template <class T, usize E>
+    requires(NothrowEqComparable<T>)
+[[nodiscard]] constexpr T *unique(Span<T, E> s) {
+    return loia::unique(s.begin(), s.end());
+}
+
+template <class T, usize E, class Eq>
+    requires(NothrowBinaryPredicate<Eq, T &>)
+[[nodiscard]] constexpr T *unique(Span<T, E> s, Eq pred) {
+    return loia::unique(s.begin(), s.end(), loia::move(pred));
 }
 
 } // namespace loia

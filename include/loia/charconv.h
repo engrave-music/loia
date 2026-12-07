@@ -1,13 +1,14 @@
 #pragma once
 
 #include "loia/expected.h"
-#include "loia/fmt.h"
 #include "loia/optional.h"
 #include "loia/span.h"
 #include "loia/str_view.h"
 #include "loia/traits.h"
 
 namespace loia {
+
+struct StrBuf;
 
 inline constexpr usize kMaxIntChars = 21;
 inline constexpr usize kMaxBinChars = 65;
@@ -56,11 +57,15 @@ namespace detail {
 [[nodiscard]] Expected<u64, ParseNumError> from_chars_u64(StrView s, int radix) noexcept;
 [[nodiscard]] Expected<f32, ParseNumError> from_chars_f32(StrView s) noexcept;
 [[nodiscard]] Expected<f64, ParseNumError> from_chars_f64(StrView s) noexcept;
+[[nodiscard]] Expected<f32, ParseNumError> from_chars_hex_f32(StrView s) noexcept;
+[[nodiscard]] Expected<f64, ParseNumError> from_chars_hex_f64(StrView s) noexcept;
 
 [[nodiscard]] Expected<Parsed<i64>, ParseNumError> from_chars_i64_prefix(StrView s, int radix) noexcept;
 [[nodiscard]] Expected<Parsed<u64>, ParseNumError> from_chars_u64_prefix(StrView s, int radix) noexcept;
 [[nodiscard]] Expected<Parsed<f32>, ParseNumError> from_chars_f32_prefix(StrView s) noexcept;
 [[nodiscard]] Expected<Parsed<f64>, ParseNumError> from_chars_f64_prefix(StrView s) noexcept;
+[[nodiscard]] Expected<Parsed<f32>, ParseNumError> from_chars_hex_f32_prefix(StrView s) noexcept;
+[[nodiscard]] Expected<Parsed<f64>, ParseNumError> from_chars_hex_f64_prefix(StrView s) noexcept;
 
 [[nodiscard]] Optional<StrView> to_chars_i64(Span<char> buf, i64 value, int radix) noexcept;
 [[nodiscard]] Optional<StrView> to_chars_u64(Span<char> buf, u64 value, int radix) noexcept;
@@ -177,6 +182,30 @@ template <CharconvFloat T>
         auto res = detail::from_chars_f64_prefix(s);
         if (!res) return Unexpected(res.error());
         return Parsed<U>{res->value, res->rest};
+    }
+}
+
+// Whole-slice finite hexadecimal floating-point parse (correctly rounded IEEE-754, rounding-mode independent).
+// Matches std::from_chars(..., std::chars_format::hex): optional '-', no '0x'/'0X' prefix, no leading '+' or whitespace,
+// hex digits with optional '.', optional binary exponent 'p'/'P' [+-] dec-digits (at least one hex digit required).
+template <CharconvFloat T>
+[[nodiscard]] inline Expected<remove_cv_t<T>, ParseNumError> from_chars_hex(StrView s) noexcept {
+    using U = remove_cv_t<T>;
+    if constexpr (SameAs<U, f32>) {
+        return detail::from_chars_hex_f32(s);
+    } else {
+        return detail::from_chars_hex_f64(s);
+    }
+}
+
+// Prefix finite hexadecimal floating-point parse; returns parsed value and unconsumed suffix.
+template <CharconvFloat T>
+[[nodiscard]] inline Expected<Parsed<remove_cv_t<T>>, ParseNumError> from_chars_hex_prefix(StrView s) noexcept {
+    using U = remove_cv_t<T>;
+    if constexpr (SameAs<U, f32>) {
+        return detail::from_chars_hex_f32_prefix(s);
+    } else {
+        return detail::from_chars_hex_f64_prefix(s);
     }
 }
 
