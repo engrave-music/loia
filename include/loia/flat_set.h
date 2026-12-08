@@ -559,11 +559,7 @@ private:
     }
 
     Vec<K> data_{};
-#if defined(_MSC_VER)
-    [[msvc::no_unique_address]] Compare comp_{};
-#else
     [[no_unique_address]] Compare comp_{};
-#endif
 };
 
 template <class K, class Compare>
@@ -1367,11 +1363,7 @@ private:
     }
 
     Vec<value_type> data_{};
-#if defined(_MSC_VER)
-    [[msvc::no_unique_address]] Compare comp_{};
-#else
     [[no_unique_address]] Compare comp_{};
-#endif
 };
 
 template <class K, class V, class Compare>

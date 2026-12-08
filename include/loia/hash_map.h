@@ -452,13 +452,8 @@ struct DenseHashCore {
     usize max_bucket_load_ = 0;
     u32 shift_ = 64U;
     f32 max_load_factor_ = kDefaultMaxLoadFactor;
-#if defined(_MSC_VER)
-    [[msvc::no_unique_address]] H hasher_{};
-    [[msvc::no_unique_address]] Eq eq_{};
-#else
     [[no_unique_address]] H hasher_{};
     [[no_unique_address]] Eq eq_{};
-#endif
 };
 
 template <class Table, bool IsConst>
@@ -977,13 +972,8 @@ struct SegmentedHashCore {
     u32 shift_ = 64U;
     u32 next_fresh_slot_ = 0;
     f32 max_load_factor_ = kDefaultMaxLoadFactor;
-#if defined(_MSC_VER)
-    [[msvc::no_unique_address]] H hasher_{};
-    [[msvc::no_unique_address]] Eq eq_{};
-#else
     [[no_unique_address]] H hasher_{};
     [[no_unique_address]] Eq eq_{};
-#endif
 };
 
 } // namespace detail

@@ -4,6 +4,7 @@
 #include <loia/json_reflect.h>
 #include <loia/loia.h>
 #include <loia/reflect.h>
+#include <loia/try.h>
 
 namespace zero_std_test {
 
@@ -1023,6 +1024,45 @@ int main() {
         if (*rb != 2 || rb[3] != 3) return 142;
         if (loia::mem_cmp("abc", "abc", 3) != 0 || loia::cstr_len("abc") != 3) return 143;
         if (loia::accumulate(arr.begin(), arr.end(), 0) != 10) return 144;
+    }
+
+    // try.h, effect.h, diag.h, and consteval_fail under -fno-exceptions and zero std headers.
+    {
+        struct ZeroErr {
+            int code = 0;
+        };
+
+        struct ZeroEffect {
+            using Request = int;
+            using Reply = int;
+
+            static int default_handle(const int &x) noexcept { return x; }
+        };
+
+        struct ZeroDiag {
+            int code = 0;
+        };
+
+        auto run_try = [](int x) -> loia::Expected<int, ZeroErr> {
+            auto make = [](int v) -> loia::Expected<loia::Box<int>, ZeroErr> {
+                if (v < 0) return loia::err(ZeroErr{-v});
+                return loia::make_box<int>(v);
+            };
+            LOIA_TRY_LET(auto b, make(x));
+            return *b + 1;
+        };
+
+        const auto ok_try = run_try(9);
+        const auto err_try = run_try(-4);
+        if (!ok_try.is_ok() || *ok_try != 10 || !err_try.is_err() || err_try.error().code != 4) return 145;
+
+        const int eff_out = loia::with_effect<ZeroEffect>([](const int &x) noexcept { return x * 4; },
+                                                          []() noexcept { return loia::perform<ZeroEffect>(5); });
+        if (eff_out != 20 || loia::perform<ZeroEffect>(5) != 5) return 146;
+
+        loia::DiagScope<ZeroDiag> dscope;
+        if (!loia::emit_diag(ZeroDiag{77}) || loia::emit_diag(ZeroDiag{88})) return 147;
+        if (!dscope.has_value() || dscope.value().code != 77) return 148;
     }
 
     return 0;

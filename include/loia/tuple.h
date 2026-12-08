@@ -106,11 +106,7 @@ struct TupleLeaf {
 
     [[nodiscard]] constexpr const T &get_const() const noexcept { return value_; }
 
-#if defined(_MSC_VER)
-    [[msvc::no_unique_address]] T value_;
-#else
     [[no_unique_address]] T value_;
-#endif
 };
 
 template <usize I, class T>
@@ -174,11 +170,7 @@ template <class Seq, class... Ts>
 struct TupleStorage;
 
 template <usize... Is, class... Ts>
-struct
-#if defined(_MSC_VER)
-    __declspec(empty_bases)
-#endif
-    TupleStorage<IndexSeq<Is...>, Ts...> : TupleLeaf<Is, Ts>... {
+struct TupleStorage<IndexSeq<Is...>, Ts...> : TupleLeaf<Is, Ts>... {
     constexpr TupleStorage() noexcept((is_nothrow_default_constructible_v<Ts> && ...))
         requires((is_default_constructible_v<Ts> && ...))
     = default;
@@ -292,11 +284,7 @@ public:
 };
 
 template <class... Ts>
-class
-#if defined(_MSC_VER)
-    __declspec(empty_bases)
-#endif
-    Tuple : private detail::TupleStorage<MakeIndexSeq<sizeof...(Ts)>, Ts...> {
+class Tuple : private detail::TupleStorage<MakeIndexSeq<sizeof...(Ts)>, Ts...> {
     using Storage = detail::TupleStorage<MakeIndexSeq<sizeof...(Ts)>, Ts...>;
 
     friend struct detail::TupleAccess;

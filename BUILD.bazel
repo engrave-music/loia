@@ -23,6 +23,7 @@ LIB_COPTS = [
     "-Wextra",
     "-Wpedantic",
     "-Werror",
+    "-nostdinc++",
 ] + ARCH_COPTS
 
 TEST_COPTS = [
@@ -91,7 +92,9 @@ cc_library(
         "include/loia/box.h",
         "include/loia/btree.h",
         "include/loia/charconv.h",
+        "include/loia/diag.h",
         "include/loia/dyn.h",
+        "include/loia/effect.h",
         "include/loia/env.h",
         "include/loia/error_set.h",
         "include/loia/expected.h",
@@ -121,6 +124,7 @@ cc_library(
         "include/loia/sync.h",
         "include/loia/thread.h",
         "include/loia/time.h",
+        "include/loia/try.h",
         "include/loia/tuple.h",
         "include/loia/unique_fn.h",
         "include/loia/utf8.h",
@@ -167,6 +171,7 @@ cc_test(
         "tests/ring_rng_math_test.cpp",
         "tests/test_main.cpp",
         "tests/traits_utility_test.cpp",
+        "tests/try_effect_diag_test.cpp",
         "tests/utf8_test.cpp",
         "tests/variant_tuple_test.cpp",
         "tests/views_array_test.cpp",

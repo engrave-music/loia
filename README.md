@@ -101,7 +101,7 @@ See [docs/contracts.md](docs/contracts.md) for the full value, comparison, hashi
 
 ## Building and Testing (Bazel)
 
-Requires Bazel 9 (`9.3.2`) and C++23 (`xclang` 23.1.6.1 on `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`):
+Requires Bazel 9 (`9.3.2`) and C++23 (`xclang` 23.1.6.1, Itanium ABI on both `x86_64-w64-mingw32` and `x86_64-unknown-linux-gnu`):
 
 ```sh
 bazel test --config=release //...

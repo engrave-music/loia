@@ -103,6 +103,7 @@ struct ThrowingDtorCounter {
     void add(i32 delta) noexcept { value += delta; }
 };
 
+#if defined(__cpp_exceptions)
 struct ThrowingCtorCounter {
     i32 value = 0;
 
@@ -114,6 +115,7 @@ struct ThrowingCtorCounter {
 
     void add(i32 delta) noexcept { value += delta; }
 };
+#endif
 
 struct NotACounter {
     i32 x = 0;
@@ -373,6 +375,7 @@ TEST(DynTest, OptionalBoxDynAndTryMake) {
     EXPECT_EQ(dtors, 3);
 }
 
+#if defined(__cpp_exceptions)
 TEST(DynTest, ThrowingConstructorUnwindsCleanly) {
     bool caught = false;
     try {
@@ -382,6 +385,7 @@ TEST(DynTest, ThrowingConstructorUnwindsCleanly) {
     }
     EXPECT_TRUE(caught);
 }
+#endif
 
 struct NodeTrait {
     struct VTable {
@@ -470,11 +474,14 @@ TEST(UniqueFnOnceTest, ReentrantAndThrowingOnceUnwind) {
         void operator()() && {
             // Original slot must already be empty during invocation.
             EXPECT_FALSE(static_cast<bool>(*slot));
+#if defined(__cpp_exceptions)
             if (should_throw) throw 99;
+#endif
         }
     };
 
     loia::UniqueFn<void() &&> fn;
+#if defined(__cpp_exceptions)
     fn = Tracked{&dtors, &fn, true};
     bool caught = false;
     try {
@@ -483,6 +490,10 @@ TEST(UniqueFnOnceTest, ReentrantAndThrowingOnceUnwind) {
         caught = (code == 99);
     }
     EXPECT_TRUE(caught);
+#else
+    fn = Tracked{&dtors, &fn, false};
+    loia::move(fn)();
+#endif
     EXPECT_FALSE(static_cast<bool>(fn));
     EXPECT_GE(dtors, 1);
 }
@@ -493,7 +504,9 @@ TEST(DynTest, OptionalDynRefThrowingConversionPropagates) {
         bool should_throw;
 
         operator loia::DynRef<CounterTrait>() const {
+#if defined(__cpp_exceptions)
             if (should_throw) throw 77;
+#endif
             return loia::DynRef<CounterTrait>(*target);
         }
     };
@@ -502,13 +515,16 @@ TEST(DynTest, OptionalDynRefThrowingConversionPropagates) {
 
     SimpleCounter c1(10);
     SimpleCounter c2(20);
-    const ThrowingDynProxy throwing_proxy{&c2, true};
+    [[maybe_unused]] const ThrowingDynProxy throwing_proxy{&c2, true};
     const ThrowingDynProxy ok_proxy{&c2, false};
 
+#if defined(__cpp_exceptions)
     EXPECT_THROW((void) loia::Optional<loia::DynRef<CounterTrait>>(throwing_proxy), int);
     EXPECT_THROW((void) loia::Optional<loia::DynRef<CounterTrait>>(loia::in_place, throwing_proxy), int);
+#endif
 
     loia::Optional<loia::DynRef<CounterTrait>> opt(c1);
+#if defined(__cpp_exceptions)
     EXPECT_THROW(opt = throwing_proxy, int);
     ASSERT_TRUE(opt.has_value());
     EXPECT_EQ(opt->get(), 10);
@@ -516,6 +532,7 @@ TEST(DynTest, OptionalDynRefThrowingConversionPropagates) {
     EXPECT_THROW(opt.emplace(throwing_proxy), int);
     ASSERT_TRUE(opt.has_value());
     EXPECT_EQ(opt->get(), 10);
+#endif
 
     opt = ok_proxy;
     ASSERT_TRUE(opt.has_value());

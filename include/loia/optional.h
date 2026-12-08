@@ -90,7 +90,7 @@ template <class Self, class U>
 using inspect_ref_t = conditional_t<is_lvalue_reference_v<Self> && !is_const_v<remove_reference_t<Self>>, U &, const U &>;
 
 // Empty-base storage for stateless non-final empty T: allows [[no_unique_address]] to
-// overlap storage_ with engaged_, yielding sizeof(Optional<Empty>) == 1 on both MSVC and Itanium ABIs.
+// overlap storage_ with engaged_, yielding sizeof(Optional<Empty>) == 1.
 template <class T, bool UseEmptyOpt = (is_stateless_empty_v<T> && !is_final_v<T>)>
 struct OptionalStorage;
 
@@ -552,11 +552,7 @@ private:
         }
     }
 
-#if defined(_MSC_VER)
-    [[msvc::no_unique_address]] Storage storage_{};
-#else
     [[no_unique_address]] Storage storage_{};
-#endif
     bool engaged_ = false;
 };
 

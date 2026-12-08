@@ -147,8 +147,10 @@ struct ThrowingMake {
     int id = 0;
     std::vector<int> *dtor_log = nullptr;
 
-    ThrowingMake(int i, bool should_throw, std::vector<int> *log) : id(i), dtor_log(log) {
+    ThrowingMake(int i, [[maybe_unused]] bool should_throw, std::vector<int> *log) : id(i), dtor_log(log) {
+#if defined(__cpp_exceptions)
         if (should_throw) throw i;
+#endif
     }
 
     ~ThrowingMake() noexcept {
@@ -158,20 +160,26 @@ struct ThrowingMake {
 
 struct ThrowingArrayElem {
     static inline int next_id = 0;
+#if defined(__cpp_exceptions)
     static inline int fail_at = -1;
+#endif
     static inline std::vector<int> *log = nullptr;
 
     int id = -1;
 
     ThrowingArrayElem() {
         const int cur = next_id++;
+#if defined(__cpp_exceptions)
         if (cur == fail_at) throw cur;
+#endif
         id = cur;
     }
 
     ThrowingArrayElem(const ThrowingArrayElem &other) {
         const int cur = next_id++;
+#if defined(__cpp_exceptions)
         if (cur == fail_at) throw cur;
+#endif
         id = other.id * 10 + cur;
     }
 
@@ -362,9 +370,11 @@ TEST(ArenaTest, TypedMakeLifoDestructionAndExceptionSafety) {
         }
         EXPECT_EQ(dtors, (std::vector<int>{4, 3}));
 
+#if defined(__cpp_exceptions)
         // Throwing constructors must NOT register destructors.
         EXPECT_THROW(loia::ignore = arena.make<ThrowingMake>(100, true, &dtors), int);
         EXPECT_THROW(loia::ignore = arena.try_make<ThrowingMake>(101, true, &dtors), int);
+#endif
         loia::ignore = arena.make<ThrowingMake>(5, false, &dtors);
         EXPECT_EQ(dtors, (std::vector<int>{4, 3}));
 
@@ -419,7 +429,9 @@ TEST(ArenaTest, ArraysSlicesStringsAndUnwindSafety) {
     {
         loia::ArenaScope scope(arena);
         ThrowingArrayElem::next_id = 0;
+#if defined(__cpp_exceptions)
         ThrowingArrayElem::fail_at = -1;
+#endif
         loia::Span<ThrowingArrayElem> arr = arena.alloc_array<ThrowingArrayElem>(4);
         ASSERT_EQ(arr.size(), 4u);
         for (int i = 0; i < 4; ++i) EXPECT_EQ(arr[static_cast<loia::usize>(i)].id, i);
@@ -430,6 +442,7 @@ TEST(ArenaTest, ArraysSlicesStringsAndUnwindSafety) {
         EXPECT_EQ(arr_copy[0].id, 4);
         EXPECT_EQ(arr_copy[3].id, 37);
 
+#if defined(__cpp_exceptions)
         // Throwing on 3rd element of alloc_array destroys 1, 0 in reverse and registers nothing.
         ThrowingArrayElem::next_id = 50;
         ThrowingArrayElem::fail_at = 52;
@@ -441,8 +454,13 @@ TEST(ArenaTest, ArraysSlicesStringsAndUnwindSafety) {
         ThrowingArrayElem::fail_at = 81;
         EXPECT_THROW(loia::ignore = arena.copy_slice<ThrowingArrayElem>(arr), int);
         EXPECT_EQ(elem_log, (std::vector<int>{51, 50, 80}));
+#endif
     }
+#if defined(__cpp_exceptions)
     EXPECT_EQ(elem_log, (std::vector<int>{51, 50, 80, 37, 26, 15, 4, 3, 2, 1, 0}));
+#else
+    EXPECT_EQ(elem_log, (std::vector<int>{37, 26, 15, 4, 3, 2, 1, 0}));
+#endif
     ThrowingArrayElem::log = nullptr;
 
     // copy_str & copy_cstr (normal, empty, embedded NUL).
@@ -510,7 +528,9 @@ TEST(ArenaTest, SingleDtorNodeArrayOverheadAndNestedScopes) {
     std::vector<int> elem_log;
     ThrowingArrayElem::log = &elem_log;
     ThrowingArrayElem::next_id = 0;
+#if defined(__cpp_exceptions)
     ThrowingArrayElem::fail_at = -1;
+#endif
     {
         loia::Arena arena(8192);
         const loia::usize kCount = 128;
@@ -1040,7 +1060,9 @@ struct ReentrantElem {
     static inline loia::Arena *cur_arena = nullptr;
     static inline std::vector<int> *cur_log = nullptr;
     static inline int next_idx = 0;
+#if defined(__cpp_exceptions)
     static inline int throw_at = -1;
+#endif
     static inline bool elem0_alive = false;
 
     int id;
@@ -1050,10 +1072,14 @@ struct ReentrantElem {
             elem0_alive = true;
         } else if (id == 1) {
             loia::ignore = cur_arena->make<ReentrantHelper>(cur_log, 100, &elem0_alive);
+#if defined(__cpp_exceptions)
             if (throw_at == 1) throw std::runtime_error("boom");
+#endif
         } else if (id == 2) {
             loia::ignore = cur_arena->make<ReentrantHelper>(cur_log, 200, &elem0_alive);
+#if defined(__cpp_exceptions)
             if (throw_at == 2) throw std::runtime_error("boom2");
+#endif
         }
     }
 
@@ -1062,10 +1088,14 @@ struct ReentrantElem {
             elem0_alive = true;
         } else if (id == 1) {
             loia::ignore = cur_arena->make<ReentrantHelper>(cur_log, 100, &elem0_alive);
+#if defined(__cpp_exceptions)
             if (throw_at == 1) throw std::runtime_error("copy boom");
+#endif
         } else if (id == 2) {
             loia::ignore = cur_arena->make<ReentrantHelper>(cur_log, 200, &elem0_alive);
+#if defined(__cpp_exceptions)
             if (throw_at == 2) throw std::runtime_error("copy boom2");
+#endif
         }
     }
 
@@ -1083,7 +1113,9 @@ TEST(ArenaTest, ReentrantArrayConstructionPreservesStrictLifoOnRewindAndThrow) {
         ReentrantElem::cur_arena = &arena;
         ReentrantElem::cur_log = &log;
         ReentrantElem::next_idx = 0;
+#if defined(__cpp_exceptions)
         ReentrantElem::throw_at = -1;
+#endif
         ReentrantElem::elem0_alive = false;
 
         const auto m = arena.mark();
@@ -1094,6 +1126,7 @@ TEST(ArenaTest, ReentrantArrayConstructionPreservesStrictLifoOnRewindAndThrow) {
         EXPECT_EQ(arena.bytes_used(), 0u);
     }
 
+#if defined(__cpp_exceptions)
     // Throwing constructor after helper allocation: unwind destroys helper 100 (elem 0 alive), then elem 0.
     {
         loia::Arena arena(512);
@@ -1124,6 +1157,7 @@ TEST(ArenaTest, ReentrantArrayConstructionPreservesStrictLifoOnRewindAndThrow) {
         EXPECT_EQ(log, (std::vector<int>{200, 1, 100, 0}));
         EXPECT_EQ(arena.bytes_used(), 0u);
     }
+#endif
 }
 
 TEST(AlgoUtilityV03Test, UniqueDefaultPredicateCustomPredicateAndMoveOnly) {

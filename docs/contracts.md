@@ -7,7 +7,7 @@
 | Rule | Who upholds it | Enforcement mechanism | Failure mode |
 | --- | --- | --- | --- |
 | Zero C++ stdlib headers in `include/loia/` & `src/` | `loia` authors | `-nostdinc -nostdinc++` on `noexcept_zero_std_test` | Build failure |
-| Zero public macros | `loia` authors | Header policy (C++20/23 module-ready) | Module / hygiene failure |
+| Zero public macros in umbrella `loia/loia.h` (opt-in `loia/try.h` only) | `loia` authors | Header policy (C++20/23 module-ready) | Module / hygiene failure |
 | No `operator<=>` / `<compare>` (`==`, `!=`, `<`, `<=`, `>`, `>=` only) | `loia` authors | Design rule (`<compare>` never included) | Compile overhead / ABI break |
 | `loia` never throws; OOM aborts on infallible APIs | `loia` authors | `noexcept`, `Expected` / `Optional` / `try_*`, `oom_abort()` | Process abort on OOM (use `try_*` to handle) |
 | Unwind safety for throwing consumer ctors, copies, conversions, unary predicates, visitors, monadic callbacks, and ADL `swap` | `loia` authors | Staging & cleanup guards on mutating paths | Exception propagates cleanly; invariants preserved |
@@ -21,11 +21,11 @@
 ## Zero-STL, Zero-Macro, and Comparison Surface (`<compare>` / `operator<=>`)
 
 - **Zero C++ standard library includes**: Headers under `include/loia/` and implementation files under `src/` never include C++ standard library headers. Type traits and primitives use compiler builtins directly; `src/` includes only minimal OS/C/SIMD headers.
-- **Zero public preprocessor macros**: Public headers define no macros so they can be wrapped cleanly in C++20/23 module units.
-- **Toolchain context**: `engrave-music` builds exclusively with hermetic `xclang` (Clang 23 + bundled `libc++` + `compiler-rt` + `lld`, targeting the MSVC ABI on Windows and glibc on Linux — neither MSVC STL nor GCC `libstdc++` is used), while progressively migrating away from `libc++` to `loia`.
+- **Zero public preprocessor macros in core headers**: All headers included by `<loia/loia.h>` define no macros so they can be wrapped cleanly in C++20/23 module units. `<loia/try.h>` is the sole opt-in macro header (`LOIA_TRY*`, `LOIA_CONSTEVAL_FAIL`, `LOIA_COLD_ERROR`, `LOIA_PRESERVE_MOST`) and is intentionally excluded from `<loia/loia.h>`.
+- **Toolchain context**: `engrave-music` builds exclusively with hermetic `xclang` (Clang 23 + bundled `libc++` + `compiler-rt` + `lld`, Itanium ABI across both `x86_64-w64-mingw32` UCRT on Windows and `x86_64-unknown-linux-gnu` glibc on Linux — neither MSVC STL nor GCC `libstdc++` is used), while progressively migrating away from `libc++` to `loia`.
 - **Why `loia` exposes `==`, `!=`, `<`, `<=`, `>`, `>=` and no `operator<=>`**:
   1. Including `<compare>` in `xclang`'s bundled `libc++` pulls 82 headers, 1,896 preprocessed lines, and 1,660 macros (+60.7 ms/TU on Windows).
-  2. Defining a shadow `std::strong_ordering` inside `namespace std` fails in both include orders against `libc++`'s `std::__1::strong_ordering` and causes a hidden-`sret` vs direct `i8` ABI mismatch on Windows `xclang`/MSVC-ABI.
+  2. Defining a shadow `std::strong_ordering` inside `namespace std` fails in both include orders against `libc++`'s `std::__1::strong_ordering` and risks ABI mismatch across translation units.
   3. Returning a custom `loia::Ordering` from `operator<=>` breaks consumer types that write `std::strong_ordering operator<=>(const S &) const = default;`.
 - **Consumer recipe for defaulted `operator<=>`**: When a consumer struct holds `loia::` members and wants a defaulted spaceship operator, always specify an explicit comparison category (never `auto`, because `loia` types provide `<` and `==` rather than `<=>`) and mark it `noexcept`:
 

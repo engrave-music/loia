@@ -261,11 +261,13 @@ struct Polymorphic {
     int x = 0;
 };
 
+#if defined(__cpp_exceptions)
 struct ThrowingCtor {
     explicit ThrowingCtor(bool should_throw) {
         if (should_throw) throw 42;
     }
 };
+#endif
 
 } // namespace
 
@@ -783,12 +785,14 @@ TEST(BoxTest, OverAlignedBox) {
     EXPECT_EQ(b->data[0], 777);
 }
 
+#if defined(__cpp_exceptions)
 TEST(BoxTest, ThrowingConstructorFreesMemory) {
     EXPECT_THROW((void) loia::make_box<ThrowingCtor>(true), int);
     EXPECT_THROW((void) loia::try_make_box<ThrowingCtor>(true), int);
     auto ok = loia::make_box<ThrowingCtor>(false);
     EXPECT_NE(ok.get(), nullptr);
 }
+#endif
 
 TEST(BoxTest, FromRawAdoptsIntoRawPointer) {
     int alive = 0;
@@ -1043,6 +1047,7 @@ TEST(UniqueFnTest, ReentrantReassignDuringDestructionAndThrowSafety) {
     }
     EXPECT_EQ(destroyed, 2);
 
+#if defined(__cpp_exceptions)
     struct ThrowOnMove {
         int pad[8]{};
         bool should_throw = false;
@@ -1057,4 +1062,5 @@ TEST(UniqueFnTest, ReentrantReassignDuringDestructionAndThrowSafety) {
     };
 
     EXPECT_THROW((void) loia::UniqueFn<void()>(ThrowOnMove{true}), int);
+#endif
 }

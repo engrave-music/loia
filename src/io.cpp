@@ -127,3 +127,78 @@ IoResult<void> set_stdin_binary() noexcept { return {}; }
 #endif
 
 } // namespace loia::io
+
+namespace loia {
+
+namespace {
+
+// Raw, zero-allocation best-effort write to stderr for panic paths.
+// Never constructs IoError or invokes FormatMessageW / strerror_r / allocator.
+void raw_write_stderr_best_effort(const char *data, usize len) noexcept {
+    if (len == 0) return;
+#if defined(_WIN32)
+    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+    if (h == nullptr || h == INVALID_HANDLE_VALUE) return;
+    usize offset = 0;
+    while (offset < len) {
+        const usize remaining = len - offset;
+        const DWORD chunk = static_cast<DWORD>(remaining > 0x7fffffffU ? 0x7fffffffU : remaining);
+        DWORD written = 0;
+        if (!WriteFile(h, data + offset, chunk, &written, nullptr) || written == 0) {
+            return;
+        }
+        offset += static_cast<usize>(written);
+    }
+#else
+    usize offset = 0;
+    while (offset < len) {
+        const ssize_t n = ::write(STDERR_FILENO, data + offset, len - offset);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return;
+        }
+        if (n == 0) return;
+        offset += static_cast<usize>(n);
+    }
+#endif
+}
+
+} // namespace
+
+[[noreturn]] void panic(StrView msg) noexcept {
+    constexpr StrView kPrefix = "loia panic: ";
+    const bool needs_nl = msg.empty() || msg[msg.size() - 1] != '\n';
+    const usize total = kPrefix.size() + msg.size() + (needs_nl ? 1u : 0u);
+
+    char stack_buf[512];
+    if (total <= sizeof(stack_buf)) {
+        usize pos = 0;
+        __builtin_memcpy(stack_buf + pos, kPrefix.data(), kPrefix.size());
+        pos += kPrefix.size();
+        if (!msg.empty()) {
+            __builtin_memcpy(stack_buf + pos, msg.data(), msg.size());
+            pos += msg.size();
+        }
+        if (needs_nl) {
+            stack_buf[pos++] = '\n';
+        }
+        raw_write_stderr_best_effort(stack_buf, pos);
+    } else {
+        raw_write_stderr_best_effort(kPrefix.data(), kPrefix.size());
+        if (!msg.empty()) {
+            raw_write_stderr_best_effort(msg.data(), msg.size());
+        }
+        if (needs_nl) {
+            raw_write_stderr_best_effort("\n", 1);
+        }
+    }
+    __builtin_trap();
+}
+
+namespace detail {
+
+[[noreturn]] void panic_cstr(const char *msg) noexcept { panic(StrView(msg ? msg : "")); }
+
+} // namespace detail
+
+} // namespace loia

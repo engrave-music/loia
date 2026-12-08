@@ -385,9 +385,6 @@ constexpr const char *validate_spec_for_kind(const FormatSpec &spec, FormatArg::
     return "unknown format argument kind";
 }
 
-// Non-constexpr sink: invoking it inside consteval triggers a compile-time diagnostic.
-inline void format_string_error(const char *) noexcept {}
-
 constexpr const char *validate_format_string_err(StrView fmt, const FormatArg::Kind *kinds, usize arg_count) noexcept {
     const usize n = fmt.size();
     usize i = 0;
@@ -523,12 +520,12 @@ private:
     static consteval void check(StrView sv) {
         if constexpr (sizeof...(Args) == 0) {
             if (const char *err = detail::validate_format_string_err(sv, nullptr, 0)) {
-                detail::format_string_error(err);
+                loia::consteval_fail(err);
             }
         } else {
             constexpr detail::FormatArg::Kind kinds[sizeof...(Args)] = {detail::classify_format_arg<Args>()...};
             if (const char *err = detail::validate_format_string_err(sv, kinds, sizeof...(Args))) {
-                detail::format_string_error(err);
+                loia::consteval_fail(err);
             }
         }
     }

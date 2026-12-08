@@ -108,11 +108,7 @@ template <usize I, class T>
 using variant_alternative_t = typename VariantAlternative<I, T>::type;
 
 template <class... Fs>
-struct
-#if defined(_MSC_VER)
-    __declspec(empty_bases)
-#endif
-    Overloaded : Fs... {
+struct Overloaded : Fs... {
     using Fs::operator()...;
 };
 
@@ -828,12 +824,7 @@ struct EmptyAltBag<EmptyTypeList<U0>> : EmptyAltLeaf<U0> {
 };
 
 template <class U0, class U1, class... Rest>
-struct
-#if defined(_MSC_VER)
-    __declspec(empty_bases)
-#endif
-    EmptyAltBag<EmptyTypeList<U0, U1, Rest...>>
-    : EmptyAltLeaf<U0>, EmptyAltLeaf<U1>, EmptyAltLeaf<Rest>... {
+struct EmptyAltBag<EmptyTypeList<U0, U1, Rest...>> : EmptyAltLeaf<U0>, EmptyAltLeaf<U1>, EmptyAltLeaf<Rest>... {
     template <class T>
     [[nodiscard]] constexpr T &get_empty() & noexcept {
         return static_cast<remove_const_t<T> &>(static_cast<EmptyAltLeaf<remove_const_t<T>> &>(*this));
@@ -1126,11 +1117,7 @@ struct VariantStorage<VariantStorageMode::PtrNiche, Ts...> {
     using StoredEmpty = conditional_t<is_void_v<EmptyAlt>, Void, remove_const_t<EmptyAlt>>;
 
     RefTarget *ptr_ = nullptr;
-#if defined(_MSC_VER)
-    [[msvc::no_unique_address]] StoredEmpty empty_{};
-#else
     [[no_unique_address]] StoredEmpty empty_{};
-#endif
 
     constexpr VariantStorage() noexcept = default;
 
@@ -1263,11 +1250,7 @@ struct VariantStorage<VariantStorageMode::AllEmpty, Ts...> {
     using IndexType = typename Meta::IndexType;
     using Bag = EmptyAltBag<typename Meta::UniqueEmpties>;
 
-#if defined(_MSC_VER)
-    [[msvc::no_unique_address]] Bag bag_{};
-#else
     [[no_unique_address]] Bag bag_{};
-#endif
     IndexType index_ = 0;
 
     constexpr VariantStorage() noexcept = default;

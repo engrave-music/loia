@@ -1,3 +1,5 @@
+#include <loia/diag.h>
+#include <loia/effect.h>
 #include <loia/json_reflect.h>
 #include <loia/reflect.h>
 
@@ -28,5 +30,20 @@ loia::Json tu2_encode_shared_dom(const SharedLinkRecord &rec) { return loia::to_
 loia::Expected<SharedLinkRecord, loia::JsonDecodeError> tu2_decode_shared_dom(loia::JsonRef ref) {
     return loia::from_json_dom<SharedLinkRecord>(ref);
 }
+
+struct SharedCrossTuEffect {
+    using Request = int;
+    using Reply = int;
+
+    static int default_handle(const int &x) noexcept { return x; }
+};
+
+struct SharedCrossTuDiag {
+    int code = 0;
+};
+
+int tu2_perform_shared_effect(int x) noexcept { return loia::perform<SharedCrossTuEffect>(x); }
+
+bool tu2_emit_shared_diag(int code) noexcept { return loia::emplace_diag<SharedCrossTuDiag>(code); }
 
 } // namespace reflect_link_test

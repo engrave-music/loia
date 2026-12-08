@@ -22,10 +22,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: windows-xclang-msvc-release
+          - name: windows-xclang-mingw-release
             runner: windows-latest
             config: release
-          - name: windows-xclang-msvc-asan
+          - name: windows-xclang-mingw-asan
             runner: windows-latest
             config: asan
           - name: linux-xclang-release
@@ -65,3 +65,4 @@ jobs:
             export ASAN_OPTIONS="halt_on_error=1"
           fi
           bazelisk test --repository_cache="$REPO_CACHE" --config=${{ matrix.config }} //...
+          bazelisk test --repository_cache="$REPO_CACHE" --config=${{ matrix.config }} --config=noexcept //...

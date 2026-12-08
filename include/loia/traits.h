@@ -416,7 +416,7 @@ inline constexpr bool is_nothrow_destructible_v = __is_nothrow_destructible(T);
 namespace detail {
 
 // Stateless trivial empty class whose SMFs are all trivial no-ops, safe to
-// elide from active union storage via [[no_unique_address]] / [[msvc::no_unique_address]].
+// elide from active union storage via [[no_unique_address]].
 template <class T>
 inline constexpr bool is_stateless_empty_v =
     is_empty_v<T> && !is_volatile_v<T> && is_trivially_default_constructible_v<remove_const_t<T>> &&

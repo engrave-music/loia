@@ -476,6 +476,16 @@ inline constexpr detail::IgnoreT ignore{};
 
 [[noreturn]] inline constexpr void unreachable() noexcept { __builtin_unreachable(); }
 
+// Non-constexpr sink: invoking in a consteval / constant-evaluated context triggers a
+// compile-time diagnostic naming `msg`. Traps cleanly if accidentally reached at runtime.
+[[noreturn]] inline void consteval_fail([[maybe_unused]] const char *msg) noexcept { __builtin_trap(); }
+
+namespace detail {
+
+[[noreturn]] void panic_cstr(const char *msg) noexcept;
+
+} // namespace detail
+
 template <class T, T... Ns>
 struct IntegerSeq {
     using value_type = T;

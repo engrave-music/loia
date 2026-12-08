@@ -1459,11 +1459,7 @@ private:
     Node *leftmost_ = nullptr;
     Node *rightmost_ = nullptr;
     usize size_ = 0;
-#if defined(_MSC_VER)
-    [[msvc::no_unique_address]] key_compare comp_{};
-#else
     [[no_unique_address]] key_compare comp_{};
-#endif
 };
 
 } // namespace detail::btree_detail

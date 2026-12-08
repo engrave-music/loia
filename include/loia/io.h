@@ -78,4 +78,8 @@ using io::eprintln;
 using io::print;
 using io::println;
 
+// Writes a diagnostic message directly to unbuffered stderr without heap allocation
+// and terminates the process cleanly (safe under OOM and -fno-exceptions).
+[[noreturn]] void panic(StrView msg) noexcept;
+
 } // namespace loia

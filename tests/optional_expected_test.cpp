@@ -106,31 +106,39 @@ struct NoDefault {
 
 struct ThrowingCopyNothrowMove {
     static inline int alive = 0;
+#if defined(__cpp_exceptions)
     static inline int throws_on_copy = 0;
     static inline int throws_on_value = 0;
+#endif
 
     int value;
 
     explicit ThrowingCopyNothrowMove(int v) : value(v) {
+#if defined(__cpp_exceptions)
         if (throws_on_value) {
             throw 1;
         }
+#endif
         ++alive;
     }
 
     ThrowingCopyNothrowMove(const ThrowingCopyNothrowMove &o) : value(o.value) {
+#if defined(__cpp_exceptions)
         if (throws_on_copy) {
             throw 2;
         }
+#endif
         ++alive;
     }
 
     ThrowingCopyNothrowMove(ThrowingCopyNothrowMove &&o) noexcept : value(loia::exchange(o.value, -1)) { ++alive; }
 
     ThrowingCopyNothrowMove &operator=(const ThrowingCopyNothrowMove &o) {
+#if defined(__cpp_exceptions)
         if (throws_on_copy) {
             throw 3;
         }
+#endif
         value = o.value;
         return *this;
     }
@@ -141,9 +149,11 @@ struct ThrowingCopyNothrowMove {
     }
 
     ThrowingCopyNothrowMove &operator=(int v) {
+#if defined(__cpp_exceptions)
         if (throws_on_value) {
             throw 4;
         }
+#endif
         value = v;
         return *this;
     }
@@ -152,8 +162,10 @@ struct ThrowingCopyNothrowMove {
 
     static void reset() {
         alive = 0;
+#if defined(__cpp_exceptions)
         throws_on_copy = 0;
         throws_on_value = 0;
+#endif
     }
 };
 
@@ -320,7 +332,9 @@ struct ThrowingRefProxy {
     bool should_throw = false;
 
     operator int &() {
+#if defined(__cpp_exceptions)
         if (should_throw) throw 77;
+#endif
         return *target;
     }
 };
@@ -827,6 +841,7 @@ TEST(OptionalTest, EmptyBraceAssignmentResetsScalarsAndClasses) {
     EXPECT_FALSE(oc.has_value());
 }
 
+#if defined(__cpp_exceptions)
 TEST(ExpectedTest, ExceptionSafeCrossAlternativeAssignmentNoDoubleDestroy) {
     ThrowingCopyNothrowMove::reset();
     {
@@ -891,6 +906,7 @@ TEST(ExpectedTest, ExceptionSafeCrossAlternativeAssignmentNoDoubleDestroy) {
     }
     EXPECT_EQ(ThrowingCopyNothrowMove::alive, 0);
 }
+#endif
 
 TEST(OptionalTest, OptionalBoolAndOptionalRefRuntime) {
     loia::Optional<bool> ob_empty;
@@ -1007,12 +1023,14 @@ TEST(ExpectedTest, ExpectedRefHelpersAndRelaxedEmplace) {
         loia::Expected<ThrowingCopyNothrowMove, int> e_val(loia::in_place, 42);
         EXPECT_EQ(ThrowingCopyNothrowMove::alive, 1);
 
+#if defined(__cpp_exceptions)
         ThrowingCopyNothrowMove::throws_on_copy = 1;
         EXPECT_THROW(e_err = e_val, int);
         EXPECT_TRUE(e_err.is_err());
         EXPECT_EQ(e_err.error(), 404);
         EXPECT_EQ(ThrowingCopyNothrowMove::alive, 1);
         ThrowingCopyNothrowMove::throws_on_copy = 0;
+#endif
 
         loia::swap(e_val, e_err);
         EXPECT_TRUE(e_val.is_err());
@@ -1034,24 +1052,32 @@ TEST(ExpectedTest, ExpectedRefHelpersAndRelaxedEmplace) {
     {
         int x = 10;
         int y = 20;
-        ThrowingRefProxy bad_proxy{&y, true};
+        [[maybe_unused]] ThrowingRefProxy bad_proxy{&y, true};
         ThrowingRefProxy good_proxy{&y, false};
 
+#if defined(__cpp_exceptions)
         EXPECT_THROW((void) loia::Optional<int &>(bad_proxy), int);
+#endif
         loia::Optional<int &> oref = x;
+#if defined(__cpp_exceptions)
         EXPECT_THROW((void) oref.emplace(bad_proxy), int);
         EXPECT_TRUE(oref.has_value());
         EXPECT_EQ(&(*oref), &x);
+#endif
         oref.emplace(good_proxy);
         EXPECT_EQ(&(*oref), &y);
 
+#if defined(__cpp_exceptions)
         EXPECT_THROW((void) (loia::Expected<int &, Counter>(bad_proxy)), int);
+#endif
         loia::Expected<int &, Counter> eref(loia::unexpect, 503);
         EXPECT_EQ(Counter::alive, 1);
+#if defined(__cpp_exceptions)
         EXPECT_THROW((void) eref.emplace(bad_proxy), int);
         EXPECT_TRUE(eref.is_err());
         EXPECT_EQ(eref.error().value, 503);
         EXPECT_EQ(Counter::alive, 1);
+#endif
         eref.emplace(good_proxy);
         EXPECT_TRUE(eref.is_ok());
         EXPECT_EQ(&(*eref), &y);
@@ -1487,7 +1513,14 @@ TEST(SumtypeReviewRegressionsTest, VoidInspectErrorEmptyInheritanceImmovableAndN
         struct MutableThrowRef {
             int v = 0;
 
-            bool operator==(MutableThrowRef &) { throw 101; }
+            bool operator==(MutableThrowRef &) {
+#if defined(__cpp_exceptions)
+                throw 101;
+#else
+                ADD_FAILURE() << "non-const operator== should not be selected";
+                return false;
+#endif
+            }
 
             bool operator==(const MutableThrowRef &o) const noexcept { return v == o.v; }
         };

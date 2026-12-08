@@ -1406,17 +1406,23 @@ TEST(ErrorSetTest, SubsetWideningAndExpectedIntegration) {
 namespace {
 
 struct ThrowingCopyOnFlag {
+#if defined(__cpp_exceptions)
     static inline bool throw_copy = false;
+#endif
     int v = 0;
 
     explicit ThrowingCopyOnFlag(int x) noexcept : v(x) {}
 
     ThrowingCopyOnFlag(const ThrowingCopyOnFlag &o) : v(o.v) {
+#if defined(__cpp_exceptions)
         if (throw_copy) throw 99;
+#endif
     }
 
     ThrowingCopyOnFlag &operator=(const ThrowingCopyOnFlag &o) {
+#if defined(__cpp_exceptions)
         if (throw_copy) throw 99;
+#endif
         v = o.v;
         return *this;
     }
@@ -1433,7 +1439,9 @@ struct ObservableEmpty {
     static inline const void *last_ctor_this = nullptr;
     static inline int assign_calls = 0;
     static inline int swap_calls = 0;
+#if defined(__cpp_exceptions)
     static inline bool throw_on_int_ctor = false;
+#endif
 
     ObservableEmpty() noexcept = default;
     ObservableEmpty(const ObservableEmpty &) noexcept = default;
@@ -1443,7 +1451,9 @@ struct ObservableEmpty {
     ~ObservableEmpty() noexcept = default;
 
     explicit ObservableEmpty(int) {
+#if defined(__cpp_exceptions)
         if (throw_on_int_ctor) throw 77;
+#endif
         last_ctor_this = this;
     }
 
@@ -1458,7 +1468,9 @@ struct ObservableEmpty {
         last_ctor_this = nullptr;
         assign_calls = 0;
         swap_calls = 0;
+#if defined(__cpp_exceptions)
         throw_on_int_ctor = false;
+#endif
     }
 };
 
@@ -1485,7 +1497,9 @@ TEST(VariantReviewRegressionsTest, VoidRefVisitObservableEmptyAndErrorSetSafety)
         loia::Variant<ObservableEmpty, void> v1(loia::in_place_index<0>, 1);
         EXPECT_EQ(ObservableEmpty::last_ctor_this, &v1.get<0>());
 
+#if defined(__cpp_exceptions)
         ObservableEmpty::throw_on_int_ctor = true;
+#endif
         loia::Variant<ObservableEmpty, void> v2(loia::in_place_index<0>);
         v2.as<0>() = 5;
         EXPECT_EQ(ObservableEmpty::assign_calls, 1);
@@ -1509,11 +1523,13 @@ TEST(VariantReviewRegressionsTest, VoidRefVisitObservableEmptyAndErrorSetSafety)
         loia::ErrorSet<int, ThrowingCopyOnFlag> es(1);
         ThrowingCopyOnFlag src(5);
         static_assert(!noexcept(es = src));
+#if defined(__cpp_exceptions)
         ThrowingCopyOnFlag::throw_copy = true;
         EXPECT_THROW(es = src, int);
         EXPECT_TRUE(es.holds<int>());
         EXPECT_EQ(es.get<int>(), 1);
         ThrowingCopyOnFlag::throw_copy = false;
+#endif
         es = src;
         ASSERT_TRUE(es.holds<ThrowingCopyOnFlag>());
         EXPECT_EQ(es.get<ThrowingCopyOnFlag>().v, 5);
@@ -1569,9 +1585,23 @@ TEST(VariantReviewRegressionsTest, VoidRefVisitObservableEmptyAndErrorSetSafety)
         struct MutableThrowRef {
             int v = 0;
 
-            bool operator==(MutableThrowRef &) { throw 101; }
+            bool operator==(MutableThrowRef &) {
+#if defined(__cpp_exceptions)
+                throw 101;
+#else
+                ADD_FAILURE() << "non-const operator== should not be selected";
+                return false;
+#endif
+            }
 
-            bool operator<(MutableThrowRef &) { throw 102; }
+            bool operator<(MutableThrowRef &) {
+#if defined(__cpp_exceptions)
+                throw 102;
+#else
+                ADD_FAILURE() << "non-const operator< should not be selected";
+                return false;
+#endif
+            }
 
             bool operator==(const MutableThrowRef &o) const noexcept { return v == o.v; }
 

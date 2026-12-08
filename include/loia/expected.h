@@ -457,12 +457,7 @@ struct ExpectedEmptyPairBase<T, E, true> : remove_const_t<T> {
 };
 
 template <class T, class E>
-struct
-#if defined(_MSC_VER)
-    __declspec(empty_bases)
-#endif
-    ExpectedEmptyPairBase<T, E, false> : remove_const_t<T>,
-                                         remove_const_t<E> {
+struct ExpectedEmptyPairBase<T, E, false> : remove_const_t<T>, remove_const_t<E> {
     constexpr ExpectedEmptyPairBase() noexcept = default;
 
     template <class... Args>
@@ -578,11 +573,7 @@ struct ExpectedValStorage<T, E, ExpectedValMode::VoidErr> {
     static constexpr bool kEmptyVal = is_stateless_empty_v<T> && !is_final_v<T>;
     using Inner = OptionalStorage<T, kEmptyVal>;
 
-#if defined(_MSC_VER)
-    [[msvc::no_unique_address]] Inner inner_{};
-#else
     [[no_unique_address]] Inner inner_{};
-#endif
     bool has_val_ = false;
 
     constexpr explicit ExpectedValStorage(ExpectedUninitTag, bool hv = false) noexcept : inner_(), has_val_(hv) {}
@@ -667,11 +658,7 @@ struct ExpectedValStorage<T, E, ExpectedValMode::VoidErr> {
 // Expected<EmptyOk, EmptyErr>: sizeof == 1.
 template <class T, class E>
 struct ExpectedValStorage<T, E, ExpectedValMode::BothEmpty> {
-#if defined(_MSC_VER)
-    [[msvc::no_unique_address]] ExpectedEmptyPairBase<T, E> pair_{};
-#else
     [[no_unique_address]] ExpectedEmptyPairBase<T, E> pair_{};
-#endif
     bool has_val_ = false;
 
     constexpr explicit ExpectedValStorage(ExpectedUninitTag, bool hv = false) noexcept : pair_{}, has_val_(hv) {}
@@ -921,11 +908,7 @@ struct ExpectedVoidStorage<E, ExpectedErrMode::VoidErr> {
 
 template <class E>
 struct ExpectedVoidStorage<E, ExpectedErrMode::EmptyErr> {
-#if defined(_MSC_VER)
-    [[msvc::no_unique_address]] ExpectedEmptyErrBase<E> err_{};
-#else
     [[no_unique_address]] ExpectedEmptyErrBase<E> err_{};
-#endif
     bool has_val_ = true;
 
     constexpr ExpectedVoidStorage() noexcept = default;
@@ -1103,11 +1086,7 @@ struct ExpectedRefStorage<T, E, ExpectedErrMode::VoidErr> {
 template <class T, class E>
 struct ExpectedRefStorage<T, E, ExpectedErrMode::EmptyErr> {
     T *ptr_ = nullptr;
-#if defined(_MSC_VER)
-    [[msvc::no_unique_address]] ExpectedEmptyErrBase<E> err_{};
-#else
     [[no_unique_address]] ExpectedEmptyErrBase<E> err_{};
-#endif
 
     constexpr explicit ExpectedRefStorage(ExpectedUninitTag, bool = false) noexcept {}
 
