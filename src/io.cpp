@@ -1,5 +1,6 @@
 #include "loia/io.h"
 
+#include "loia/assert.h"
 #include "os_error_internal.h"
 
 #if defined(_WIN32)
@@ -198,6 +199,59 @@ void raw_write_stderr_best_effort(const char *data, usize len) noexcept {
 namespace detail {
 
 [[noreturn]] void panic_cstr(const char *msg) noexcept { panic(StrView(msg ? msg : "")); }
+
+[[noreturn]] void assert_fail(const char *expr, const char *file, int line) noexcept {
+    constexpr StrView kPrefix = "loia assert failed: ";
+    const StrView f = file ? StrView(file) : StrView("<unknown>");
+    const StrView e = expr ? StrView(expr) : StrView("<expr>");
+
+    char line_buf[24];
+    usize line_len = 0;
+    {
+        unsigned int u = line < 0 ? 0u - static_cast<unsigned int>(line) : static_cast<unsigned int>(line);
+        char rev[24];
+        usize n = 0;
+        do {
+            rev[n++] = static_cast<char>('0' + (u % 10u));
+            u /= 10u;
+        } while (u != 0u);
+        if (line < 0) {
+            line_buf[line_len++] = '-';
+        }
+        while (n > 0u) {
+            line_buf[line_len++] = rev[--n];
+        }
+    }
+
+    // "loia assert failed: " + file + ":" + line + ": " + expr + "\n"
+    const usize total = kPrefix.size() + f.size() + 1u + line_len + 2u + e.size() + 1u;
+    char stack_buf[512];
+    if (total <= sizeof(stack_buf)) {
+        usize pos = 0;
+        __builtin_memcpy(stack_buf + pos, kPrefix.data(), kPrefix.size());
+        pos += kPrefix.size();
+        __builtin_memcpy(stack_buf + pos, f.data(), f.size());
+        pos += f.size();
+        stack_buf[pos++] = ':';
+        __builtin_memcpy(stack_buf + pos, line_buf, line_len);
+        pos += line_len;
+        stack_buf[pos++] = ':';
+        stack_buf[pos++] = ' ';
+        __builtin_memcpy(stack_buf + pos, e.data(), e.size());
+        pos += e.size();
+        stack_buf[pos++] = '\n';
+        raw_write_stderr_best_effort(stack_buf, pos);
+    } else {
+        raw_write_stderr_best_effort(kPrefix.data(), kPrefix.size());
+        raw_write_stderr_best_effort(f.data(), f.size());
+        raw_write_stderr_best_effort(":", 1u);
+        raw_write_stderr_best_effort(line_buf, line_len);
+        raw_write_stderr_best_effort(": ", 2u);
+        raw_write_stderr_best_effort(e.data(), e.size());
+        raw_write_stderr_best_effort("\n", 1u);
+    }
+    __builtin_trap();
+}
 
 } // namespace detail
 

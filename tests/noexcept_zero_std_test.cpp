@@ -1063,6 +1063,15 @@ int main() {
         loia::DiagScope<ZeroDiag> dscope;
         if (!loia::emit_diag(ZeroDiag{77}) || loia::emit_diag(ZeroDiag{88})) return 147;
         if (!dscope.has_value() || dscope.value().code != 77) return 148;
+
+        // Zero-header LOIA_ASSERT / LOIA_DEBUG_ASSERT in constexpr and runtime paths.
+        constexpr auto checked_add = [](int a, int b) constexpr noexcept -> int {
+            LOIA_ASSERT(a >= 0 && b >= 0);
+            LOIA_DEBUG_ASSERT(a + b >= a);
+            return a + b;
+        };
+        static_assert(checked_add(3, 4) == 7);
+        if (checked_add(10, 20) != 30) return 149;
     }
 
     return 0;

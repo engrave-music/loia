@@ -68,6 +68,7 @@ See [docs/contracts.md](docs/contracts.md) for the full value, comparison, hashi
 | `loia/fs.h` | UTF-8 filesystem queries and `File` handle (`open`, `read`, `read_full`, `write_all`, `status`, `list_directory`, `create_directories`, `remove`, etc.). |
 | `loia/env.h` | Synchronized process environment access (`env::get`, `has`, `set`, `unset`, `exe_path`, `current_pid`). |
 | `loia/io.h` | Unbuffered `write_stdout` / `write_stderr` and formatted `print` / `println` / `eprint` / `eprintln`. |
+| `loia/assert.h` | Zero-header `LOIA_ASSERT` / `LOIA_DEBUG_ASSERT` expression macros backed by zero-alloc stderr trap (replaces `<assert.h>`). |
 | `loia/compare.h` | Opt-in C++20/23 three-way comparison bridge (`PartialOrdering`, `WeakOrdering`, `StrongOrdering`) wrapping `libc++`'s `<__compare/ordering.h>` (fallback `<compare>`) for defaulted `operator<=>`; not included by `loia/loia.h`. |
 | `loia/initializer_list.h` | Opt-in thin re-export of `<initializer_list>` (`InitList<T>`) for compiler-magic braced-init overloads; not included by `loia/loia.h`. |
 | `loia/new.h` | Opt-in destroying-delete and placement-new/delete bridge (`DestroyingDeleteT`, `destroying_delete`) wrapping `libc++`'s `<__new/destroying_delete_t.h>` and `<__new/placement_new_delete.h>` (fallback `<new>`); not included by `loia/loia.h`. |

@@ -7,6 +7,7 @@
 #include "loia/arena.h"
 #include "loia/array.h"
 #include "loia/ascii.h"
+#include "loia/assert.h"
 #include "loia/atomic.h"
 #include "loia/bit.h"
 #include "loia/bitset.h"
