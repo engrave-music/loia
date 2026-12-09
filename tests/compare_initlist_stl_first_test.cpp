@@ -2,11 +2,13 @@
 // STL-first include order as well.
 #include <compare>
 #include <initializer_list>
+#include <new>
 #include <string>
 #include <vector>
 
 #include <loia/compare.h>
 #include <loia/initializer_list.h>
+#include <loia/new.h>
 #include <loia/test.h>
 
 namespace loia_compare_link_test {
@@ -21,6 +23,7 @@ struct Record {
 
 loia::StrongOrdering compare_records(Record lhs, Record rhs) noexcept;
 int sum_init_list(loia::InitList<int> items) noexcept;
+int placement_roundtrip(int v) noexcept;
 
 } // namespace loia_compare_link_test
 
@@ -34,6 +37,7 @@ TEST("CompareInitListStlFirst/CoexistsAndLinksAcrossTus") {
     CHECK((compare_records(a, b) < 0));
     CHECK(a < b);
     CHECK(sum_init_list({5, 6, 7}) == 18);
+    CHECK(placement_roundtrip(91) == 91);
 
     const std::string x = "a";
     const std::string y = "b";

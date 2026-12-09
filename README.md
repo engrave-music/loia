@@ -70,6 +70,7 @@ See [docs/contracts.md](docs/contracts.md) for the full value, comparison, hashi
 | `loia/io.h` | Unbuffered `write_stdout` / `write_stderr` and formatted `print` / `println` / `eprint` / `eprintln`. |
 | `loia/compare.h` | Opt-in C++20/23 three-way comparison bridge (`PartialOrdering`, `WeakOrdering`, `StrongOrdering`) wrapping `libc++`'s `<__compare/ordering.h>` (fallback `<compare>`) for defaulted `operator<=>`; not included by `loia/loia.h`. |
 | `loia/initializer_list.h` | Opt-in thin re-export of `<initializer_list>` (`InitList<T>`) for compiler-magic braced-init overloads; not included by `loia/loia.h`. |
+| `loia/new.h` | Opt-in destroying-delete and placement-new/delete bridge (`DestroyingDeleteT`, `destroying_delete`) wrapping `libc++`'s `<__new/destroying_delete_t.h>` and `<__new/placement_new_delete.h>` (fallback `<new>`); not included by `loia/loia.h`. |
 | `loia/test.h` | Standalone zero-STL, `-fno-exceptions`-native C++23 unit test framework (`//:test`, `//:test_main`) with single-expression decomposition (`CHECK`/`REQUIRE`), mixed-sign safe comparisons, `CHECK_NEAR`, `CHECK_OK`/`REQUIRE_UNWRAP`, nested `SUBCASE`, lazy `INFO`/`CAPTURE`, parallel worker-pool execution, globs/tags/sharding/shuffle/repeat, and crash context; not included by `loia/loia.h`. |
 | `loia/loia.h` | Umbrella header including the core `loia` headers (`-nostdinc -nostdinc++` clean). |
 

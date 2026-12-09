@@ -4,6 +4,7 @@
 
 #include <loia/compare.h>
 #include <loia/initializer_list.h>
+#include <loia/new.h>
 
 namespace loia_compare_link_test {
 
@@ -31,6 +32,27 @@ int sum_init_list(loia::InitList<int> items) noexcept {
         total += v;
     }
     return total;
+}
+
+struct DestroyingNode {
+    int *counter = nullptr;
+    int value = 0;
+
+    static void operator delete(DestroyingNode *ptr, loia::DestroyingDeleteT) noexcept {
+        if (ptr->counter) *ptr->counter += ptr->value;
+        ptr->~DestroyingNode();
+        ::operator delete(ptr);
+    }
+};
+
+void destroy_node_cross_tu(DestroyingNode *node) noexcept { delete node; }
+
+int placement_roundtrip(int v) noexcept {
+    alignas(int) unsigned char buf[sizeof(int)]{};
+    int *p = ::new (static_cast<void *>(buf)) int(v);
+    const int out = *p;
+    ::operator delete(p, static_cast<void *>(buf));
+    return out;
 }
 
 } // namespace loia_compare_link_test

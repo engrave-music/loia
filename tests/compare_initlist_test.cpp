@@ -1,15 +1,20 @@
 // Include loia wrappers BEFORE STL/loia-test headers to verify coexistence in
 // loia-first order (and cross-TU linking against compare_initlist_tu2.cpp).
+// clang-format off
+#include <loia/compare.h>
+#include <loia/initializer_list.h>
+#include <loia/new.h>
+// clang-format on
+
 #include <compare>
 #include <initializer_list>
+#include <new>
 #include <optional>
 #include <string>
 #include <tuple>
 #include <variant>
 #include <vector>
 
-#include <loia/compare.h>
-#include <loia/initializer_list.h>
 #include <loia/limits.h>
 #include <loia/test.h>
 #include <loia/traits.h>
@@ -29,6 +34,16 @@ loia::PartialOrdering compare_floats(float lhs, float rhs) noexcept;
 bool accept_strong_equal(loia::StrongOrdering ord) noexcept;
 bool accept_partial_unordered(loia::PartialOrdering ord) noexcept;
 int sum_init_list(loia::InitList<int> items) noexcept;
+
+struct DestroyingNode {
+    int *counter = nullptr;
+    int value = 0;
+
+    static void operator delete(DestroyingNode *ptr, loia::DestroyingDeleteT) noexcept;
+};
+
+void destroy_node_cross_tu(DestroyingNode *node) noexcept;
+int placement_roundtrip(int v) noexcept;
 
 } // namespace loia_compare_link_test
 
@@ -73,6 +88,7 @@ static_assert(loia::SameAs<loia::StrongOrdering, std::strong_ordering>);
 static_assert(loia::SameAs<loia::WeakOrdering, std::weak_ordering>);
 static_assert(loia::SameAs<loia::PartialOrdering, std::partial_ordering>);
 static_assert(loia::SameAs<loia::InitList<int>, std::initializer_list<int>>);
+static_assert(loia::SameAs<loia::DestroyingDeleteT, std::destroying_delete_t>);
 
 static_assert((Point{1, 2} <=> Point{1, 3}) < 0);
 static_assert(Point{1, 2} < Point{1, 3});
@@ -163,6 +179,11 @@ TEST("CompareInitList/CrossTuInitListAndStlCoexistence") {
     CHECK(((var1 <=> var2) < 0));
 
     static_assert(loia::SameAs<std::common_comparison_category_t<loia::StrongOrdering, loia::PartialOrdering>, std::partial_ordering>);
+
+    CHECK(placement_roundtrip(77) == 77);
+    int destroyed_sum = 0;
+    destroy_node_cross_tu(new DestroyingNode{&destroyed_sum, 42});
+    CHECK(destroyed_sum == 42);
 }
 
 } // namespace

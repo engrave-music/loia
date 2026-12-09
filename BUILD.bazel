@@ -114,6 +114,7 @@ cc_library(
         "include/loia/limits.h",
         "include/loia/loia.h",
         "include/loia/math.h",
+        "include/loia/new.h",
         "include/loia/offset_allocator.h",
         "include/loia/optional.h",
         "include/loia/path.h",
