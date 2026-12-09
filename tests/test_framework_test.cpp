@@ -4,6 +4,7 @@
 #include <loia/atomic.h>
 #include <loia/box.h>
 #include <loia/expected.h>
+#include <loia/io.h>
 #include <loia/optional.h>
 #include <loia/vec.h>
 
@@ -263,6 +264,11 @@ TEST("runner/parallel_execution") {
     CHECK(s.failed == 0);
     CHECK(s.assertions == 8);
     CHECK(counter.load(MemoryOrder::Relaxed) == 8);
+}
+
+TEST("death/panic_and_trap") {
+    CHECK_DEATH(loia::panic("expected panic needle"), "expected panic needle");
+    CHECK_DEATH(loia::oom_abort(), "");
 }
 
 } // namespace

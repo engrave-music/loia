@@ -6,6 +6,7 @@
 #include "loia/fs.h"
 #include "loia/io.h"
 #include "loia/rng.h"
+#include "loia/sync.h"
 #include "loia/thread.h"
 #include "loia/time.h"
 #include "loia/vec.h"
@@ -18,12 +19,16 @@
 #define NOMINMAX
 #endif
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <io.h>
 #include <windows.h>
 #else
+#include <errno.h>
 #include <signal.h>
+#include <stdlib.h>
 
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -74,6 +79,7 @@ struct ExecContext {
     detail::InfoNode *info_head = nullptr;
     Vec<FailureEntry> failures;
     usize assertions = 0;
+    u32 death_occ = 0;
     bool entered_new_leaf = false;
     bool has_unvisited_sibling = false;
     bool pass_aborted = false;
@@ -763,6 +769,26 @@ void format_escaped_str(StrBuf &out, StrView s) noexcept {
     out.push_back('"');
 }
 
+#if defined(_WIN32)
+struct DeathChildConfig {
+    bool active = false;
+    String target_name{};
+    String target_file{};
+    i32 target_line = 0;
+    u32 target_occ = 0;
+};
+
+DeathChildConfig &death_child_config() noexcept {
+    static DeathChildConfig cfg;
+    return cfg;
+}
+
+Mutex<void> &death_spawn_mutex() noexcept {
+    static Mutex<void> mu;
+    return mu;
+}
+#endif
+
 void format_escaped_char(StrBuf &out, char c) noexcept {
     out.push_back('\'');
     if (c == '\'') {
@@ -771,6 +797,173 @@ void format_escaped_char(StrBuf &out, char c) noexcept {
         append_escaped_char_body(out, c);
     }
     out.push_back('\'');
+}
+
+DeathAction death_begin(const char *file, i32 line, u32 &out_occ) noexcept {
+    if (t_ctx) {
+        out_occ = ++t_ctx->death_occ;
+    } else {
+        out_occ = 1;
+    }
+#if defined(_WIN32)
+    const auto &cfg = death_child_config();
+    if (cfg.active) {
+        if (cfg.target_file.view() == StrView(file) && cfg.target_line == line && cfg.target_occ == out_occ) {
+            return DeathAction::ChildExecute;
+        }
+        return DeathAction::ChildSkip;
+    }
+#else
+    loia::ignore = file;
+    loia::ignore = line;
+#endif
+    return DeathAction::ParentRun;
+}
+
+[[noreturn]] void death_child_survived() noexcept { ::_exit(0); }
+
+void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView expected_substr, StrView msg, void (*fn)(const void *),
+                      const void *fn_ctx) noexcept {
+    bool died = false;
+    String stderr_text;
+
+#if defined(_WIN32)
+    loia::ignore = fn;
+    loia::ignore = fn_ctx;
+    if (!t_ctx) {
+        record_failure(file, line, expr, StrView("CHECK_DEATH must run inside a TEST"), msg, false);
+        return;
+    }
+
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+
+    HANDLE read_pipe = nullptr;
+    HANDLE write_pipe = nullptr;
+    if (!CreatePipe(&read_pipe, &write_pipe, &sa, 0)) {
+        record_failure(file, line, expr, StrView("CreatePipe failed for death test"), msg, false);
+        return;
+    }
+    SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0);
+
+    const wchar_t *raw_cmd = GetCommandLineW();
+    usize cmd_len = 0;
+    while (raw_cmd[cmd_len] != L'\0') ++cmd_len;
+    Vec<wchar_t> cmd_buf;
+    cmd_buf.resize(cmd_len + 1);
+    for (usize i = 0; i <= cmd_len; ++i) cmd_buf[i] = raw_cmd[i];
+
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdOutput = write_pipe;
+    si.hStdError = write_pipe;
+
+    PROCESS_INFORMATION pi{};
+    BOOL created = FALSE;
+    {
+        auto lock = death_spawn_mutex().lock();
+        StrBuf line_buf;
+        loia::format_to(line_buf, "{}", line);
+        StrBuf occ_buf;
+        loia::format_to(occ_buf, "{}", occ);
+        loia::ignore = env::set(StrView("LOIA_TEST_DEATH_TARGET"), t_ctx->test_name);
+        loia::ignore = env::set(StrView("LOIA_TEST_DEATH_FILE"), StrView(file));
+        loia::ignore = env::set(StrView("LOIA_TEST_DEATH_LINE"), line_buf.view());
+        loia::ignore = env::set(StrView("LOIA_TEST_DEATH_OCC"), occ_buf.view());
+
+        created = CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi);
+
+        loia::ignore = env::unset(StrView("LOIA_TEST_DEATH_TARGET"));
+        loia::ignore = env::unset(StrView("LOIA_TEST_DEATH_FILE"));
+        loia::ignore = env::unset(StrView("LOIA_TEST_DEATH_LINE"));
+        loia::ignore = env::unset(StrView("LOIA_TEST_DEATH_OCC"));
+    }
+
+    CloseHandle(write_pipe);
+    if (!created) {
+        CloseHandle(read_pipe);
+        record_failure(file, line, expr, StrView("CreateProcessW failed for death test"), msg, false);
+        return;
+    }
+
+    StrBuf cap;
+    char chunk[1024];
+    DWORD nread = 0;
+    while (ReadFile(read_pipe, chunk, sizeof(chunk), &nread, nullptr) && nread > 0) {
+        cap.append(chunk, static_cast<usize>(nread));
+    }
+    CloseHandle(read_pipe);
+
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD exit_code = 0;
+    GetExitCodeProcess(pi.hProcess, &exit_code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+
+    died = (exit_code != 0);
+    stderr_text = cap.take();
+#else
+    loia::ignore = occ;
+    int fds[2]{-1, -1};
+    if (::pipe(fds) != 0) {
+        record_failure(file, line, expr, StrView("pipe() failed for death test"), msg, false);
+        return;
+    }
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        ::close(fds[0]);
+        ::close(fds[1]);
+        record_failure(file, line, expr, StrView("fork() failed for death test"), msg, false);
+        return;
+    }
+    if (pid == 0) {
+        ::close(fds[0]);
+        loia::ignore = ::dup2(fds[1], STDERR_FILENO);
+        ::close(fds[1]);
+        // Clear crash-name so the parent doesn't get confused by our own banner, and restore default signals.
+        t_crash_name_ptr = nullptr;
+        t_crash_name_len = 0;
+        static constexpr int kSigs[5] = {SIGSEGV, SIGABRT, SIGILL, SIGFPE, SIGBUS};
+        for (int s : kSigs) ::signal(s, SIG_DFL);
+        fn(fn_ctx);
+        ::_exit(0);
+    }
+    ::close(fds[1]);
+    StrBuf cap;
+    char chunk[1024];
+    for (;;) {
+        const isize n = ::read(fds[0], chunk, sizeof(chunk));
+        if (n > 0) {
+            cap.append(chunk, static_cast<usize>(n));
+        } else if (n < 0 && errno == EINTR) {
+            continue;
+        } else {
+            break;
+        }
+    }
+    ::close(fds[0]);
+
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    died = WIFSIGNALED(status) || (WIFEXITED(status) && WEXITSTATUS(status) != 0);
+    stderr_text = cap.take();
+#endif
+
+    if (died && (expected_substr.empty() || stderr_text.view().contains(expected_substr))) [[likely]] {
+        record_pass();
+        return;
+    }
+
+    StrBuf expanded;
+    if (!died) {
+        expanded.append(StrView("process exited 0 (did not die)"));
+    } else {
+        loia::format_to(expanded, "died, but stderr did not contain \"{}\"; got: \"{}\"", expected_substr, stderr_text.view());
+    }
+    record_failure(file, line, expr, expanded.view(), msg, false);
 }
 
 } // namespace detail
@@ -790,6 +983,39 @@ int run_all(int argc, char **argv) noexcept {
     Vec<StrView> excludes;
     Tag require_tags = Tag::None;
     Tag exclude_tags = Tag::None;
+
+#if defined(_WIN32)
+    if (auto dt = env::get(StrView("LOIA_TEST_DEATH_TARGET"))) {
+        auto &cfg = detail::death_child_config();
+        cfg.active = true;
+        cfg.target_name = loia::move(*dt);
+        if (auto df = env::get(StrView("LOIA_TEST_DEATH_FILE"))) cfg.target_file = loia::move(*df);
+        if (auto dl = env::get(StrView("LOIA_TEST_DEATH_LINE"))) {
+            u32 v = 0;
+            if (parse_u32_strict(dl->view(), v)) cfg.target_line = static_cast<i32>(v);
+        }
+        if (auto docc = env::get(StrView("LOIA_TEST_DEATH_OCC"))) {
+            u32 v = 0;
+            if (parse_u32_strict(docc->view(), v)) cfg.target_occ = v;
+        }
+        SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+        _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+
+        Vec<TestCase> target_only;
+        for (TestCase *p = global_registry().head.load(MemoryOrder::Acquire); p != nullptr; p = p->next) {
+            if (p->name == cfg.target_name.view()) {
+                target_only.push_back(*p);
+                break;
+            }
+        }
+        opts.jobs = 1;
+        opts.quiet = true;
+        opts.color = 0;
+        opts.include_skipped = true;
+        loia::ignore = execute_filtered_cases(target_only, opts, false);
+        return 0;
+    }
+#endif
 
     // Support Bazel's standard sharding protocol env vars (TEST_SHARD_INDEX / TEST_TOTAL_SHARDS).
     if (auto shard_tot_env = env::get(StrView("TEST_TOTAL_SHARDS"))) {

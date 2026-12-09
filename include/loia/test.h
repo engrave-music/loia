@@ -73,6 +73,17 @@ void record_pass() noexcept;
 void record_failure(const char *file, i32 line, StrView expr, StrView expanded, StrView msg, bool fatal) noexcept;
 void record_skip(const char *file, i32 line, StrView reason) noexcept;
 
+enum class DeathAction : u8 {
+    ParentRun,
+    ChildExecute,
+    ChildSkip,
+};
+
+[[nodiscard]] DeathAction death_begin(const char *file, i32 line, u32 &out_occ) noexcept;
+[[noreturn]] void death_child_survived() noexcept;
+void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView expected_substr, StrView msg, void (*fn)(const void *),
+                      const void *fn_ctx) noexcept;
+
 struct InfoNode {
     InfoNode *prev = nullptr;
     void (*format)(const void *ctx, StrBuf &out) = nullptr;
@@ -610,6 +621,53 @@ template <class T, class MsgFn>
         return;                                                                  \
     } while (false)
 
+#if defined(__cpp_exceptions)
+#define LOIA_CHECK_THROWS(stmt, ExcType, ...)                                                                           \
+    do {                                                                                                                \
+        bool _loia_caught = false;                                                                                      \
+        bool _loia_wrong_type = false;                                                                                  \
+        try {                                                                                                           \
+            stmt;                                                                                                       \
+        } catch (const ExcType &) {                                                                                     \
+            _loia_caught = true;                                                                                        \
+        } catch (...) {                                                                                                 \
+            _loia_wrong_type = true;                                                                                    \
+        }                                                                                                               \
+        if (_loia_caught) [[likely]] {                                                                                  \
+            ::loia::test::detail::record_pass();                                                                        \
+        } else {                                                                                                        \
+            ::loia::StrBuf _loia_msg;                                                                                   \
+            __VA_OPT__(::loia::format_to(_loia_msg, __VA_ARGS__);)                                                      \
+            ::loia::test::detail::record_failure(__FILE__, __LINE__, ::loia::StrView(#stmt " throws " #ExcType),        \
+                                                 _loia_wrong_type ? ::loia::StrView("threw different exception type") : \
+                                                                    ::loia::StrView("did not throw"),                   \
+                                                 _loia_msg.view(), false);                                              \
+        }                                                                                                               \
+    } while (false)
+#else
+#define LOIA_CHECK_THROWS(stmt, ExcType, ...)                                                                        \
+    do {                                                                                                             \
+        static_assert(::loia::detail::always_false_v<ExcType>, "LOIA_CHECK_THROWS requires C++ exceptions enabled"); \
+    } while (false)
+#endif
+
+#define LOIA_CHECK_DEATH(stmt, expected_substr, ...)                                                                             \
+    do {                                                                                                                         \
+        ::loia::u32 _loia_death_occ = 0;                                                                                         \
+        const auto _loia_death_act = ::loia::test::detail::death_begin(__FILE__, __LINE__, _loia_death_occ);                     \
+        if (_loia_death_act == ::loia::test::detail::DeathAction::ChildExecute) {                                                \
+            stmt;                                                                                                                \
+            ::loia::test::detail::death_child_survived();                                                                        \
+        } else if (_loia_death_act == ::loia::test::detail::DeathAction::ParentRun) {                                            \
+            auto _loia_death_fn = [&]() { stmt; };                                                                               \
+            ::loia::StrBuf _loia_msg;                                                                                            \
+            __VA_OPT__(::loia::format_to(_loia_msg, __VA_ARGS__);)                                                               \
+            ::loia::test::detail::death_run_parent(                                                                              \
+                __FILE__, __LINE__, _loia_death_occ, ::loia::StrView(#stmt), ::loia::StrView(expected_substr), _loia_msg.view(), \
+                [](const void *_p) { (*static_cast<const decltype(_loia_death_fn) *>(_p))(); }, &_loia_death_fn);                \
+        }                                                                                                                        \
+    } while (false)
+
 #ifndef LOIA_TEST_NO_SHORT_MACROS
 #define TEST LOIA_TEST
 #define SUBCASE LOIA_SUBCASE
@@ -626,4 +684,6 @@ template <class T, class MsgFn>
 #define CAPTURE LOIA_CAPTURE
 #define FAIL LOIA_FAIL
 #define SKIP LOIA_SKIP
+#define CHECK_THROWS LOIA_CHECK_THROWS
+#define CHECK_DEATH LOIA_CHECK_DEATH
 #endif
