@@ -1,6 +1,7 @@
 #pragma once
 
 #include "loia/algo.h"
+#include "loia/aligned.h"
 #include "loia/alloc.h"
 #include "loia/arc.h"
 #include "loia/arena.h"

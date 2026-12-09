@@ -1,0 +1,268 @@
+// Zero-STL, -fno-exceptions self-test for <loia/test.h>.
+#include <loia/test.h>
+
+#include <loia/atomic.h>
+#include <loia/box.h>
+#include <loia/expected.h>
+#include <loia/optional.h>
+#include <loia/vec.h>
+
+namespace test_fw {
+
+struct CustomPoint {
+    loia::i32 x = 0;
+    loia::i32 y = 0;
+
+    bool operator==(const CustomPoint &) const noexcept = default;
+};
+
+struct OpaqueThing {
+    loia::i32 v = 0;
+
+    bool operator==(const OpaqueThing &) const noexcept = default;
+};
+
+enum class Color : loia::u8 { Red = 1, Green = 2, Blue = 3 };
+
+} // namespace test_fw
+
+namespace loia {
+
+template <>
+struct Formatter<test_fw::CustomPoint> {
+    static void format(StrBuf &out, const test_fw::CustomPoint &p, const FormatSpec &) { loia::format_to(out, "({}, {})", p.x, p.y); }
+};
+
+} // namespace loia
+
+namespace {
+
+using namespace loia;
+
+TEST("core/comparisons_and_mixed_sign") {
+    const usize u = 5;
+    const i32 neg = -1;
+    CHECK(u == 5);
+    CHECK(u != 4);
+    CHECK(neg < u);
+    CHECK(u > neg);
+    CHECK(neg <= u);
+    CHECK(u >= neg);
+    CHECK(neg != ~usize{0});
+
+    CHECK(1 + 2 == 3);
+    CHECK((1u << 3) == 8);
+    CHECK(1u << 3 == 8);
+    CHECK((true && !false));
+    CHECK(true);
+    CHECK(!false);
+}
+
+TEST("core/temporaries_and_move_only") {
+    auto make_str = []() { return String("hello"); };
+    CHECK(make_str() == StrView("hello"));
+    CHECK(make_str() != StrView("world"));
+
+    auto a = make_box<i32>(42);
+    auto b = make_box<i32>(42);
+    CHECK(a == b);
+    CHECK(*a == 42);
+}
+
+TEST("core/near_and_float") {
+    CHECK_NEAR(1.0, 1.0005, 1e-3);
+    REQUIRE_NEAR(-3.5f, -3.50001f, 1e-4f);
+}
+
+TEST("core/optional_and_expected") {
+    Optional<i32> some_i = 7;
+    Optional<i32> none_i = nullopt;
+    Optional<bool> some_b = false;
+    Optional<bool> none_b = nullopt;
+
+    CHECK_OK(some_i);
+    CHECK_ERR(none_i);
+    CHECK_OK(some_b);
+    CHECK_ERR(none_b);
+    REQUIRE_UNWRAP(val_b, some_b);
+    CHECK(val_b == false);
+
+    Expected<i32, StrView> ok_res(99);
+    Expected<i32, StrView> err_res(unexpect, StrView("boom"));
+    Expected<void, i32> ok_void{};
+    Expected<void, i32> err_void(unexpect, 404);
+
+    CHECK_OK(ok_res);
+    CHECK_ERR(err_res);
+    CHECK_OK(ok_void);
+    CHECK_ERR(err_void);
+
+    REQUIRE_UNWRAP(unwrapped, ok_res);
+    CHECK(unwrapped == 99);
+}
+
+static i32 g_subcase_visits = 0;
+static Vec<i32> g_subcase_order;
+
+TEST("subcase/nested_isolation", test::Serial) {
+    Vec<i32> v;
+    v.push_back(1);
+    ++g_subcase_visits;
+
+    SUBCASE("branch A") {
+        v.push_back(10);
+        CHECK(v.size() == 2);
+
+        SUBCASE("leaf A1") {
+            v.push_back(100);
+            CHECK(v.size() == 3);
+            CHECK(v[2] == 100);
+            g_subcase_order.push_back(1);
+        }
+        SUBCASE("leaf A2") {
+            v.push_back(200);
+            CHECK(v.size() == 3);
+            CHECK(v[2] == 200);
+            g_subcase_order.push_back(2);
+        }
+    }
+
+    SUBCASE("branch B") {
+        v.push_back(20);
+        CHECK(v.size() == 2);
+        CHECK(v[1] == 20);
+        g_subcase_order.push_back(3);
+    }
+}
+
+TEST("subcase/verify_nested_count", test::Serial) {
+    // Runs after subcase/nested_isolation because tests are sorted lexicographically by name.
+    CHECK(g_subcase_visits == 3);
+    REQUIRE(g_subcase_order.size() == 3);
+    CHECK(g_subcase_order[0] == 1);
+    CHECK(g_subcase_order[1] == 2);
+    CHECK(g_subcase_order[2] == 3);
+}
+
+TEST("info/lazy_not_evaluated_on_pass") {
+    i32 evals = 0;
+    auto expensive = [&]() -> i32 {
+        ++evals;
+        return 123;
+    };
+    for (i32 i = 0; i < 100; ++i) {
+        INFO("expensive={} i={}", expensive(), i);
+        CAPTURE(i);
+        CHECK(i >= 0);
+    }
+    CHECK(evals == 0);
+}
+
+TEST("runner/failure_formatting_and_require_unwind") {
+    static i32 inner_dtors = 0;
+    static i32 inner_sibling_ran = 0;
+    inner_dtors = 0;
+    inner_sibling_ran = 0;
+
+    struct DtorProbe {
+        ~DtorProbe() noexcept { ++inner_dtors; }
+    };
+
+    const test::TestCase cases[] = {
+        {StrView("inner/decomposed_and_info"), StrView("synthetic.cpp"), 10, test::Tag::None,
+         []() {
+             const i32 idx = 7;
+             CAPTURE(idx);
+             INFO("outer ctx {}", StrView("alpha"));
+             const test_fw::CustomPoint p1{1, 2};
+             const test_fw::CustomPoint p2{1, 3};
+             CHECK(p1 == p2, "point mismatch");
+
+             Vec<i32> v1 = Vec<i32>::of(1, 2, 3);
+             Vec<i32> v2 = Vec<i32>::of(1, 9, 3);
+             CHECK(v1 == v2);
+
+             Expected<i32, StrView> bad(unexpect, StrView("disk full"));
+             CHECK_OK(bad);
+
+             const test_fw::Color c = test_fw::Color::Red;
+             CHECK(c == test_fw::Color::Blue);
+
+             const test_fw::OpaqueThing o1{1};
+             const test_fw::OpaqueThing o2{2};
+             CHECK(o1 == o2);
+
+             CHECK_NEAR(1.0, 2.0, 0.25);
+         },
+         nullptr},
+        {StrView("inner/require_unwind_subcase"), StrView("synthetic.cpp"), 20, test::Tag::None,
+         []() {
+             DtorProbe probe;
+             SUBCASE("aborts") {
+                 REQUIRE(1 == 2);
+                 FAIL("must not reach");
+             }
+             SUBCASE("sibling still runs") {
+                 ++inner_sibling_ran;
+                 CHECK(true);
+             }
+         },
+         nullptr},
+        {StrView("inner/skipped_case"), StrView("synthetic.cpp"), 30, test::Tag::None, []() { SKIP("not supported here"); }, nullptr},
+        {StrView("inner/tag_skipped"), StrView("synthetic.cpp"), 40, test::Skip, []() { FAIL("should be skipped"); }, nullptr},
+    };
+
+    test::RunOptions opts;
+    opts.jobs = 1;
+    opts.color = 0;
+    const test::RunSummary s = test::run_cases(Span<const test::TestCase>(cases), opts, true);
+
+    CHECK(s.failed == 2);
+    CHECK(s.skipped == 2);
+    CHECK(s.passed == 0);
+    CHECK(inner_dtors == 2);
+    CHECK(inner_sibling_ran == 1);
+
+    const StrView out = s.captured_output.view();
+    CHECK(out.contains(StrView("(1, 2) == (1, 3)")));
+    CHECK(out.contains(StrView("point mismatch")));
+    CHECK(out.contains(StrView("idx = 7")));
+    CHECK(out.contains(StrView("outer ctx alpha")));
+    CHECK(out.contains(StrView("[1, 2, 3] == [1, 9, 3]")));
+    CHECK(out.contains(StrView("Err(\"disk full\")")));
+    CHECK(out.contains(StrView("enum(1) == enum(3)")));
+    CHECK(out.contains(StrView("<unformattable> == <unformattable>")));
+    CHECK(out.contains(StrView("|1 - 2| = 1 > 0.25")));
+    CHECK(out.contains(StrView("[aborts]")));
+    CHECK(!out.contains(StrView("must not reach")));
+}
+
+TEST("runner/parallel_execution") {
+    static Atomic<i32> counter{0};
+    counter.store(0, MemoryOrder::Relaxed);
+
+    auto bump = []() {
+        counter.fetch_add(1, MemoryOrder::Relaxed);
+        CHECK(1 + 1 == 2);
+    };
+    const test::TestCase cases[] = {
+        {StrView("par/0"), StrView("p.cpp"), 1, test::Tag::None, bump, nullptr},
+        {StrView("par/1"), StrView("p.cpp"), 2, test::Tag::None, bump, nullptr},
+        {StrView("par/2"), StrView("p.cpp"), 3, test::Tag::None, bump, nullptr},
+        {StrView("par/3"), StrView("p.cpp"), 4, test::Tag::None, bump, nullptr},
+        {StrView("par/4"), StrView("p.cpp"), 5, test::Tag::None, bump, nullptr},
+        {StrView("par/5"), StrView("p.cpp"), 6, test::Tag::None, bump, nullptr},
+        {StrView("par/6"), StrView("p.cpp"), 7, test::Tag::None, bump, nullptr},
+        {StrView("par/7"), StrView("p.cpp"), 8, test::Tag::None, bump, nullptr},
+    };
+    test::RunOptions opts;
+    opts.jobs = 4;
+    opts.color = 0;
+    const test::RunSummary s = test::run_cases(Span<const test::TestCase>(cases), opts, true);
+    CHECK(s.passed == 8);
+    CHECK(s.failed == 0);
+    CHECK(s.assertions == 8);
+    CHECK(counter.load(MemoryOrder::Relaxed) == 8);
+}
+
+} // namespace

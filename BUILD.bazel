@@ -82,6 +82,7 @@ cc_library(
     ],
     hdrs = [
         "include/loia/algo.h",
+        "include/loia/aligned.h",
         "include/loia/arc.h",
         "include/loia/arena.h",
         "include/loia/array.h",
@@ -185,6 +186,52 @@ cc_test(
     deps = [
         ":loia",
         "@gtest",
+    ],
+)
+
+cc_library(
+    name = "test",
+    srcs = ["src/test.cpp"],
+    hdrs = ["include/loia/test.h"],
+    copts = LIB_COPTS,
+    includes = ["include"],
+    deps = [":loia"],
+)
+
+cc_library(
+    name = "test_main",
+    srcs = ["src/test_main.cpp"],
+    copts = LIB_COPTS,
+    deps = [":test"],
+)
+
+cc_test(
+    name = "test_framework_test",
+    size = "small",
+    srcs = ["tests/test_framework_test.cpp"],
+    copts = TEST_COPTS + [
+        "-fno-exceptions",
+        "-nostdinc",
+        "-nostdinc++",
+    ],
+    deps = [
+        ":loia",
+        ":test_main",
+    ],
+)
+
+cc_test(
+    name = "aligned_test",
+    size = "small",
+    srcs = ["tests/aligned_test.cpp"],
+    copts = TEST_COPTS + [
+        "-fno-exceptions",
+        "-nostdinc",
+        "-nostdinc++",
+    ],
+    deps = [
+        ":loia",
+        ":test_main",
     ],
 )
 
