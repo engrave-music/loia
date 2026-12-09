@@ -36,6 +36,29 @@ struct Formatter<test_fw::CustomPoint> {
 
 } // namespace loia
 
+// test_framework_test builds with -nostdinc -nostdinc++ -fno-exceptions, so libc/Linux UAPI symbols are declared directly.
+extern "C" {
+
+[[noreturn]] void abort() noexcept;
+
+#if !defined(_WIN32)
+[[noreturn]] void _exit(int status) noexcept;
+#endif
+
+#if defined(__linux__) && defined(__LP64__)
+struct loia_test_rlimit {
+    unsigned long rlim_cur;
+    unsigned long rlim_max;
+};
+
+static_assert(sizeof(loia_test_rlimit) == 16);
+
+int prctl(int option, ...);
+int getrlimit(int resource, loia_test_rlimit *rlim);
+#endif
+
+} // extern "C"
+
 namespace {
 
 using namespace loia;
@@ -266,9 +289,70 @@ TEST("runner/parallel_execution") {
     CHECK(counter.load(MemoryOrder::Relaxed) == 8);
 }
 
+[[noreturn]] void abort_with_marker() noexcept {
+    loia::ignore = io::write_stderr(StrView("expected sigabrt needle\n"));
+    ::abort();
+}
+
+#if defined(__linux__) && defined(__LP64__)
+void verify_child_coredump_disabled() noexcept {
+    constexpr int kPrGetDumpable = 3; // Linux UAPI PR_GET_DUMPABLE
+    constexpr int kRlimitCore = 4;    // Linux asm-generic RLIMIT_CORE (x86_64/aarch64/riscv64)
+    const int dumpable = ::prctl(kPrGetDumpable, 0UL, 0UL, 0UL, 0UL);
+    loia_test_rlimit rl{1, 1};
+    const int rl_rc = ::getrlimit(kRlimitCore, &rl);
+    if (dumpable == 0 && rl_rc == 0 && rl.rlim_cur == 0 && rl.rlim_max == 0) {
+        loia::ignore = io::write_stderr(StrView("coredump_disabled_ok\n"));
+        ::_exit(1);
+    }
+    StrBuf diag;
+    loia::format_to(diag, "unexpected child dump state: dumpable={} rl_rc={} cur={} max={}\n", dumpable, rl_rc,
+                    static_cast<u64>(rl.rlim_cur), static_cast<u64>(rl.rlim_max));
+    loia::ignore = io::write_stderr(diag.view());
+    ::_exit(0);
+}
+#endif
+
 TEST("death/panic_and_trap") {
     CHECK_DEATH(loia::panic("expected panic needle"), "expected panic needle");
     CHECK_DEATH(loia::oom_abort(), "");
 }
+
+TEST("death/sigabrt_captures_stderr") { CHECK_DEATH(abort_with_marker(), "expected sigabrt needle"); }
+
+#if defined(__linux__) && defined(__LP64__)
+TEST("death/linux_child_disables_coredump") { CHECK_DEATH(verify_child_coredump_disabled(), "coredump_disabled_ok"); }
+#endif
+
+#if !defined(_WIN32)
+void survive_with_marker() noexcept {
+    loia::ignore = io::write_stderr(StrView("alive_diag"));
+    ::_exit(0);
+}
+
+TEST("death/diagnostic_reports_signal_and_exit_code") {
+    const test::TestCase cases[] = {
+        {StrView("inner/sigabrt_mismatch"), StrView("synthetic.cpp"), 1, test::Tag::None,
+         []() { CHECK_DEATH(abort_with_marker(), "missing_sig_needle"); }, nullptr},
+        {StrView("inner/exit_mismatch"), StrView("synthetic.cpp"), 2, test::Tag::None,
+         []() { CHECK_DEATH(::_exit(7), "missing_exit_needle"); }, nullptr},
+        {StrView("inner/survived_with_stderr"), StrView("synthetic.cpp"), 3, test::Tag::None,
+         []() { CHECK_DEATH(survive_with_marker(), "never_matched"); }, nullptr},
+        {StrView("inner/survived_quiet"), StrView("synthetic.cpp"), 4, test::Tag::None, []() { CHECK_DEATH(::_exit(0), "never_matched"); },
+         nullptr},
+    };
+
+    test::RunOptions opts;
+    opts.jobs = 1;
+    opts.color = 0;
+    const test::RunSummary s = test::run_cases(Span<const test::TestCase>(cases), opts, true);
+    CHECK(s.failed == 4);
+    const StrView out = s.captured_output.view();
+    CHECK(out.contains(StrView("died (signal 6), but stderr did not contain \"missing_sig_needle\"")));
+    CHECK(out.contains(StrView("died (exit 7), but stderr did not contain \"missing_exit_needle\"")));
+    CHECK(out.contains(StrView("process exited 0 (did not die); stderr: \"alive_diag\"")));
+    CHECK(out.contains(StrView("process exited 0 (did not die)\n")));
+}
+#endif
 
 } // namespace

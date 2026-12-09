@@ -24,12 +24,20 @@
 #include <io.h>
 #include <windows.h>
 #else
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #include <errno.h>
 #include <signal.h>
 #include <stdlib.h>
 
+#include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <sys/prctl.h>
+#endif
 #endif
 
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
@@ -825,6 +833,8 @@ DeathAction death_begin(const char *file, i32 line, u32 &out_occ) noexcept {
 void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView expected_substr, StrView msg, void (*fn)(const void *),
                       const void *fn_ctx) noexcept {
     bool died = false;
+    bool died_by_signal = false;
+    u32 death_code = 0;
     String stderr_text;
 
 #if defined(_WIN32)
@@ -904,14 +914,28 @@ void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView
     CloseHandle(pi.hProcess);
 
     died = (exit_code != 0);
+    death_code = static_cast<u32>(exit_code);
     stderr_text = cap.take();
 #else
     loia::ignore = occ;
     int fds[2]{-1, -1};
+#if defined(__linux__)
+    if (::pipe2(fds, O_CLOEXEC) != 0) {
+        record_failure(file, line, expr, StrView("pipe2() failed for death test"), msg, false);
+        return;
+    }
+#else
     if (::pipe(fds) != 0) {
         record_failure(file, line, expr, StrView("pipe() failed for death test"), msg, false);
         return;
     }
+    if (::fcntl(fds[0], F_SETFD, FD_CLOEXEC) != 0 || ::fcntl(fds[1], F_SETFD, FD_CLOEXEC) != 0) {
+        ::close(fds[0]);
+        ::close(fds[1]);
+        record_failure(file, line, expr, StrView("fcntl(FD_CLOEXEC) failed for death test"), msg, false);
+        return;
+    }
+#endif
     const pid_t pid = ::fork();
     if (pid < 0) {
         ::close(fds[0]);
@@ -921,8 +945,19 @@ void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView
     }
     if (pid == 0) {
         ::close(fds[0]);
-        loia::ignore = ::dup2(fds[1], STDERR_FILENO);
-        ::close(fds[1]);
+        if (fds[1] != STDERR_FILENO) {
+            loia::ignore = ::dup2(fds[1], STDERR_FILENO);
+            ::close(fds[1]);
+        } else {
+            loia::ignore = ::fcntl(STDERR_FILENO, F_SETFD, 0);
+        }
+        // setrlimit(RLIMIT_CORE, {0, 0}) suppresses file-based core dumps (and covers non-Linux POSIX);
+        // Linux prctl(PR_SET_DUMPABLE, 0) also prevents piped core_pattern handlers (e.g. apport / systemd-coredump) from stalling on SIGABRT.
+        struct rlimit rl{0, 0};
+        loia::ignore = ::setrlimit(RLIMIT_CORE, &rl);
+#if defined(__linux__)
+        loia::ignore = ::prctl(PR_SET_DUMPABLE, 0UL, 0UL, 0UL, 0UL);
+#endif
         // Clear crash-name so the parent doesn't get confused by our own banner, and restore default signals.
         t_crash_name_ptr = nullptr;
         t_crash_name_len = 0;
@@ -948,7 +983,14 @@ void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView
 
     int status = 0;
     while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-    died = WIFSIGNALED(status) || (WIFEXITED(status) && WEXITSTATUS(status) != 0);
+    if (WIFSIGNALED(status)) {
+        died = true;
+        died_by_signal = true;
+        death_code = static_cast<u32>(WTERMSIG(status));
+    } else if (WIFEXITED(status) && WEXITSTATUS(status) != 0) {
+        died = true;
+        death_code = static_cast<u32>(WEXITSTATUS(status));
+    }
     stderr_text = cap.take();
 #endif
 
@@ -959,9 +1001,17 @@ void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView
 
     StrBuf expanded;
     if (!died) {
-        expanded.append(StrView("process exited 0 (did not die)"));
+        if (!stderr_text.empty()) {
+            loia::format_to(expanded, "process exited 0 (did not die); stderr: \"{}\"", stderr_text.view());
+        } else {
+            expanded.append(StrView("process exited 0 (did not die)"));
+        }
+    } else if (died_by_signal) {
+        loia::format_to(expanded, "died (signal {}), but stderr did not contain \"{}\"; got: \"{}\"", death_code, expected_substr,
+                        stderr_text.view());
     } else {
-        loia::format_to(expanded, "died, but stderr did not contain \"{}\"; got: \"{}\"", expected_substr, stderr_text.view());
+        loia::format_to(expanded, "died (exit {}), but stderr did not contain \"{}\"; got: \"{}\"", death_code, expected_substr,
+                        stderr_text.view());
     }
     record_failure(file, line, expr, expanded.view(), msg, false);
 }
