@@ -4,8 +4,8 @@
 #include <string_view>
 #include <vector>
 
-#include <gtest/gtest.h>
 #include <loia/json.h>
+#include <loia/test.h>
 
 namespace {
 
@@ -58,18 +58,18 @@ void assert_read_string_parity(std::string_view raw, loia::JsonReadOptions opts 
     const bool ok_ref = r_ref.read_string(s_ref);
     const bool ok_view = r_view.read_string_view(sv_out, scratch);
 
-    EXPECT_EQ(ok_view, ok_ref) << "input=" << raw;
-    EXPECT_EQ(r_view.offset(), r_ref.offset()) << "input=" << raw;
-    EXPECT_EQ(r_view.has_error(), r_ref.has_error()) << "input=" << raw;
-    EXPECT_EQ(r_view.error(), r_ref.error()) << "input=" << raw;
+    CHECK(ok_view == ok_ref, "input={}", raw);
+    CHECK(r_view.offset() == r_ref.offset(), "input={}", raw);
+    CHECK(r_view.has_error() == r_ref.has_error(), "input={}", raw);
+    CHECK(r_view.error() == r_ref.error(), "input={}", raw);
     if (ok_ref) {
-        EXPECT_EQ(to_std_sv(sv_out), to_std_sv(s_ref.view())) << "input=" << raw;
+        CHECK(to_std_sv(sv_out) == to_std_sv(s_ref.view()), "input={}", raw);
         if (expect_zero_copy_if_ok) {
-            EXPECT_TRUE(is_zero_copy_in(sv_out, hs_view.view())) << "input=" << raw;
-            EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL") << "scratch modified on unescaped string: " << raw;
+            CHECK(is_zero_copy_in(sv_out, hs_view.view()), "input={}", raw);
+            CHECK(to_std_sv(scratch.view()) == "SENTINEL", "scratch modified on unescaped string: {}", raw);
         }
         if (expect_scratch_alias_if_ok) {
-            EXPECT_EQ(sv_out.data(), scratch.data()) << "escaped string did not point into scratch: " << raw;
+            CHECK(sv_out.data() == scratch.data(), "escaped string did not point into scratch: {}", raw);
         }
     }
 }
@@ -88,13 +88,13 @@ void assert_object_loop_parity(std::string_view raw, loia::JsonReadOptions opts 
     const bool b_ref = r_ref.begin_object();
     const bool b_view = r_view.begin_object();
     const bool b_view_off = r_view_off.begin_object();
-    ASSERT_EQ(b_view, b_ref) << "raw=" << raw;
-    ASSERT_EQ(b_view_off, b_ref) << "raw=" << raw;
+    REQUIRE(b_view == b_ref, "raw={}", raw);
+    REQUIRE(b_view_off == b_ref, "raw={}", raw);
     if (!b_ref) {
-        EXPECT_EQ(r_view.error(), r_ref.error());
-        EXPECT_EQ(r_view_off.error(), r_ref.error());
-        EXPECT_EQ(r_view.offset(), r_ref.offset());
-        EXPECT_EQ(r_view_off.offset(), r_ref.offset());
+        CHECK(r_view.error() == r_ref.error());
+        CHECK(r_view_off.error() == r_ref.error());
+        CHECK(r_view.offset() == r_ref.offset());
+        CHECK(r_view_off.offset() == r_ref.offset());
         return;
     }
 
@@ -114,44 +114,44 @@ void assert_object_loop_parity(std::string_view raw, loia::JsonReadOptions opts 
         const bool ok_view = r_view.next_object_key_view(f_view, k_view, scratch1);
         const bool ok_view_off = r_view_off.next_object_key_view_with_offset(f_view_off, k_view_off, ks_view_off, scratch2);
 
-        EXPECT_EQ(ok_view, ok_ref) << "iter=" << iter << " raw=" << raw;
-        EXPECT_EQ(ok_view_off, ok_ref) << "iter=" << iter << " raw=" << raw;
-        EXPECT_EQ(f_view, f_ref) << "iter=" << iter << " raw=" << raw;
-        EXPECT_EQ(f_view_off, f_ref) << "iter=" << iter << " raw=" << raw;
-        EXPECT_EQ(ks_view_off, ks_ref) << "iter=" << iter << " raw=" << raw;
-        EXPECT_EQ(r_view.offset(), r_ref.offset()) << "iter=" << iter << " raw=" << raw;
-        EXPECT_EQ(r_view_off.offset(), r_ref.offset()) << "iter=" << iter << " raw=" << raw;
-        EXPECT_EQ(r_view.error(), r_ref.error()) << "iter=" << iter << " raw=" << raw;
-        EXPECT_EQ(r_view_off.error(), r_ref.error()) << "iter=" << iter << " raw=" << raw;
+        CHECK(ok_view == ok_ref, "iter={} raw={}", iter, raw);
+        CHECK(ok_view_off == ok_ref, "iter={} raw={}", iter, raw);
+        CHECK(f_view == f_ref, "iter={} raw={}", iter, raw);
+        CHECK(f_view_off == f_ref, "iter={} raw={}", iter, raw);
+        CHECK(ks_view_off == ks_ref, "iter={} raw={}", iter, raw);
+        CHECK(r_view.offset() == r_ref.offset(), "iter={} raw={}", iter, raw);
+        CHECK(r_view_off.offset() == r_ref.offset(), "iter={} raw={}", iter, raw);
+        CHECK(r_view.error() == r_ref.error(), "iter={} raw={}", iter, raw);
+        CHECK(r_view_off.error() == r_ref.error(), "iter={} raw={}", iter, raw);
 
         if (!ok_ref) break;
 
-        EXPECT_EQ(to_std_sv(k_view), to_std_sv(k_ref.view())) << "iter=" << iter << " raw=" << raw;
-        EXPECT_EQ(to_std_sv(k_view_off), to_std_sv(k_ref.view())) << "iter=" << iter << " raw=" << raw;
+        CHECK(to_std_sv(k_view) == to_std_sv(k_ref.view()), "iter={} raw={}", iter, raw);
+        CHECK(to_std_sv(k_view_off) == to_std_sv(k_ref.view()), "iter={} raw={}", iter, raw);
 
         const bool skip_ref = r_ref.skip_value();
         const bool skip_view = r_view.skip_value();
         const bool skip_view_off = r_view_off.skip_value();
-        EXPECT_EQ(skip_view, skip_ref) << "skip iter=" << iter << " raw=" << raw;
-        EXPECT_EQ(skip_view_off, skip_ref) << "skip iter=" << iter << " raw=" << raw;
+        CHECK(skip_view == skip_ref, "skip iter={} raw={}", iter, raw);
+        CHECK(skip_view_off == skip_ref, "skip iter={} raw={}", iter, raw);
         if (!skip_ref) {
-            EXPECT_EQ(r_view.error(), r_ref.error());
-            EXPECT_EQ(r_view_off.error(), r_ref.error());
-            EXPECT_EQ(r_view.offset(), r_ref.offset());
-            EXPECT_EQ(r_view_off.offset(), r_ref.offset());
+            CHECK(r_view.error() == r_ref.error());
+            CHECK(r_view_off.error() == r_ref.error());
+            CHECK(r_view.offset() == r_ref.offset());
+            CHECK(r_view_off.offset() == r_ref.offset());
             break;
         }
     }
 
     if (!r_ref.has_error()) {
-        EXPECT_EQ(r_view.expect_eof(), r_ref.expect_eof()) << "eof raw=" << raw;
-        EXPECT_EQ(r_view_off.expect_eof(), r_ref.expect_eof()) << "eof raw=" << raw;
-        EXPECT_EQ(r_view.error(), r_ref.error());
-        EXPECT_EQ(r_view_off.error(), r_ref.error());
+        CHECK(r_view.expect_eof() == r_ref.expect_eof(), "eof raw={}", raw);
+        CHECK(r_view_off.expect_eof() == r_ref.expect_eof(), "eof raw={}", raw);
+        CHECK(r_view.error() == r_ref.error());
+        CHECK(r_view_off.error() == r_ref.error());
     }
 }
 
-TEST(JsonV061ReaderViewTest, ReadStringViewZeroCopySweepAsciiAndUtf8) {
+TEST("JsonV061ReaderViewTest/ReadStringViewZeroCopySweepAsciiAndUtf8") {
     // Length sweep 0..96 across exact-size non-NUL buffers, padded fast-path buffers, and leading whitespace variants.
     const std::vector<std::string> prefixes = {"", " ", "\n", "\t", "   \n\t  "};
     const std::vector<std::string> suffixes = {"", "   ", "                    "};
@@ -169,12 +169,12 @@ TEST(JsonV061ReaderViewTest, ReadStringViewZeroCopySweepAsciiAndUtf8) {
                     loia::JsonReader r(hs.view());
                     loia::StrView out{};
                     loia::String scratch("SENTINEL");
-                    ASSERT_TRUE(r.read_string_view(out, scratch)) << "len=" << len;
-                    EXPECT_EQ(to_std_sv(out), content) << "len=" << len;
-                    EXPECT_TRUE(is_zero_copy_in(out, hs.view())) << "len=" << len;
-                    EXPECT_EQ(out.data(), hs.view().data() + pfx.size() + 1) << "len=" << len;
-                    EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL") << "len=" << len;
-                    EXPECT_TRUE(r.expect_eof()) << "len=" << len;
+                    REQUIRE(r.read_string_view(out, scratch), "len={}", len);
+                    CHECK(to_std_sv(out) == content, "len={}", len);
+                    CHECK(is_zero_copy_in(out, hs.view()), "len={}", len);
+                    CHECK(out.data() == hs.view().data() + pfx.size() + 1, "len={}", len);
+                    CHECK(to_std_sv(scratch.view()) == "SENTINEL", "len={}", len);
+                    CHECK(r.expect_eof(), "len={}", len);
                 }
 
                 // Heap-allocated sentinel scratch (verifies fast path does not require is_short(scratch)).
@@ -183,11 +183,11 @@ TEST(JsonV061ReaderViewTest, ReadStringViewZeroCopySweepAsciiAndUtf8) {
                     loia::StrView out{};
                     loia::String scratch(loia::StrView(heap_sentinel.data(), heap_sentinel.size()));
                     const char *const scratch_ptr = scratch.data();
-                    ASSERT_TRUE(r.read_string_view(out, scratch)) << "len=" << len;
-                    EXPECT_EQ(to_std_sv(out), content) << "len=" << len;
-                    EXPECT_TRUE(is_zero_copy_in(out, hs.view())) << "len=" << len;
-                    EXPECT_EQ(to_std_sv(scratch.view()), heap_sentinel) << "len=" << len;
-                    EXPECT_EQ(scratch.data(), scratch_ptr) << "len=" << len;
+                    REQUIRE(r.read_string_view(out, scratch), "len={}", len);
+                    CHECK(to_std_sv(out) == content, "len={}", len);
+                    CHECK(is_zero_copy_in(out, hs.view()), "len={}", len);
+                    CHECK(to_std_sv(scratch.view()) == heap_sentinel, "len={}", len);
+                    CHECK(scratch.data() == scratch_ptr, "len={}", len);
                 }
             }
         }
@@ -212,12 +212,11 @@ TEST(JsonV061ReaderViewTest, ReadStringViewZeroCopySweepAsciiAndUtf8) {
                         loia::JsonReader r(hs.view(), {.validate_utf8 = validate});
                         loia::StrView out{};
                         loia::String scratch("SENTINEL");
-                        ASSERT_TRUE(r.read_string_view(out, scratch))
-                            << "pfx=" << pfx_len << " tail=" << tail_len << " validate=" << validate;
-                        EXPECT_EQ(to_std_sv(out), content);
-                        EXPECT_TRUE(is_zero_copy_in(out, hs.view()));
-                        EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
-                        EXPECT_TRUE(r.expect_eof());
+                        REQUIRE(r.read_string_view(out, scratch), "pfx={} tail={} validate={}", pfx_len, tail_len, validate);
+                        CHECK(to_std_sv(out) == content);
+                        CHECK(is_zero_copy_in(out, hs.view()));
+                        CHECK(to_std_sv(scratch.view()) == "SENTINEL");
+                        CHECK(r.expect_eof());
                     }
                 }
             }
@@ -225,7 +224,7 @@ TEST(JsonV061ReaderViewTest, ReadStringViewZeroCopySweepAsciiAndUtf8) {
     }
 }
 
-TEST(JsonV061ReaderViewTest, NextObjectKeyViewZeroCopySweepAllLengthsAndLayouts) {
+TEST("JsonV061ReaderViewTest/NextObjectKeyViewZeroCopySweepAllLengthsAndLayouts") {
     const std::string heap_sentinel(80, 'H');
     for (loia::usize len = 0; len <= 96; ++len) {
         const std::string k1 = make_ascii_pattern(len);
@@ -281,71 +280,71 @@ TEST(JsonV061ReaderViewTest, NextObjectKeyViewZeroCopySweepAllLengthsAndLayouts)
             // next_object_key_view
             {
                 loia::JsonReader r(hs.view());
-                ASSERT_TRUE(r.begin_object()) << lay.name << " len=" << len;
+                REQUIRE(r.begin_object(), "{} len={}", lay.name, len);
                 bool first = true;
                 loia::StrView key{};
                 loia::String scratch("SENTINEL");
 
-                ASSERT_TRUE(r.next_object_key_view(first, key, scratch)) << lay.name << " len=" << len;
-                EXPECT_FALSE(first);
-                EXPECT_EQ(to_std_sv(key), k1);
-                EXPECT_TRUE(is_zero_copy_in(key, hs.view()));
-                EXPECT_EQ(key.data(), hs.view().data() + lay.off1);
-                EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
+                REQUIRE(r.next_object_key_view(first, key, scratch), "{} len={}", lay.name, len);
+                CHECK(!first);
+                CHECK(to_std_sv(key) == k1);
+                CHECK(is_zero_copy_in(key, hs.view()));
+                CHECK(key.data() == hs.view().data() + lay.off1);
+                CHECK(to_std_sv(scratch.view()) == "SENTINEL");
                 int v1 = 0;
-                ASSERT_TRUE(r.read_int(v1) && v1 == 1);
+                REQUIRE((r.read_int(v1) && v1 == 1));
 
-                ASSERT_TRUE(r.next_object_key_view(first, key, scratch)) << lay.name << " len=" << len;
-                EXPECT_FALSE(first);
-                EXPECT_EQ(to_std_sv(key), k2);
-                EXPECT_TRUE(is_zero_copy_in(key, hs.view()));
-                EXPECT_EQ(key.data(), hs.view().data() + lay.off2);
-                EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
+                REQUIRE(r.next_object_key_view(first, key, scratch), "{} len={}", lay.name, len);
+                CHECK(!first);
+                CHECK(to_std_sv(key) == k2);
+                CHECK(is_zero_copy_in(key, hs.view()));
+                CHECK(key.data() == hs.view().data() + lay.off2);
+                CHECK(to_std_sv(scratch.view()) == "SENTINEL");
                 int v2 = 0;
-                ASSERT_TRUE(r.read_int(v2) && v2 == 2);
+                REQUIRE((r.read_int(v2) && v2 == 2));
 
-                EXPECT_FALSE(r.next_object_key_view(first, key, scratch));
-                EXPECT_FALSE(r.has_error());
-                EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
-                EXPECT_TRUE(r.expect_eof());
+                CHECK(!r.next_object_key_view(first, key, scratch));
+                CHECK(!r.has_error());
+                CHECK(to_std_sv(scratch.view()) == "SENTINEL");
+                CHECK(r.expect_eof());
             }
 
             // next_object_key_view_with_offset (with heap-allocated sentinel scratch)
             {
                 loia::JsonReader r(hs.view());
-                ASSERT_TRUE(r.begin_object()) << lay.name << " len=" << len;
+                REQUIRE(r.begin_object(), "{} len={}", lay.name, len);
                 bool first = true;
                 loia::StrView key{};
                 loia::usize key_start = 999;
                 loia::String scratch(loia::StrView(heap_sentinel.data(), heap_sentinel.size()));
                 const char *const scratch_ptr = scratch.data();
 
-                ASSERT_TRUE(r.next_object_key_view_with_offset(first, key, key_start, scratch)) << lay.name << " len=" << len;
-                EXPECT_EQ(to_std_sv(key), k1);
-                EXPECT_EQ(key_start, lay.off1);
-                EXPECT_TRUE(is_zero_copy_in(key, hs.view()));
-                EXPECT_EQ(key.data(), hs.view().data() + key_start);
-                EXPECT_EQ(to_std_sv(scratch.view()), heap_sentinel);
-                EXPECT_EQ(scratch.data(), scratch_ptr);
+                REQUIRE(r.next_object_key_view_with_offset(first, key, key_start, scratch), "{} len={}", lay.name, len);
+                CHECK(to_std_sv(key) == k1);
+                CHECK(key_start == lay.off1);
+                CHECK(is_zero_copy_in(key, hs.view()));
+                CHECK(key.data() == hs.view().data() + key_start);
+                CHECK(to_std_sv(scratch.view()) == heap_sentinel);
+                CHECK(scratch.data() == scratch_ptr);
                 int v1 = 0;
-                ASSERT_TRUE(r.read_int(v1) && v1 == 1);
+                REQUIRE((r.read_int(v1) && v1 == 1));
 
-                ASSERT_TRUE(r.next_object_key_view_with_offset(first, key, key_start, scratch)) << lay.name << " len=" << len;
-                EXPECT_EQ(to_std_sv(key), k2);
-                EXPECT_EQ(key_start, lay.off2);
-                EXPECT_TRUE(is_zero_copy_in(key, hs.view()));
-                EXPECT_EQ(key.data(), hs.view().data() + key_start);
-                EXPECT_EQ(to_std_sv(scratch.view()), heap_sentinel);
-                EXPECT_EQ(scratch.data(), scratch_ptr);
+                REQUIRE(r.next_object_key_view_with_offset(first, key, key_start, scratch), "{} len={}", lay.name, len);
+                CHECK(to_std_sv(key) == k2);
+                CHECK(key_start == lay.off2);
+                CHECK(is_zero_copy_in(key, hs.view()));
+                CHECK(key.data() == hs.view().data() + key_start);
+                CHECK(to_std_sv(scratch.view()) == heap_sentinel);
+                CHECK(scratch.data() == scratch_ptr);
                 int v2 = 0;
-                ASSERT_TRUE(r.read_int(v2) && v2 == 2);
+                REQUIRE((r.read_int(v2) && v2 == 2));
 
-                EXPECT_FALSE(r.next_object_key_view_with_offset(first, key, key_start, scratch));
-                EXPECT_FALSE(r.has_error());
-                EXPECT_EQ(key_start, loia::usize{0});
-                EXPECT_EQ(to_std_sv(scratch.view()), heap_sentinel);
-                EXPECT_EQ(scratch.data(), scratch_ptr);
-                EXPECT_TRUE(r.expect_eof());
+                CHECK(!r.next_object_key_view_with_offset(first, key, key_start, scratch));
+                CHECK(!r.has_error());
+                CHECK(key_start == loia::usize{0});
+                CHECK(to_std_sv(scratch.view()) == heap_sentinel);
+                CHECK(scratch.data() == scratch_ptr);
+                CHECK(r.expect_eof());
             }
         }
     }
@@ -355,52 +354,52 @@ TEST(JsonV061ReaderViewTest, NextObjectKeyViewZeroCopySweepAllLengthsAndLayouts)
         const std::string json = "{\"caf\xC3\xA9\":1,\"\xE2\x82\xAC\xE4\xB8\xAD\xF0\x9D\x84\x9E\":2}";
         const HeapSlice hs(json);
         loia::JsonReader r(hs.view());
-        ASSERT_TRUE(r.begin_object());
+        REQUIRE(r.begin_object());
         bool first = true;
         loia::StrView k{};
         loia::usize key_start = 0;
         loia::String scratch("SENTINEL");
 
-        ASSERT_TRUE(r.next_object_key_view_with_offset(first, k, key_start, scratch));
-        EXPECT_EQ(to_std_sv(k), "caf\xC3\xA9");
-        EXPECT_EQ(key_start, loia::usize{2});
-        EXPECT_TRUE(is_zero_copy_in(k, hs.view()));
-        EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
-        ASSERT_TRUE(r.skip_value());
+        REQUIRE(r.next_object_key_view_with_offset(first, k, key_start, scratch));
+        CHECK(to_std_sv(k) == "caf\xC3\xA9");
+        CHECK(key_start == loia::usize{2});
+        CHECK(is_zero_copy_in(k, hs.view()));
+        CHECK(to_std_sv(scratch.view()) == "SENTINEL");
+        REQUIRE(r.skip_value());
 
-        ASSERT_TRUE(r.next_object_key_view_with_offset(first, k, key_start, scratch));
-        EXPECT_EQ(to_std_sv(k), "\xE2\x82\xAC\xE4\xB8\xAD\xF0\x9D\x84\x9E");
-        EXPECT_EQ(key_start, loia::usize{12});
-        EXPECT_TRUE(is_zero_copy_in(k, hs.view()));
-        EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
-        ASSERT_TRUE(r.skip_value());
+        REQUIRE(r.next_object_key_view_with_offset(first, k, key_start, scratch));
+        CHECK(to_std_sv(k) == "\xE2\x82\xAC\xE4\xB8\xAD\xF0\x9D\x84\x9E");
+        CHECK(key_start == loia::usize{12});
+        CHECK(is_zero_copy_in(k, hs.view()));
+        CHECK(to_std_sv(scratch.view()) == "SENTINEL");
+        REQUIRE(r.skip_value());
 
-        EXPECT_FALSE(r.next_object_key_view_with_offset(first, k, key_start, scratch));
-        EXPECT_FALSE(r.has_error());
-        EXPECT_EQ(key_start, loia::usize{0});
-        EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
-        EXPECT_TRUE(r.expect_eof());
+        CHECK(!r.next_object_key_view_with_offset(first, k, key_start, scratch));
+        CHECK(!r.has_error());
+        CHECK(key_start == loia::usize{0});
+        CHECK(to_std_sv(scratch.view()) == "SENTINEL");
+        CHECK(r.expect_eof());
     }
 
     // Empty objects across whitespace layouts.
     for (std::string_view empty_obj : {"{}", "{ }", "{\n}", "{  \n\t }"}) {
         const HeapSlice hs(empty_obj);
         loia::JsonReader r(hs.view());
-        ASSERT_TRUE(r.begin_object());
+        REQUIRE(r.begin_object());
         bool first = true;
         loia::StrView k("PRIOR");
         loia::usize key_start = 123;
         loia::String scratch("SENTINEL");
-        EXPECT_FALSE(r.next_object_key_view_with_offset(first, k, key_start, scratch));
-        EXPECT_FALSE(r.has_error());
-        EXPECT_FALSE(first);
-        EXPECT_EQ(key_start, loia::usize{0});
-        EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
-        EXPECT_TRUE(r.expect_eof());
+        CHECK(!r.next_object_key_view_with_offset(first, k, key_start, scratch));
+        CHECK(!r.has_error());
+        CHECK(!first);
+        CHECK(key_start == loia::usize{0});
+        CHECK(to_std_sv(scratch.view()) == "SENTINEL");
+        CHECK(r.expect_eof());
     }
 }
 
-TEST(JsonV061ReaderViewTest, EscapedStringsAndMixedObjects) {
+TEST("JsonV061ReaderViewTest/EscapedStringsAndMixedObjects") {
     // All standard escapes + \uXXXX + surrogate pairs + embedded NUL.
     const std::vector<std::pair<std::string, std::string>> cases = {
         {"\"\\\"\"", "\""},
@@ -423,10 +422,10 @@ TEST(JsonV061ReaderViewTest, EscapedStringsAndMixedObjects) {
         loia::JsonReader r(hs.view());
         loia::StrView out{};
         loia::String scratch("SENTINEL");
-        ASSERT_TRUE(r.read_string_view(out, scratch)) << raw;
-        EXPECT_EQ(to_std_sv(out), expected);
-        EXPECT_EQ(out.data(), scratch.data());
-        EXPECT_TRUE(r.expect_eof());
+        REQUIRE(r.read_string_view(out, scratch), "{}", raw);
+        CHECK(to_std_sv(out) == expected);
+        CHECK(out.data() == scratch.data());
+        CHECK(r.expect_eof());
     }
 
     // Escapes at every prefix length 0..66 (crossing 8B/16B/32B/64B SWAR/SIMD boundaries).
@@ -454,7 +453,7 @@ TEST(JsonV061ReaderViewTest, EscapedStringsAndMixedObjects) {
 
         const HeapSlice hs(json);
         loia::JsonReader r(hs.view());
-        ASSERT_TRUE(r.begin_object());
+        REQUIRE(r.begin_object());
         bool first = true;
         loia::StrView k{};
         loia::StrView v{};
@@ -462,82 +461,82 @@ TEST(JsonV061ReaderViewTest, EscapedStringsAndMixedObjects) {
         loia::String scratch("SENTINEL");
 
         // 1. plain1 -> zero-copy, scratch untouched.
-        ASSERT_TRUE(r.next_object_key_view_with_offset(first, k, ks, scratch));
-        EXPECT_EQ(to_std_sv(k), "plain1");
-        EXPECT_TRUE(is_zero_copy_in(k, hs.view()));
-        EXPECT_EQ(k.data(), hs.view().data() + ks);
-        EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
-        ASSERT_TRUE(r.read_string_view(v, scratch));
-        EXPECT_EQ(to_std_sv(v), "v1");
-        EXPECT_TRUE(is_zero_copy_in(v, hs.view()));
-        EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
+        REQUIRE(r.next_object_key_view_with_offset(first, k, ks, scratch));
+        CHECK(to_std_sv(k) == "plain1");
+        CHECK(is_zero_copy_in(k, hs.view()));
+        CHECK(k.data() == hs.view().data() + ks);
+        CHECK(to_std_sv(scratch.view()) == "SENTINEL");
+        REQUIRE(r.read_string_view(v, scratch));
+        CHECK(to_std_sv(v) == "v1");
+        CHECK(is_zero_copy_in(v, hs.view()));
+        CHECK(to_std_sv(scratch.view()) == "SENTINEL");
 
         // 2. esc\n1 -> points into scratch; value a\tb -> points into scratch.
-        ASSERT_TRUE(r.next_object_key_view_with_offset(first, k, ks, scratch));
-        EXPECT_EQ(to_std_sv(k), "esc\n1");
-        EXPECT_EQ(k.data(), scratch.data());
-        EXPECT_EQ(hs.view()[ks], 'e');
-        ASSERT_TRUE(r.read_string_view(v, scratch));
-        EXPECT_EQ(to_std_sv(v), "a\tb");
-        EXPECT_EQ(v.data(), scratch.data());
+        REQUIRE(r.next_object_key_view_with_offset(first, k, ks, scratch));
+        CHECK(to_std_sv(k) == "esc\n1");
+        CHECK(k.data() == scratch.data());
+        CHECK(hs.view()[ks] == 'e');
+        REQUIRE(r.read_string_view(v, scratch));
+        CHECK(to_std_sv(v) == "a\tb");
+        CHECK(v.data() == scratch.data());
 
         // 3. Long unescaped key & value -> zero-copy, scratch still holds "a\tb".
-        ASSERT_TRUE(r.next_object_key_view_with_offset(first, k, ks, scratch));
-        EXPECT_EQ(to_std_sv(k), "plain2_long_unescaped_key_0123456789");
-        EXPECT_TRUE(is_zero_copy_in(k, hs.view()));
-        EXPECT_EQ(k.data(), hs.view().data() + ks);
-        EXPECT_EQ(to_std_sv(scratch.view()), "a\tb");
-        ASSERT_TRUE(r.read_string_view(v, scratch));
-        EXPECT_EQ(to_std_sv(v), "plain_long_value_0123456789");
-        EXPECT_TRUE(is_zero_copy_in(v, hs.view()));
-        EXPECT_EQ(to_std_sv(scratch.view()), "a\tb");
+        REQUIRE(r.next_object_key_view_with_offset(first, k, ks, scratch));
+        CHECK(to_std_sv(k) == "plain2_long_unescaped_key_0123456789");
+        CHECK(is_zero_copy_in(k, hs.view()));
+        CHECK(k.data() == hs.view().data() + ks);
+        CHECK(to_std_sv(scratch.view()) == "a\tb");
+        REQUIRE(r.read_string_view(v, scratch));
+        CHECK(to_std_sv(v) == "plain_long_value_0123456789");
+        CHECK(is_zero_copy_in(v, hs.view()));
+        CHECK(to_std_sv(scratch.view()) == "a\tb");
 
         // 4. Long (>512B) escaped key -> forces heap allocation in scratch.
-        ASSERT_TRUE(r.next_object_key_view_with_offset(first, k, ks, scratch));
-        EXPECT_EQ(to_std_sv(k), long_esc_expected);
-        EXPECT_EQ(k.data(), scratch.data());
+        REQUIRE(r.next_object_key_view_with_offset(first, k, ks, scratch));
+        CHECK(to_std_sv(k) == long_esc_expected);
+        CHECK(k.data() == scratch.data());
         int iv = 0;
-        ASSERT_TRUE(r.read_int(iv) && iv == 42);
+        REQUIRE((r.read_int(iv) && iv == 42));
         const char *const heap_ptr = scratch.data();
 
         // 5. Unescaped key & value AFTER scratch became heap-allocated -> zero-copy, scratch untouched!
-        ASSERT_TRUE(r.next_object_key_view_with_offset(first, k, ks, scratch));
-        EXPECT_EQ(to_std_sv(k), "after_heap_scratch");
-        EXPECT_TRUE(is_zero_copy_in(k, hs.view()));
-        EXPECT_EQ(scratch.data(), heap_ptr);
-        EXPECT_EQ(to_std_sv(scratch.view()), long_esc_expected);
-        ASSERT_TRUE(r.read_string_view(v, scratch));
-        EXPECT_EQ(to_std_sv(v), "v_after");
-        EXPECT_TRUE(is_zero_copy_in(v, hs.view()));
-        EXPECT_EQ(scratch.data(), heap_ptr);
+        REQUIRE(r.next_object_key_view_with_offset(first, k, ks, scratch));
+        CHECK(to_std_sv(k) == "after_heap_scratch");
+        CHECK(is_zero_copy_in(k, hs.view()));
+        CHECK(scratch.data() == heap_ptr);
+        CHECK(to_std_sv(scratch.view()) == long_esc_expected);
+        REQUIRE(r.read_string_view(v, scratch));
+        CHECK(to_std_sv(v) == "v_after");
+        CHECK(is_zero_copy_in(v, hs.view()));
+        CHECK(scratch.data() == heap_ptr);
 
         // 6. Surrogate-pair escaped key & \u0041 value -> point into scratch.
-        ASSERT_TRUE(r.next_object_key_view_with_offset(first, k, ks, scratch));
-        EXPECT_EQ(to_std_sv(k), "\xF0\x9D\x84\x9E");
-        EXPECT_EQ(k.data(), scratch.data());
-        EXPECT_EQ(hs.view()[ks], '\\');
-        ASSERT_TRUE(r.read_string_view(v, scratch));
-        EXPECT_EQ(to_std_sv(v), "A");
-        EXPECT_EQ(v.data(), scratch.data());
+        REQUIRE(r.next_object_key_view_with_offset(first, k, ks, scratch));
+        CHECK(to_std_sv(k) == "\xF0\x9D\x84\x9E");
+        CHECK(k.data() == scratch.data());
+        CHECK(hs.view()[ks] == '\\');
+        REQUIRE(r.read_string_view(v, scratch));
+        CHECK(to_std_sv(v) == "A");
+        CHECK(v.data() == scratch.data());
 
         // 7. Final unescaped key & value near EOF -> zero-copy, scratch still holds "A".
-        ASSERT_TRUE(r.next_object_key_view_with_offset(first, k, ks, scratch));
-        EXPECT_EQ(to_std_sv(k), "tail_plain");
-        EXPECT_TRUE(is_zero_copy_in(k, hs.view()));
-        EXPECT_EQ(to_std_sv(scratch.view()), "A");
-        ASSERT_TRUE(r.read_string_view(v, scratch));
-        EXPECT_EQ(to_std_sv(v), "z");
-        EXPECT_TRUE(is_zero_copy_in(v, hs.view()));
-        EXPECT_EQ(to_std_sv(scratch.view()), "A");
+        REQUIRE(r.next_object_key_view_with_offset(first, k, ks, scratch));
+        CHECK(to_std_sv(k) == "tail_plain");
+        CHECK(is_zero_copy_in(k, hs.view()));
+        CHECK(to_std_sv(scratch.view()) == "A");
+        REQUIRE(r.read_string_view(v, scratch));
+        CHECK(to_std_sv(v) == "z");
+        CHECK(is_zero_copy_in(v, hs.view()));
+        CHECK(to_std_sv(scratch.view()) == "A");
 
-        EXPECT_FALSE(r.next_object_key_view_with_offset(first, k, ks, scratch));
-        EXPECT_FALSE(r.has_error());
-        EXPECT_EQ(ks, loia::usize{0});
-        EXPECT_TRUE(r.expect_eof());
+        CHECK(!r.next_object_key_view_with_offset(first, k, ks, scratch));
+        CHECK(!r.has_error());
+        CHECK(ks == loia::usize{0});
+        CHECK(r.expect_eof());
     }
 }
 
-TEST(JsonV061ReaderViewTest, ParityOnInvalidUtf8ControlCharsEscapesAndObjectErrors) {
+TEST("JsonV061ReaderViewTest/ParityOnInvalidUtf8ControlCharsEscapesAndObjectErrors") {
     // Invalid UTF-8 sequences with validate_utf8 = true (reject) and false (accept zero-copy).
     const std::vector<std::string> bad_utf8_payloads = {
         "\x80",
@@ -562,9 +561,9 @@ TEST(JsonV061ReaderViewTest, ParityOnInvalidUtf8ControlCharsEscapesAndObjectErro
             loia::JsonReader r(hs.view(), {.validate_utf8 = true});
             loia::StrView out{};
             loia::String scratch("SENTINEL");
-            EXPECT_FALSE(r.read_string_view(out, scratch));
-            EXPECT_EQ(r.error().code, loia::JsonErrorCode::InvalidUtf8);
-            EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
+            CHECK(!r.read_string_view(out, scratch));
+            CHECK(r.error().code == loia::JsonErrorCode::InvalidUtf8);
+            CHECK(to_std_sv(scratch.view()) == "SENTINEL");
         }
 
         // validate_utf8 = false: must succeed zero-copy identically; scratch stays untouched!
@@ -656,7 +655,7 @@ TEST(JsonV061ReaderViewTest, ParityOnInvalidUtf8ControlCharsEscapesAndObjectErro
     }
 }
 
-TEST(JsonV061ReaderViewTest, TruncationParityAtEveryByteOffset) {
+TEST("JsonV061ReaderViewTest/TruncationParityAtEveryByteOffset") {
     const std::vector<std::string> docs = {
         "{\"a\":1,\"bc\":\"de\",\"long_key_0123456789\":\"long_val_0123456789\",\"esc\\n\\u0041\":\"\\uD834\\uDD1E\",\"caf\xC3\xA9\":true}",
         "{ \"k1\": \"v1\", \"k2\": \"v\\n2\", \"k3\" : 3 }",
@@ -683,7 +682,7 @@ TEST(JsonV061ReaderViewTest, TruncationParityAtEveryByteOffset) {
     }
 }
 
-TEST(JsonV061ReaderViewTest, ExactInteriorWindowBoundariesAndPreExistingError) {
+TEST("JsonV061ReaderViewTest/ExactInteriorWindowBoundariesAndPreExistingError") {
     // Exercise exact remaining-byte thresholds (15..22 bytes) around 17B / 18B / 19B fast-path guards under ASan.
     for (loia::usize klen = 0; klen <= 18; ++klen) {
         const std::string k = make_ascii_pattern(klen);
@@ -703,9 +702,9 @@ TEST(JsonV061ReaderViewTest, ExactInteriorWindowBoundariesAndPreExistingError) {
         loia::JsonReader r(loia::StrView{});
         loia::StrView out{};
         loia::String scratch("SENTINEL");
-        EXPECT_FALSE(r.read_string_view(out, scratch));
-        EXPECT_EQ(r.error().code, loia::JsonErrorCode::UnexpectedEof);
-        EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
+        CHECK(!r.read_string_view(out, scratch));
+        CHECK(r.error().code == loia::JsonErrorCode::UnexpectedEof);
+        CHECK(to_std_sv(scratch.view()) == "SENTINEL");
     }
     {
         loia::JsonReader r(loia::StrView{});
@@ -713,10 +712,10 @@ TEST(JsonV061ReaderViewTest, ExactInteriorWindowBoundariesAndPreExistingError) {
         loia::StrView k{};
         loia::usize ks = 42;
         loia::String scratch("SENTINEL");
-        EXPECT_FALSE(r.next_object_key_view_with_offset(first, k, ks, scratch));
-        EXPECT_EQ(r.error().code, loia::JsonErrorCode::UnexpectedEof);
-        EXPECT_EQ(ks, loia::usize{0});
-        EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
+        CHECK(!r.next_object_key_view_with_offset(first, k, ks, scratch));
+        CHECK(r.error().code == loia::JsonErrorCode::UnexpectedEof);
+        CHECK(ks == loia::usize{0});
+        CHECK(to_std_sv(scratch.view()) == "SENTINEL");
     }
 
     // Pre-existing error: all three methods immediately return false, preserve error, zero key_start, leave scratch untouched.
@@ -727,23 +726,23 @@ TEST(JsonV061ReaderViewTest, ExactInteriorWindowBoundariesAndPreExistingError) {
 
         loia::StrView out{};
         loia::String scratch("SENTINEL");
-        EXPECT_FALSE(r.read_string_view(out, scratch));
-        EXPECT_EQ(r.error().code, loia::JsonErrorCode::ConstraintViolated);
-        EXPECT_EQ(r.error().offset, loia::usize{3});
-        EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
+        CHECK(!r.read_string_view(out, scratch));
+        CHECK(r.error().code == loia::JsonErrorCode::ConstraintViolated);
+        CHECK(r.error().offset == loia::usize{3});
+        CHECK(to_std_sv(scratch.view()) == "SENTINEL");
 
         bool first = true;
-        EXPECT_FALSE(r.next_object_key_view(first, out, scratch));
-        EXPECT_TRUE(first);
-        EXPECT_EQ(r.error().code, loia::JsonErrorCode::ConstraintViolated);
-        EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
+        CHECK(!r.next_object_key_view(first, out, scratch));
+        CHECK(first);
+        CHECK(r.error().code == loia::JsonErrorCode::ConstraintViolated);
+        CHECK(to_std_sv(scratch.view()) == "SENTINEL");
 
         loia::usize ks = 99;
-        EXPECT_FALSE(r.next_object_key_view_with_offset(first, out, ks, scratch));
-        EXPECT_TRUE(first);
-        EXPECT_EQ(ks, loia::usize{0});
-        EXPECT_EQ(r.error().code, loia::JsonErrorCode::ConstraintViolated);
-        EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
+        CHECK(!r.next_object_key_view_with_offset(first, out, ks, scratch));
+        CHECK(first);
+        CHECK(ks == loia::usize{0});
+        CHECK(r.error().code == loia::JsonErrorCode::ConstraintViolated);
+        CHECK(to_std_sv(scratch.view()) == "SENTINEL");
     }
 
     // Depth tracking: nested objects close properly through fast path and restore depth_ so sibling nesting obeys max_depth.
@@ -751,26 +750,26 @@ TEST(JsonV061ReaderViewTest, ExactInteriorWindowBoundariesAndPreExistingError) {
         const std::string json = "{\"a\":{\"b\":1},\"c\":{\"d\":2}}                    ";
         const HeapSlice hs(json);
         loia::JsonReader r(hs.view(), {.max_depth = 2});
-        ASSERT_TRUE(r.begin_object());
+        REQUIRE(r.begin_object());
         bool f1 = true;
         loia::StrView k1{};
         loia::String scratch("SENTINEL");
         int count = 0;
         while (r.next_object_key_view(f1, k1, scratch)) {
-            ASSERT_TRUE(r.begin_object());
+            REQUIRE(r.begin_object());
             bool f2 = true;
             loia::StrView k2{};
-            ASSERT_TRUE(r.next_object_key_view(f2, k2, scratch));
+            REQUIRE(r.next_object_key_view(f2, k2, scratch));
             int v = 0;
-            ASSERT_TRUE(r.read_int(v));
-            EXPECT_FALSE(r.next_object_key_view(f2, k2, scratch));
-            EXPECT_FALSE(r.has_error());
+            REQUIRE(r.read_int(v));
+            CHECK(!r.next_object_key_view(f2, k2, scratch));
+            CHECK(!r.has_error());
             ++count;
         }
-        EXPECT_FALSE(r.has_error());
-        EXPECT_EQ(count, 2);
-        EXPECT_EQ(to_std_sv(scratch.view()), "SENTINEL");
-        EXPECT_TRUE(r.expect_eof());
+        CHECK(!r.has_error());
+        CHECK(count == 2);
+        CHECK(to_std_sv(scratch.view()) == "SENTINEL");
+        CHECK(r.expect_eof());
     }
 }
 

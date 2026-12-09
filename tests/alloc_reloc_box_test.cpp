@@ -1,8 +1,5 @@
-#include <cstdint>
-#include <cstring>
 #include <functional>
 
-#include <gtest/gtest.h>
 #include <loia/alloc.h>
 #include <loia/array.h>
 #include <loia/box.h>
@@ -10,6 +7,7 @@
 #include <loia/fn.h>
 #include <loia/optional.h>
 #include <loia/string.h>
+#include <loia/test.h>
 #include <loia/traits.h>
 #include <loia/unique_fn.h>
 #include <loia/utility.h>
@@ -442,100 +440,100 @@ static_assert(!CanReallocArray<AggWithNonReloc>);
 static_assert(CanAllocArray<SelfRef>);
 static_assert(CanAllocArray<NonMovable>);
 
-TEST(AllocTest, ZeroAndNullBehavior) {
-    EXPECT_EQ(loia::alloc_bytes(0), nullptr);
-    EXPECT_EQ(loia::alloc_bytes(0, 64), nullptr);
+TEST("AllocTest/ZeroAndNullBehavior") {
+    CHECK(loia::alloc_bytes(0) == nullptr);
+    CHECK(loia::alloc_bytes(0, 64) == nullptr);
     loia::free_bytes(nullptr);
     loia::free_bytes(nullptr, 0, 64);
 
     void *p = loia::realloc_bytes(nullptr, 0, 0);
-    EXPECT_EQ(p, nullptr);
+    CHECK(p == nullptr);
 
     void *p2 = loia::realloc_bytes(nullptr, 0, 32);
-    ASSERT_NE(p2, nullptr);
-    std::memset(p2, 0x5A, 32);
+    REQUIRE(p2 != nullptr);
+    loia::mem_set(p2, 0x5A, 32);
     void *p3 = loia::realloc_bytes(p2, 32, 0);
-    EXPECT_EQ(p3, nullptr);
+    CHECK(p3 == nullptr);
 }
 
-TEST(AllocTest, DefaultAlignedAllocReallocFree) {
+TEST("AllocTest/DefaultAlignedAllocReallocFree") {
     auto *p = static_cast<unsigned char *>(loia::alloc_bytes(16));
-    ASSERT_NE(p, nullptr);
+    REQUIRE(p != nullptr);
     for (int i = 0; i < 16; ++i) p[i] = static_cast<unsigned char>(i + 1);
 
     auto *grown = static_cast<unsigned char *>(loia::realloc_bytes(p, 16, 128));
-    ASSERT_NE(grown, nullptr);
-    for (int i = 0; i < 16; ++i) EXPECT_EQ(grown[i], static_cast<unsigned char>(i + 1));
+    REQUIRE(grown != nullptr);
+    for (int i = 0; i < 16; ++i) CHECK(grown[i] == static_cast<unsigned char>(i + 1));
 
     auto *shrunk = static_cast<unsigned char *>(loia::realloc_bytes(grown, 128, 8));
-    ASSERT_NE(shrunk, nullptr);
-    for (int i = 0; i < 8; ++i) EXPECT_EQ(shrunk[i], static_cast<unsigned char>(i + 1));
+    REQUIRE(shrunk != nullptr);
+    for (int i = 0; i < 8; ++i) CHECK(shrunk[i] == static_cast<unsigned char>(i + 1));
 
     loia::free_bytes(shrunk, 8);
 }
 
-TEST(AllocTest, OverAlignedAllocReallocFree) {
+TEST("AllocTest/OverAlignedAllocReallocFree") {
     constexpr loia::usize align = 64;
     auto *p = static_cast<unsigned char *>(loia::alloc_bytes(64, align));
-    ASSERT_NE(p, nullptr);
-    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(p) % align, 0u);
+    REQUIRE(p != nullptr);
+    CHECK(reinterpret_cast<loia::uptr>(p) % align == 0u);
     for (int i = 0; i < 64; ++i) p[i] = static_cast<unsigned char>(i ^ 0xA5);
 
     auto *grown = static_cast<unsigned char *>(loia::realloc_bytes(p, 64, 256, align));
-    ASSERT_NE(grown, nullptr);
-    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(grown) % align, 0u);
-    for (int i = 0; i < 64; ++i) EXPECT_EQ(grown[i], static_cast<unsigned char>(i ^ 0xA5));
+    REQUIRE(grown != nullptr);
+    CHECK(reinterpret_cast<loia::uptr>(grown) % align == 0u);
+    for (int i = 0; i < 64; ++i) CHECK(grown[i] == static_cast<unsigned char>(i ^ 0xA5));
 
     auto *shrunk = static_cast<unsigned char *>(loia::realloc_bytes(grown, 256, 32, align));
-    ASSERT_NE(shrunk, nullptr);
-    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(shrunk) % align, 0u);
-    for (int i = 0; i < 32; ++i) EXPECT_EQ(shrunk[i], static_cast<unsigned char>(i ^ 0xA5));
+    REQUIRE(shrunk != nullptr);
+    CHECK(reinterpret_cast<loia::uptr>(shrunk) % align == 0u);
+    for (int i = 0; i < 32; ++i) CHECK(shrunk[i] == static_cast<unsigned char>(i ^ 0xA5));
 
     // Free via realloc to 0.
-    EXPECT_EQ(loia::realloc_bytes(shrunk, 32, 0, align), nullptr);
+    CHECK(loia::realloc_bytes(shrunk, 32, 0, align) == nullptr);
 }
 
-TEST(AllocTest, TypedArrayWrappersAndOverflow) {
-    EXPECT_EQ(loia::alloc_array<int>(0), nullptr);
+TEST("AllocTest/TypedArrayWrappersAndOverflow") {
+    CHECK(loia::alloc_array<int>(0) == nullptr);
 
     // Overflow must return nullptr without allocating.
     constexpr loia::usize huge = (~loia::usize(0)) / sizeof(OverAligned64) + 1;
-    EXPECT_EQ(loia::alloc_array<OverAligned64>(huge), nullptr);
+    CHECK(loia::alloc_array<OverAligned64>(huge) == nullptr);
 
     OverAligned64 *arr = loia::alloc_array<OverAligned64>(2);
-    ASSERT_NE(arr, nullptr);
-    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(arr) % 64u, 0u);
+    REQUIRE(arr != nullptr);
+    CHECK(reinterpret_cast<loia::uptr>(arr) % 64u == 0u);
     arr[0].data[0] = 42;
     arr[1].data[15] = 99;
 
     // Overflow in realloc_array preserves original block and returns nullptr.
-    EXPECT_EQ(loia::realloc_array<OverAligned64>(arr, 2, huge), nullptr);
-    EXPECT_EQ(arr[0].data[0], 42);
-    EXPECT_EQ(arr[1].data[15], 99);
+    CHECK(loia::realloc_array<OverAligned64>(arr, 2, huge) == nullptr);
+    CHECK(arr[0].data[0] == 42);
+    CHECK(arr[1].data[15] == 99);
 
     OverAligned64 *arr2 = loia::realloc_array<OverAligned64>(arr, 2, 4);
-    ASSERT_NE(arr2, nullptr);
-    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(arr2) % 64u, 0u);
-    EXPECT_EQ(arr2[0].data[0], 42);
-    EXPECT_EQ(arr2[1].data[15], 99);
+    REQUIRE(arr2 != nullptr);
+    CHECK(reinterpret_cast<loia::uptr>(arr2) % 64u == 0u);
+    CHECK(arr2[0].data[0] == 42);
+    CHECK(arr2[1].data[15] == 99);
 
     loia::free_array(arr2, 4);
 }
 
-TEST(UtilityRelocTest, MemHelpersZeroLengthSafe) {
+TEST("UtilityRelocTest/MemHelpersZeroLengthSafe") {
     loia::mem_copy(nullptr, nullptr, 0);
     loia::mem_move(nullptr, nullptr, 0);
     loia::mem_set(nullptr, 0, 0);
 
     char buf[8] = {'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'};
     loia::mem_move(buf + 2, buf, 4);
-    EXPECT_EQ(std::memcmp(buf, "ababcdgh", 8), 0);
+    CHECK(loia::mem_cmp(buf, "ababcdgh", 8) == 0);
 
     loia::mem_set(buf, 'z', 3);
-    EXPECT_EQ(std::memcmp(buf, "zzzbcdgh", 8), 0);
+    CHECK(loia::mem_cmp(buf, "zzzbcdgh", 8) == 0);
 }
 
-TEST(UtilityRelocTest, RelocateTrivialSkipsMoveAndDtor) {
+TEST("UtilityRelocTest/RelocateTrivialSkipsMoveAndDtor") {
     int moves = 0;
     int dtors = 0;
 
@@ -548,32 +546,32 @@ TEST(UtilityRelocTest, RelocateTrivialSkipsMoveAndDtor) {
 
     // Relocate right (overlapping: [0..3) -> [2..5)).
     loia::relocate_backward_n(slots, 3, slots + 2);
-    EXPECT_EQ(moves, 0);
-    EXPECT_EQ(dtors, 0);
-    EXPECT_EQ(slots[2].value, 10);
-    EXPECT_EQ(slots[3].value, 20);
-    EXPECT_EQ(slots[4].value, 30);
+    CHECK(moves == 0);
+    CHECK(dtors == 0);
+    CHECK(slots[2].value == 10);
+    CHECK(slots[3].value == 20);
+    CHECK(slots[4].value == 30);
 
     // Relocate left (overlapping: [2..5) -> [1..4)).
     loia::relocate_n(slots + 2, 3, slots + 1);
-    EXPECT_EQ(moves, 0);
-    EXPECT_EQ(dtors, 0);
-    EXPECT_EQ(slots[1].value, 10);
-    EXPECT_EQ(slots[2].value, 20);
-    EXPECT_EQ(slots[3].value, 30);
+    CHECK(moves == 0);
+    CHECK(dtors == 0);
+    CHECK(slots[1].value == 10);
+    CHECK(slots[2].value == 20);
+    CHECK(slots[3].value == 30);
 
     // Relocate single element.
     loia::relocate_at(slots + 1, slots + 5);
-    EXPECT_EQ(moves, 0);
-    EXPECT_EQ(dtors, 0);
-    EXPECT_EQ(slots[5].value, 10);
+    CHECK(moves == 0);
+    CHECK(dtors == 0);
+    CHECK(slots[5].value == 10);
 
     loia::destroy_at(slots + 5);
     loia::destroy_n(slots + 2, 2);
-    EXPECT_EQ(dtors, 3);
+    CHECK(dtors == 3);
 }
 
-TEST(UtilityRelocTest, RelocateNonTrivialInvokesMoveAndDtor) {
+TEST("UtilityRelocTest/RelocateNonTrivialInvokesMoveAndDtor") {
     int moves = 0;
     int dtors = 0;
 
@@ -582,35 +580,35 @@ TEST(UtilityRelocTest, RelocateNonTrivialInvokesMoveAndDtor) {
 
     for (int i = 0; i < 3; ++i) {
         loia::construct_at(slots + i, (i + 1) * 10, &moves, &dtors);
-        EXPECT_TRUE(slots[i].valid());
+        CHECK(slots[i].valid());
     }
 
     // Overlapping right shift: [0..3) -> [1..4).
     loia::relocate_backward_n(slots, 3, slots + 1);
-    EXPECT_EQ(moves, 3);
-    EXPECT_EQ(dtors, 0); // moved-from clears dtors pointer; active count unchanged
+    CHECK(moves == 3);
+    CHECK(dtors == 0); // moved-from clears dtors pointer; active count unchanged
     for (int i = 1; i < 4; ++i) {
-        EXPECT_TRUE(slots[i].valid());
-        EXPECT_EQ(slots[i].value, i * 10);
+        CHECK(slots[i].valid());
+        CHECK(slots[i].value == i * 10);
     }
 
     // Overlapping left shift: [1..4) -> [0..3).
     loia::relocate_n(slots + 1, 3, slots);
-    EXPECT_EQ(moves, 6);
+    CHECK(moves == 6);
     for (int i = 0; i < 3; ++i) {
-        EXPECT_TRUE(slots[i].valid());
-        EXPECT_EQ(slots[i].value, (i + 1) * 10);
+        CHECK(slots[i].valid());
+        CHECK(slots[i].value == (i + 1) * 10);
     }
 
     // Single relocate_at.
     loia::relocate_at(slots + 0, slots + 4);
-    EXPECT_EQ(moves, 7);
-    EXPECT_TRUE(slots[4].valid());
-    EXPECT_EQ(slots[4].value, 10);
+    CHECK(moves == 7);
+    CHECK(slots[4].valid());
+    CHECK(slots[4].value == 10);
 
     loia::destroy_at(slots + 4);
     loia::destroy_n(slots + 1, 2);
-    EXPECT_EQ(dtors, 3);
+    CHECK(dtors == 3);
 }
 
 namespace {
@@ -631,183 +629,183 @@ IncompleteHolder &IncompleteHolder::operator=(IncompleteHolder &&) noexcept = de
 
 } // namespace
 
-TEST(BoxTest, BasicLifecycleDeepConstValueEqAndIntoRaw) {
+TEST("BoxTest/BasicLifecycleDeepConstValueEqAndIntoRaw") {
     int alive = 0;
     {
         auto b1 = loia::make_box<LifecycleCounter>(10, &alive);
-        EXPECT_EQ(b1->id, 10);
-        EXPECT_EQ((*b1).id, 10);
-        EXPECT_EQ(alive, 1);
+        CHECK(b1->id == 10);
+        CHECK((*b1).id == 10);
+        CHECK(alive == 1);
 
         auto opt_b2 = loia::try_make_box<LifecycleCounter>(20, &alive);
-        ASSERT_TRUE(opt_b2.has_value());
-        EXPECT_EQ((*opt_b2)->id, 20);
-        EXPECT_EQ(alive, 2);
+        REQUIRE(opt_b2.has_value());
+        CHECK((*opt_b2)->id == 20);
+        CHECK(alive == 2);
 
         loia::Box<LifecycleCounter> b2 = loia::move(*opt_b2);
-        EXPECT_FALSE(opt_b2.has_value());
-        EXPECT_EQ(b2->id, 20);
+        CHECK(!opt_b2.has_value());
+        CHECK(b2->id == 20);
 
         b1.swap(b2);
-        EXPECT_EQ(b1->id, 20);
-        EXPECT_EQ(b2->id, 10);
+        CHECK(b1->id == 20);
+        CHECK(b2->id == 10);
 
         loia::Box<LifecycleCounter> b3(loia::move(b1));
-        EXPECT_EQ(b3->id, 20);
+        CHECK(b3->id == 20);
 
         // Move assignment destroys previous target.
         b3 = loia::move(b2);
-        EXPECT_EQ(alive, 1);
-        EXPECT_EQ(b3->id, 10);
+        CHECK(alive == 1);
+        CHECK(b3->id == 10);
 
         // Self move assignment is safe.
         auto *raw = b3.get();
         auto &self_ref = b3;
         b3 = loia::move(self_ref);
-        EXPECT_EQ(b3.get(), raw);
-        EXPECT_EQ(alive, 1);
+        CHECK(b3.get() == raw);
+        CHECK(alive == 1);
 
         // Rvalue-only into_raw + from_raw ownership handoff.
         LifecycleCounter *handed = loia::move(b3).into_raw();
-        EXPECT_EQ(alive, 1);
+        CHECK(alive == 1);
         auto b4 = loia::Box<LifecycleCounter>::from_raw(handed);
-        EXPECT_EQ(b4.get(), handed);
-        EXPECT_EQ(b4->id, 10);
+        CHECK(b4.get() == handed);
+        CHECK(b4->id == 10);
     }
-    EXPECT_EQ(alive, 0);
+    CHECK(alive == 0);
 
     // Value equality compares *lhs == *rhs, not pointer identity.
     auto x1 = loia::make_box<int>(42);
     auto x2 = loia::make_box<int>(42);
     auto x3 = loia::make_box<int>(99);
-    EXPECT_NE(x1.get(), x2.get());
-    EXPECT_EQ(x1, x2);
-    EXPECT_NE(x1, x3);
+    CHECK(x1.get() != x2.get());
+    CHECK(x1 == x2);
+    CHECK(x1 != x3);
 
     // Deep-const: mutable Box allows mutation; const Box yields const refs/ptrs.
     *x1 = 77;
     const loia::Box<int> &cx1 = x1;
-    EXPECT_EQ(*cx1, 77);
-    EXPECT_EQ(*cx1.get(), 77);
+    CHECK(*cx1 == 77);
+    CHECK(*cx1.get() == 77);
 
     // Box<const T> allocates, moves, destroys, and frees cleanly.
     {
         auto bc1 = loia::make_box<const int>(42);
         auto bc2 = loia::make_box<const int>(99);
-        EXPECT_EQ(*bc1, 42);
-        EXPECT_EQ(bc1, x2);
+        CHECK(*bc1 == 42);
+        CHECK(bc1 == x2);
         bc1 = loia::move(bc2);
-        EXPECT_EQ(*bc1, 99);
+        CHECK(*bc1 == 99);
         const int *raw_c = loia::move(bc1).into_raw();
         auto bc3 = loia::Box<const int>::from_raw(raw_c);
-        EXPECT_EQ(*bc3, 99);
+        CHECK(*bc3 == 99);
 
         loia::Optional<loia::Box<const int>> opt_bc = loia::try_make_box<const int>(123);
-        ASSERT_TRUE(opt_bc.has_value());
-        EXPECT_EQ(**opt_bc, 123);
+        REQUIRE(opt_bc.has_value());
+        CHECK(**opt_bc == 123);
         opt_bc.emplace(456);
-        EXPECT_EQ(**opt_bc, 456);
+        CHECK(**opt_bc == 456);
 
         auto bc_life = loia::make_box<const LifecycleCounter>(7, &alive);
-        EXPECT_EQ(bc_life->id, 7);
-        EXPECT_EQ(alive, 1);
+        CHECK(bc_life->id == 7);
+        CHECK(alive == 1);
     }
-    EXPECT_EQ(alive, 0);
+    CHECK(alive == 0);
 }
 
-TEST(BoxTest, NicheOptionalBoxAndIncompleteType) {
+TEST("BoxTest/NicheOptionalBoxAndIncompleteType") {
     int alive = 0;
     {
         loia::Optional<loia::Box<LifecycleCounter>> opt;
-        EXPECT_FALSE(opt.has_value());
-        EXPECT_FALSE(static_cast<bool>(opt));
-        EXPECT_EQ(opt, loia::nullopt);
-        EXPECT_EQ(loia::nullopt, opt);
+        CHECK(!opt.has_value());
+        CHECK(!(static_cast<bool>(opt)));
+        CHECK(opt == loia::nullopt);
+        CHECK(loia::nullopt == opt);
 
         opt.emplace(11, &alive);
-        ASSERT_TRUE(opt.has_value());
-        EXPECT_NE(opt, loia::nullopt);
-        EXPECT_EQ((*opt)->id, 11);
-        EXPECT_EQ(alive, 1);
+        REQUIRE(opt.has_value());
+        CHECK(opt != loia::nullopt);
+        CHECK((*opt)->id == 11);
+        CHECK(alive == 1);
 
         opt.emplace(loia::make_box<LifecycleCounter>(22, &alive));
-        EXPECT_EQ(alive, 1);
-        EXPECT_EQ(opt.value()->id, 22);
+        CHECK(alive == 1);
+        CHECK(opt.value()->id == 22);
 
         auto taken = opt.take();
-        EXPECT_FALSE(opt.has_value());
-        ASSERT_TRUE(taken.has_value());
-        EXPECT_EQ((*taken)->id, 22);
-        EXPECT_EQ(alive, 1);
+        CHECK(!opt.has_value());
+        REQUIRE(taken.has_value());
+        CHECK((*taken)->id == 22);
+        CHECK(alive == 1);
 
         opt = loia::move(taken);
-        EXPECT_FALSE(taken.has_value());
-        ASSERT_TRUE(opt.has_value());
+        CHECK(!taken.has_value());
+        REQUIRE(opt.has_value());
 
         opt.reset();
-        EXPECT_FALSE(opt.has_value());
-        EXPECT_EQ(alive, 0);
+        CHECK(!opt.has_value());
+        CHECK(alive == 0);
 
         // Monadic ops and Optional<T>::transform -> Optional<Box<U>>.
         loia::Optional<int> seed = 5;
         auto boxed = seed.transform([](int v) { return loia::make_box<int>(v * 3); });
-        ASSERT_TRUE(boxed.has_value());
-        EXPECT_EQ(**boxed, 15);
-        EXPECT_EQ(boxed, loia::Optional<loia::Box<int>>(loia::make_box<int>(15)));
-        EXPECT_NE(boxed, loia::Optional<loia::Box<int>>(loia::make_box<int>(16)));
+        REQUIRE(boxed.has_value());
+        CHECK(**boxed == 15);
+        CHECK(boxed == loia::Optional<loia::Box<int>>(loia::make_box<int>(15)));
+        CHECK(boxed != loia::Optional<loia::Box<int>>(loia::make_box<int>(16)));
 
         auto doubled = loia::move(boxed).and_then([](loia::Box<int> &&b) { return loia::Optional<int>(*b * 2); });
-        EXPECT_EQ(doubled, 30);
+        CHECK(doubled == 30);
 
         loia::Optional<loia::Box<int>> empty_box;
         auto fallback = loia::move(empty_box).value_or_else([] { return loia::make_box<int>(88); });
-        EXPECT_EQ(*fallback, 88);
+        CHECK(*fallback == 88);
 
         // Incomplete-type holder works across header/definition boundary.
         IncompleteHolder holder;
-        EXPECT_FALSE(holder.ptr.has_value());
+        CHECK(!holder.ptr.has_value());
         holder.ptr.emplace(99, &alive);
-        ASSERT_TRUE(holder.ptr.has_value());
-        EXPECT_EQ((*holder.ptr)->payload, 99);
-        EXPECT_EQ(alive, 1);
+        REQUIRE(holder.ptr.has_value());
+        CHECK((*holder.ptr)->payload == 99);
+        CHECK(alive == 1);
         IncompleteHolder moved_holder = loia::move(holder);
-        EXPECT_FALSE(holder.ptr.has_value());
-        ASSERT_TRUE(moved_holder.ptr.has_value());
-        EXPECT_EQ((*moved_holder.ptr)->payload, 99);
+        CHECK(!holder.ptr.has_value());
+        REQUIRE(moved_holder.ptr.has_value());
+        CHECK((*moved_holder.ptr)->payload == 99);
     }
-    EXPECT_EQ(alive, 0);
+    CHECK(alive == 0);
 }
 
-TEST(BoxTest, OverAlignedBox) {
+TEST("BoxTest/OverAlignedBox") {
     auto b = loia::make_box<OverAligned64>();
-    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(b.get()) % 64u, 0u);
+    CHECK(reinterpret_cast<loia::uptr>(b.get()) % 64u == 0u);
     b->data[0] = 777;
-    EXPECT_EQ(b->data[0], 777);
+    CHECK(b->data[0] == 777);
 }
 
 #if defined(__cpp_exceptions)
-TEST(BoxTest, ThrowingConstructorFreesMemory) {
-    EXPECT_THROW((void) loia::make_box<ThrowingCtor>(true), int);
-    EXPECT_THROW((void) loia::try_make_box<ThrowingCtor>(true), int);
+TEST("BoxTest/ThrowingConstructorFreesMemory") {
+    CHECK_THROWS((void) loia::make_box<ThrowingCtor>(true), int);
+    CHECK_THROWS((void) loia::try_make_box<ThrowingCtor>(true), int);
     auto ok = loia::make_box<ThrowingCtor>(false);
-    EXPECT_NE(ok.get(), nullptr);
+    CHECK(ok.get() != nullptr);
 }
 #endif
 
-TEST(BoxTest, FromRawAdoptsIntoRawPointer) {
+TEST("BoxTest/FromRawAdoptsIntoRawPointer") {
     int alive = 0;
     auto b1 = loia::make_box<LifecycleCounter>(55, &alive);
-    EXPECT_EQ(alive, 1);
+    CHECK(alive == 1);
     LifecycleCounter *raw = loia::move(b1).into_raw();
-    EXPECT_EQ(alive, 1);
+    CHECK(alive == 1);
     {
         auto b2 = loia::Box<LifecycleCounter>::from_raw(raw);
-        EXPECT_EQ(b2->id, 55);
+        CHECK(b2->id == 55);
     }
-    EXPECT_EQ(alive, 0);
+    CHECK(alive == 0);
 }
 
-TEST(BoxTest, NothrowEqualityAndRecursiveDefaultedEq) {
+TEST("BoxTest/NothrowEqualityAndRecursiveDefaultedEq") {
     struct ThrowingEq {
         int v = 0;
 
@@ -825,7 +823,7 @@ TEST(BoxTest, NothrowEqualityAndRecursiveDefaultedEq) {
     auto b2 = loia::make_box<int>(7);
     static_assert(noexcept(b1 == b2));
     static_assert(noexcept(b1 != b2));
-    EXPECT_TRUE(b1 == b2);
+    CHECK(b1 == b2);
 
     struct RecNode {
         int v = 0;
@@ -841,94 +839,94 @@ TEST(BoxTest, NothrowEqualityAndRecursiveDefaultedEq) {
     RecNode a{1, loia::make_box<RecNode>(RecNode{2, loia::nullopt})};
     RecNode b{1, loia::make_box<RecNode>(RecNode{2, loia::nullopt})};
     RecNode c{1, loia::make_box<RecNode>(RecNode{3, loia::nullopt})};
-    EXPECT_TRUE(a == b);
-    EXPECT_FALSE(a == c);
+    CHECK(a == b);
+    CHECK(!(a == c));
 }
 
-TEST(AllocTest, RejectsNonPowerOfTwoAlignments) {
-    EXPECT_EQ(loia::alloc_bytes(16, 0), nullptr);
-    EXPECT_EQ(loia::alloc_bytes(16, 3), nullptr);
-    EXPECT_EQ(loia::alloc_bytes(16, 6), nullptr);
-    EXPECT_EQ(loia::alloc_bytes(16, 24), nullptr);
+TEST("AllocTest/RejectsNonPowerOfTwoAlignments") {
+    CHECK(loia::alloc_bytes(16, 0) == nullptr);
+    CHECK(loia::alloc_bytes(16, 3) == nullptr);
+    CHECK(loia::alloc_bytes(16, 6) == nullptr);
+    CHECK(loia::alloc_bytes(16, 24) == nullptr);
 
     auto *p = static_cast<unsigned char *>(loia::alloc_bytes(16, 8));
-    ASSERT_NE(p, nullptr);
+    REQUIRE(p != nullptr);
     p[0] = 0xAB;
-    EXPECT_EQ(loia::realloc_bytes(p, 16, 32, 0), nullptr);
-    EXPECT_EQ(loia::realloc_bytes(p, 16, 32, 3), nullptr);
-    EXPECT_EQ(loia::realloc_bytes(p, 16, 32, 24), nullptr);
-    EXPECT_EQ(p[0], 0xAB);
+    CHECK(loia::realloc_bytes(p, 16, 32, 0) == nullptr);
+    CHECK(loia::realloc_bytes(p, 16, 32, 3) == nullptr);
+    CHECK(loia::realloc_bytes(p, 16, 32, 24) == nullptr);
+    CHECK(p[0] == 0xAB);
     loia::free_bytes(p, 16, 8);
 }
 
-TEST(UniqueFnTest, EmptyAndNullableTargets) {
+TEST("UniqueFnTest/EmptyAndNullableTargets") {
     loia::UniqueFn<int(int)> empty;
-    EXPECT_FALSE(empty);
-    EXPECT_EQ(empty, nullptr);
-    EXPECT_EQ(nullptr, empty);
+    CHECK(!empty);
+    CHECK(empty == nullptr);
+    CHECK(nullptr == empty);
 
     int (*null_fp)(int) = nullptr;
     loia::UniqueFn<int(int)> from_null_fp = null_fp;
-    EXPECT_FALSE(from_null_fp);
+    CHECK(!from_null_fp);
 
     loia::UniqueFn<int(int)> from_nullptr = nullptr;
-    EXPECT_FALSE(from_nullptr);
+    CHECK(!from_nullptr);
 
     loia::UniqueFn<int(int)> nested_empty = loia::move(empty);
-    EXPECT_FALSE(nested_empty);
+    CHECK(!nested_empty);
 }
 
-TEST(UniqueFnTest, InlineSboAndHeapMoveOnlyTargets) {
+TEST("UniqueFnTest/InlineSboAndHeapMoveOnlyTargets") {
     // Small trivial target (SBO).
     int factor = 3;
     loia::UniqueFn<int(int) const noexcept> sbo_fn = [factor](int x) noexcept { return x * factor; };
-    ASSERT_TRUE(sbo_fn);
-    EXPECT_NE(sbo_fn, nullptr);
-    EXPECT_EQ(sbo_fn(7), 21);
+    REQUIRE(sbo_fn);
+    CHECK(sbo_fn != nullptr);
+    CHECK(sbo_fn(7) == 21);
 
     auto sbo_moved = loia::move(sbo_fn);
-    EXPECT_FALSE(sbo_fn);
-    ASSERT_TRUE(sbo_moved);
-    EXPECT_EQ(sbo_moved(5), 15);
+    CHECK(!sbo_fn);
+    REQUIRE(sbo_moved);
+    CHECK(sbo_moved(5) == 15);
 
     // Move-only lambda capturing Box<int> fits inline in SBO and survives move/swap/reset/Vec realloc.
     int alive = 0;
     {
         auto payload = loia::make_box<LifecycleCounter>(42, &alive);
-        EXPECT_EQ(alive, 1);
-        loia::UniqueFn<std::uintptr_t()> lambda_fn = [p = loia::move(payload)]() -> std::uintptr_t {
-            EXPECT_EQ(p->id, 42);
-            return reinterpret_cast<std::uintptr_t>(&p);
+        CHECK(alive == 1);
+        loia::UniqueFn<loia::uptr()> lambda_fn = [p = loia::move(payload)]() -> loia::uptr {
+            CHECK(p->id == 42);
+            return reinterpret_cast<loia::uptr>(&p);
         };
-        ASSERT_TRUE(lambda_fn);
-        const std::uintptr_t fn_lo = reinterpret_cast<std::uintptr_t>(&lambda_fn);
-        const std::uintptr_t fn_hi = fn_lo + sizeof(lambda_fn);
-        const std::uintptr_t cap_addr = lambda_fn();
-        EXPECT_GE(cap_addr, fn_lo);
-        EXPECT_LT(cap_addr, fn_hi);
-        EXPECT_EQ(alive, 1);
+        REQUIRE(lambda_fn);
+        const loia::uptr fn_lo = reinterpret_cast<loia::uptr>(&lambda_fn);
+        const loia::uptr fn_hi = fn_lo + sizeof(lambda_fn);
+        const loia::uptr cap_addr = lambda_fn();
+        CHECK(cap_addr >= fn_lo);
+        CHECK(cap_addr < fn_hi);
+        CHECK(alive == 1);
 
-        loia::UniqueFn<std::uintptr_t()> lambda_moved;
+        loia::UniqueFn<loia::uptr()> lambda_moved;
         lambda_moved = loia::move(lambda_fn);
-        EXPECT_FALSE(lambda_fn);
-        const std::uintptr_t moved_lo = reinterpret_cast<std::uintptr_t>(&lambda_moved);
-        const std::uintptr_t moved_hi = moved_lo + sizeof(lambda_moved);
-        const std::uintptr_t moved_addr = lambda_moved();
-        EXPECT_GE(moved_addr, moved_lo);
-        EXPECT_LT(moved_addr, moved_hi);
-        EXPECT_EQ(alive, 1);
+        CHECK(!lambda_fn);
+        const loia::uptr moved_lo = reinterpret_cast<loia::uptr>(&lambda_moved);
+        const loia::uptr moved_hi = moved_lo + sizeof(lambda_moved);
+        const loia::uptr moved_addr = lambda_moved();
+        CHECK(moved_addr >= moved_lo);
+        CHECK(moved_addr < moved_hi);
+        CHECK(alive == 1);
 
         loia::swap(lambda_fn, lambda_moved);
-        EXPECT_TRUE(lambda_fn);
-        EXPECT_FALSE(lambda_moved);
-        EXPECT_GE(lambda_fn(), fn_lo);
-        EXPECT_LT(lambda_fn(), fn_hi);
+        CHECK(lambda_fn);
+        CHECK(!lambda_moved);
+        CHECK(lambda_fn() >= fn_lo);
+        CHECK(lambda_fn() < fn_hi);
 
         lambda_fn = nullptr;
-        EXPECT_FALSE(lambda_fn);
-        EXPECT_EQ(alive, 0);
+        CHECK(!lambda_fn);
+        CHECK(alive == 0);
     }
-    EXPECT_EQ(alive, 0);
+    CHECK(alive == 0);
 
     // Self-referential inline callable (<= 24B, nothrow movable) must relocate via typed move+dtor, not memcpy.
     struct SelfRefFn {
@@ -943,10 +941,10 @@ TEST(UniqueFnTest, InlineSboAndHeapMoveOnlyTargets) {
         SelfRefFn &operator=(const SelfRefFn &) = delete;
         SelfRefFn &operator=(SelfRefFn &&) = delete;
 
-        ~SelfRefFn() noexcept { EXPECT_EQ(self, &val); }
+        ~SelfRefFn() noexcept { CHECK(self == (&val)); }
 
         int operator()() const noexcept {
-            EXPECT_EQ(self, &val);
+            CHECK(self == (&val));
             return val;
         }
     };
@@ -958,10 +956,10 @@ TEST(UniqueFnTest, InlineSboAndHeapMoveOnlyTargets) {
             fns.emplace_back(SelfRefFn(i + 1));
         }
         loia::swap(fns[0], fns[15]);
-        EXPECT_EQ(fns[0](), 16);
-        EXPECT_EQ(fns[15](), 1);
+        CHECK(fns[0]() == 16);
+        CHECK(fns[15]() == 1);
         for (int i = 1; i < 15; ++i) {
-            EXPECT_EQ(fns[static_cast<loia::usize>(i)](), i + 1);
+            CHECK(fns[static_cast<loia::usize>(i)]() == i + 1);
         }
     }
 
@@ -991,31 +989,31 @@ TEST(UniqueFnTest, InlineSboAndHeapMoveOnlyTargets) {
     {
         loia::UniqueFn<int() const noexcept> f1 = BoxFn{loia::make_box<LifecycleCounter>(11, &alive)};
         loia::UniqueFn<int() const noexcept> f2 = BoxFn{loia::make_box<LifecycleCounter>(22, &alive)};
-        EXPECT_EQ(alive, 2);
-        EXPECT_EQ(f1(), 11);
-        EXPECT_EQ(f2(), 22);
+        CHECK(alive == 2);
+        CHECK(f1() == 11);
+        CHECK(f2() == 22);
 
         loia::swap(f1, f2);
-        EXPECT_EQ(f1(), 22);
-        EXPECT_EQ(f2(), 11);
+        CHECK(f1() == 22);
+        CHECK(f2() == 11);
 
         f1 = loia::move(f2);
-        EXPECT_EQ(alive, 1);
-        EXPECT_FALSE(f2);
-        EXPECT_EQ(f1(), 11);
+        CHECK(alive == 1);
+        CHECK(!f2);
+        CHECK(f1() == 11);
 
         loia::UniqueFn<loia::usize() const noexcept> sf = StringFn{loia::String("long-heap-string-exceeding-23-bytes")};
-        EXPECT_EQ(sf(), 35u);
+        CHECK(sf() == 35u);
         loia::UniqueFn<loia::usize() const noexcept> vf = VecFn{loia::Vec<int>::of(1, 2, 3, 4)};
-        EXPECT_EQ(vf(), 4u);
+        CHECK(vf() == 4u);
         loia::swap(sf, vf);
-        EXPECT_EQ(sf(), 4u);
-        EXPECT_EQ(vf(), 35u);
+        CHECK(sf() == 4u);
+        CHECK(vf() == 35u);
     }
-    EXPECT_EQ(alive, 0);
+    CHECK(alive == 0);
 }
 
-TEST(UniqueFnTest, ReentrantReassignDuringDestructionAndThrowSafety) {
+TEST("UniqueFnTest/ReentrantReassignDuringDestructionAndThrowSafety") {
     int destroyed = 0;
 
     struct Reentrant {
@@ -1045,7 +1043,7 @@ TEST(UniqueFnTest, ReentrantReassignDuringDestructionAndThrowSafety) {
         loia::UniqueFn<void()> fn;
         fn = Reentrant{&fn, &destroyed, 1};
     }
-    EXPECT_EQ(destroyed, 2);
+    CHECK(destroyed == 2);
 
 #if defined(__cpp_exceptions)
     struct ThrowOnMove {
@@ -1061,6 +1059,6 @@ TEST(UniqueFnTest, ReentrantReassignDuringDestructionAndThrowSafety) {
         void operator()() const {}
     };
 
-    EXPECT_THROW((void) loia::UniqueFn<void()>(ThrowOnMove{true}), int);
+    CHECK_THROWS((void) loia::UniqueFn<void()>(ThrowOnMove{true}), int);
 #endif
 }

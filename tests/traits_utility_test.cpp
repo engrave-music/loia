@@ -1,6 +1,6 @@
 #include <functional>
 
-#include <gtest/gtest.h>
+#include <loia/test.h>
 #include <loia/traits.h>
 #include <loia/types.h>
 #include <loia/utility.h>
@@ -208,75 +208,75 @@ static_assert(CanBitCast<loia::u32, float>);
 static_assert(!CanBitCast<loia::u64, float>);
 static_assert(!CanBitCast<loia::u32, MoveOnly>);
 
-TEST(TraitsUtilityTest, MoveForwardExchangeSwap) {
+TEST("TraitsUtilityTest/MoveForwardExchangeSwap") {
     MoveOnly a(10);
     MoveOnly b(20);
     loia::swap(a, b);
-    EXPECT_EQ(a.v, 20);
-    EXPECT_EQ(b.v, 10);
+    CHECK(a.v == 20);
+    CHECK(b.v == 10);
 
     MoveOnly c = loia::exchange(a, MoveOnly(99));
-    EXPECT_EQ(c.v, 20);
-    EXPECT_EQ(a.v, 99);
+    CHECK(c.v == 20);
+    CHECK(a.v == 99);
 
     int arr1[3] = {1, 2, 3};
     int arr2[3] = {4, 5, 6};
     loia::swap(arr1, arr2);
-    EXPECT_EQ(arr1[0], 4);
-    EXPECT_EQ(arr1[2], 6);
-    EXPECT_EQ(arr2[0], 1);
-    EXPECT_EQ(arr2[2], 3);
+    CHECK(arr1[0] == 4);
+    CHECK(arr1[2] == 6);
+    CHECK(arr2[0] == 1);
+    CHECK(arr2[2] == 3);
 }
 
-TEST(TraitsUtilityTest, PairOperationsAndStructuredBindings) {
+TEST("TraitsUtilityTest/PairOperationsAndStructuredBindings") {
     loia::Pair p1{2, 10};
     loia::Pair p2{2, 20};
     loia::Pair p3{3, 1};
-    EXPECT_LT(p1, p2);
-    EXPECT_LT(p2, p3);
-    EXPECT_GT(p3, p1);
-    EXPECT_LE(p1, p1);
-    EXPECT_GE(p1, p1);
-    EXPECT_NE(p1, p2);
+    CHECK(p1 < p2);
+    CHECK(p2 < p3);
+    CHECK(p3 > p1);
+    CHECK(p1 <= p1);
+    CHECK(p1 >= p1);
+    CHECK(p1 != p2);
 
     loia::swap(p1, p3);
     auto [k, v] = p1;
-    EXPECT_EQ(k, 3);
-    EXPECT_EQ(v, 1);
+    CHECK(k == 3);
+    CHECK(v == 1);
 }
 
-TEST(TraitsUtilityTest, DeferRunsInReverseOrderAndSupportsMoveDismiss) {
+TEST("TraitsUtilityTest/DeferRunsInReverseOrderAndSupportsMoveDismiss") {
     int log = 0;
     {
         loia::Defer d1([&] { log = log * 10 + 1; });
         loia::Defer d2([&] { log = log * 10 + 2; });
         loia::Defer d3 = loia::make_defer([&] { log = log * 10 + 3; });
         loia::Defer d3_moved = loia::move(d3);
-        EXPECT_FALSE(d3.active());
-        EXPECT_TRUE(d3_moved.active());
+        CHECK(!d3.active());
+        CHECK(d3_moved.active());
 
         loia::Defer skipped([&] { log = -999; });
         skipped.dismiss();
-        EXPECT_FALSE(skipped.active());
+        CHECK(!skipped.active());
     }
-    EXPECT_EQ(log, 321);
+    CHECK(log == 321);
 }
 
-TEST(TraitsUtilityTest, InvokeMemberPointersAndRefWrapper) {
+TEST("TraitsUtilityTest/InvokeMemberPointersAndRefWrapper") {
     SampleObj obj{7};
-    EXPECT_EQ(loia::invoke(&SampleObj::add, obj, 5), 12);
-    EXPECT_EQ(loia::invoke(&SampleObj::mul, &obj, 6), 42);
-    EXPECT_EQ(loia::invoke(&SampleObj::mul, std::cref(obj), 3), 21);
-    EXPECT_EQ(loia::invoke(&SampleObj::value, obj), 7);
+    CHECK(loia::invoke(&SampleObj::add, obj, 5) == 12);
+    CHECK(loia::invoke(&SampleObj::mul, &obj, 6) == 42);
+    CHECK(loia::invoke(&SampleObj::mul, std::cref(obj), 3) == 21);
+    CHECK(loia::invoke(&SampleObj::value, obj) == 7);
     loia::invoke(&SampleObj::value, obj) = 19;
-    EXPECT_EQ(obj.value, 19);
+    CHECK(obj.value == 19);
 }
 
-TEST(TraitsUtilityTest, IgnoreAndConstructDestroyAt) {
+TEST("TraitsUtilityTest/IgnoreAndConstructDestroyAt") {
     MoveOnly m(77);
     loia::ignore = m;
     loia::ignore = MoveOnly(88);
-    EXPECT_EQ(m.v, 77);
+    CHECK(m.v == 77);
 
     struct Tracked {
         int *counter;
@@ -290,18 +290,18 @@ TEST(TraitsUtilityTest, IgnoreAndConstructDestroyAt) {
     int alive = 0;
     alignas(Tracked) unsigned char buf[sizeof(Tracked)];
     Tracked *p = loia::construct_at(reinterpret_cast<Tracked *>(buf), &alive, 123);
-    EXPECT_EQ(alive, 1);
-    EXPECT_EQ(p->val, 123);
+    CHECK(alive == 1);
+    CHECK(p->val == 123);
     loia::destroy_at(p);
-    EXPECT_EQ(alive, 0);
+    CHECK(alive == 0);
 
     alignas(int) unsigned char const_buf[sizeof(int)];
     const int *cp = loia::construct_at(reinterpret_cast<const int *>(const_buf), 456);
-    EXPECT_EQ(*cp, 456);
+    CHECK(*cp == 456);
     loia::destroy_at(cp);
 }
 
-TEST(TraitsTest, NothrowContractsConcepts) {
+TEST("TraitsTest/NothrowContractsConcepts") {
     struct ThrowingDtor {
         ~ThrowingDtor() noexcept(false) {}
     };
@@ -405,7 +405,6 @@ TEST(TraitsTest, NothrowContractsConcepts) {
     static_assert(!loia::NothrowBinaryPredicate<const ThrowingPred, int>);
     static_assert(!loia::NothrowBinaryPredicate<const ThrowingProxyPred, int>);
     static_assert(!loia::NothrowBinaryPredicate<const ExplicitThrowingBoolPred, int>);
-    SUCCEED();
 }
 
 } // namespace

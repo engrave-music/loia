@@ -1,14 +1,14 @@
-#include <algorithm>
-#include <cstddef>
-#include <functional>
-#include <memory>
-#include <vector>
+#include <algorithm>  // std::sort/std::stable_sort oracles
+#include <cstddef>    // std::byte ADL-swap interop
+#include <functional> // std::ref/std::cref/std::reference_wrapper unwrapping interop
 
-#include <gtest/gtest.h>
 #include <loia/algo.h>
 #include <loia/array.h>
+#include <loia/box.h>
 #include <loia/fn.h>
 #include <loia/str_view.h>
+#include <loia/test.h>
+#include <loia/vec.h>
 
 namespace {
 
@@ -169,21 +169,21 @@ consteval int consteval_optional_fn_ref_checks() {
 
 static_assert(consteval_optional_fn_ref_checks() == 37);
 
-TEST(FnRefTest, FreeFunctionsLambdasAndQualifierRebind) {
+TEST("FnRefTest/FreeFunctionsLambdasAndQualifierRebind") {
     loia::FnRef<int(int, int) const noexcept> f_cn = free_add;
-    EXPECT_EQ(f_cn(4, 5), 9);
+    CHECK(f_cn(4, 5) == 9);
 
     // Direct rebind to relaxed qualifiers preserves exact call semantics.
     loia::FnRef<int(int, int) const> f_c = f_cn;
     loia::FnRef<int(int, int) noexcept> f_n = f_cn;
     loia::FnRef<int(int, int)> f_plain = f_cn;
-    EXPECT_EQ(f_c(2, 3), 5);
-    EXPECT_EQ(f_n(6, 7), 13);
-    EXPECT_EQ(f_plain(10, 20), 30);
+    CHECK(f_c(2, 3) == 5);
+    CHECK(f_n(6, 7) == 13);
+    CHECK(f_plain(10, 20) == 30);
 
     // Function pointer (including prvalue address-of) binds without dangling.
     loia::FnRef<int(int, int) const noexcept> f_ptr = &free_add;
-    EXPECT_EQ(f_ptr(8, 9), 17);
+    CHECK(f_ptr(8, 9) == 17);
 
     // Stateful mutable lambda.
     int acc = 0;
@@ -192,8 +192,8 @@ TEST(FnRefTest, FreeFunctionsLambdasAndQualifierRebind) {
         return acc;
     };
     loia::FnRef<int(int)> f_lam = lam;
-    EXPECT_EQ(f_lam(3), 3);
-    EXPECT_EQ(f_lam(4), 7);
+    CHECK(f_lam(3) == 3);
+    CHECK(f_lam(4) == 7);
 
     // Swap two FnRefs.
     int other_acc = 100;
@@ -203,116 +203,116 @@ TEST(FnRefTest, FreeFunctionsLambdasAndQualifierRebind) {
     };
     loia::FnRef<int(int)> f_lam2 = lam2;
     loia::swap(f_lam, f_lam2);
-    EXPECT_EQ(f_lam(5), 105);
-    EXPECT_EQ(f_lam2(5), 12);
+    CHECK(f_lam(5) == 105);
+    CHECK(f_lam2(5) == 12);
 }
 
-TEST(FnRefTest, NicheOptionalFnRefCallbacks) {
+TEST("FnRefTest/NicheOptionalFnRefCallbacks") {
     auto invoke_opt = [](loia::Optional<loia::FnRef<int(int)>> cb, int x) -> int {
         if (!cb) return -1;
         return (*cb)(x);
     };
 
-    EXPECT_EQ(invoke_opt(loia::nullopt, 5), -1);
-    EXPECT_EQ(invoke_opt({}, 5), -1);
-    EXPECT_EQ(invoke_opt([](int x) { return x * 3; }, 7), 21);
+    CHECK(invoke_opt(loia::nullopt, 5) == -1);
+    CHECK(invoke_opt({}, 5) == -1);
+    CHECK(invoke_opt([](int x) { return x * 3; }, 7) == 21);
 
     int factor = 4;
     auto scale = [&factor](int x) { return x * factor; };
     loia::Optional<loia::FnRef<int(int)>> opt = scale;
-    ASSERT_TRUE(opt.has_value());
-    EXPECT_NE(opt, loia::nullopt);
-    EXPECT_EQ((*opt)(6), 24);
-    EXPECT_EQ(opt.value()(7), 28);
-    EXPECT_EQ(opt->operator()(8), 32);
+    REQUIRE(opt.has_value());
+    CHECK(opt != loia::nullopt);
+    CHECK((*opt)(6) == 24);
+    CHECK(opt.value()(7) == 28);
+    CHECK(opt->operator()(8) == 32);
 
     // Optional<FnRef> from free function, stricter FnRef, and nontype.
     loia::Optional<loia::FnRef<int(int, int) const noexcept>> opt_free = free_add;
-    ASSERT_TRUE(opt_free);
-    EXPECT_EQ((*opt_free)(2, 9), 11);
+    REQUIRE(opt_free);
+    CHECK((*opt_free)(2, 9) == 11);
 
     loia::Optional<loia::FnRef<int(int, int)>> opt_relaxed = *opt_free;
-    ASSERT_TRUE(opt_relaxed);
-    EXPECT_EQ((*opt_relaxed)(5, 6), 11);
+    REQUIRE(opt_relaxed);
+    CHECK((*opt_relaxed)(5, 6) == 11);
 
     Widget w{5};
     loia::Optional<loia::FnRef<int(int)>> opt_nt(loia::nontype<&Widget::apply>, w);
-    ASSERT_TRUE(opt_nt);
-    EXPECT_EQ((*opt_nt)(4), 20);
+    REQUIRE(opt_nt);
+    CHECK((*opt_nt)(4) == 20);
 
     loia::Optional<loia::FnRef<int(int)>> opt_nt_ptr(loia::nontype<&Widget::apply>, &w);
-    ASSERT_TRUE(opt_nt_ptr);
-    EXPECT_EQ((*opt_nt_ptr)(3), 15);
+    REQUIRE(opt_nt_ptr);
+    CHECK((*opt_nt_ptr)(3) == 15);
 
     auto taken = opt.take();
-    EXPECT_FALSE(opt.has_value());
-    EXPECT_EQ(opt, loia::nullopt);
-    ASSERT_TRUE(taken.has_value());
-    EXPECT_EQ((*taken)(5), 20);
+    CHECK(!opt.has_value());
+    CHECK(opt == loia::nullopt);
+    REQUIRE(taken.has_value());
+    CHECK((*taken)(5) == 20);
 
     // value_or, value_or_else, and monadic ops.
     auto fallback_fn = [](int x) { return x + 100; };
-    EXPECT_EQ(opt.value_or(fallback_fn)(5), 105);
-    EXPECT_EQ(opt.value_or_else([&] { return loia::FnRef<int(int)>(scale); })(5), 20);
-    EXPECT_EQ(taken.transform([](loia::FnRef<int(int)> f) { return f(9); }), 36);
-    EXPECT_EQ(opt.and_then([](loia::FnRef<int(int)> f) { return loia::Optional<int>(f(1)); }), loia::nullopt);
+    CHECK(opt.value_or(fallback_fn)(5) == 105);
+    CHECK(opt.value_or_else([&] { return loia::FnRef<int(int)>(scale); })(5) == 20);
+    CHECK(taken.transform([](loia::FnRef<int(int)> f) { return f(9); }) == 36);
+    CHECK(opt.and_then([](loia::FnRef<int(int)> f) { return loia::Optional<int>(f(1)); }) == loia::nullopt);
     auto recovered = opt.or_else([&] { return loia::Optional<loia::FnRef<int(int)>>(fallback_fn); });
-    ASSERT_TRUE(recovered);
-    EXPECT_EQ((*recovered)(7), 107);
+    REQUIRE(recovered);
+    CHECK((*recovered)(7) == 107);
 
     // Optional<T>::transform returning FnRef produces niche Optional<FnRef>.
     loia::Optional<int> trigger = 1;
     auto transformed_cb = trigger.transform([&](int) { return loia::FnRef<int(int)>(scale); });
-    ASSERT_TRUE(transformed_cb);
-    EXPECT_EQ((*transformed_cb)(3), 12);
+    REQUIRE(transformed_cb);
+    CHECK((*transformed_cb)(3) == 12);
 }
 
-TEST(FnRefTest, MemberPointersViaNontypeBinding) {
+TEST("FnRefTest/MemberPointersViaNontypeBinding") {
     Widget w{5};
 
     // Unbound compile-time nontype member function pointers.
     loia::FnRef<int(Widget &, int)> f_pm(loia::nontype<&Widget::apply>);
     loia::FnRef<int(const Widget &, int) const noexcept> f_pmc(loia::nontype<&Widget::apply_const>);
-    EXPECT_EQ(f_pm(w, 4), 20);
-    EXPECT_EQ(f_pmc(w, 4), 21);
+    CHECK(f_pm(w, 4) == 20);
+    CHECK(f_pmc(w, 4) == 21);
 
     // Unbound and bound compile-time nontype member data pointers.
     loia::FnRef<int &(Widget &) const noexcept> f_data(loia::nontype<&Widget::scale>);
-    EXPECT_EQ(f_data(w), 5);
+    CHECK(f_data(w) == 5);
     f_data(w) = 8;
-    EXPECT_EQ(w.scale, 8);
+    CHECK(w.scale == 8);
 
     loia::FnRef<int &() noexcept> f_bound_data(loia::nontype<&Widget::scale>, w);
-    EXPECT_EQ(f_bound_data(), 8);
+    CHECK(f_bound_data() == 8);
     f_bound_data() = 9;
-    EXPECT_EQ(w.scale, 9);
+    CHECK(w.scale == 9);
 
     loia::FnRef<const int &() const noexcept> f_bound_cdata(loia::nontype<&Widget::scale>, w);
-    EXPECT_EQ(f_bound_cdata(), 9);
+    CHECK(f_bound_cdata() == 9);
 
     // Bound compile-time nontype member function pointers (ref & ptr).
     loia::FnRef<int(int) const noexcept> nt_bound_ref(loia::nontype<&Widget::apply_const>, w);
-    EXPECT_EQ(nt_bound_ref(3), 28);
+    CHECK(nt_bound_ref(3) == 28);
 
     loia::FnRef<int(int)> nt_bound_ptr(loia::nontype<&Widget::apply>, &w);
-    EXPECT_EQ(nt_bound_ptr(3), 27);
+    CHECK(nt_bound_ptr(3) == 27);
 }
 
-TEST(FnRefTest, ReferenceWrapperUnwrappingWithoutFunctionalInHeader) {
+TEST("FnRefTest/ReferenceWrapperUnwrappingWithoutFunctionalInHeader") {
     MutableOnly m{10};
     auto std_wrap = std::ref(m);
     loia::FnRef<int(int)> f_std = std_wrap;
-    EXPECT_EQ(f_std(5), 15);
-    EXPECT_EQ(m.count, 15);
+    CHECK(f_std(5) == 15);
+    CHECK(m.count == 15);
 
     CustomRefWrap<MutableOnly> custom_wrap{&m};
     loia::FnRef<int(int)> f_custom = custom_wrap;
-    EXPECT_EQ(f_custom(7), 22);
-    EXPECT_EQ(m.count, 22);
+    CHECK(f_custom(7) == 22);
+    CHECK(m.count == 22);
 
     const auto const_lam = [](int x) noexcept { return x * 3; };
     loia::FnRef<int(int) const noexcept> f_cref = std::cref(const_lam);
-    EXPECT_EQ(f_cref(9), 27);
+    CHECK(f_cref(9) == 27);
 }
 
 // Unsafe C++98 3-iterator equal overloads must not exist.
@@ -421,72 +421,72 @@ constexpr bool constexpr_algo_checks() {
 
 static_assert(constexpr_algo_checks());
 
-TEST(AlgoTest, QueriesBoundsCopyFillReverseLexCompare) {
+TEST("AlgoTest/QueriesBoundsCopyFillReverseLexCompare") {
     loia::Array<int, 7> a = {1, 2, 2, 2, 4, 7, 9};
-    EXPECT_EQ(loia::find(a.begin(), a.end(), 4) - a.begin(), 4);
-    EXPECT_EQ(loia::find(a.begin(), a.end(), 99), a.end());
-    EXPECT_EQ(loia::find_if(a.begin(), a.end(), [](int x) { return x > 5; }) - a.begin(), 5);
-    EXPECT_TRUE(loia::any_of(a.begin(), a.end(), [](int x) { return x == 7; }));
-    EXPECT_TRUE(loia::all_of(a.begin(), a.end(), [](int x) { return x > 0; }));
-    EXPECT_TRUE(loia::none_of(a.begin(), a.end(), [](int x) { return x < 0; }));
-    EXPECT_EQ(loia::count_if(a.begin(), a.end(), [](int x) { return x == 2; }), 3u);
+    CHECK(loia::find(a.begin(), a.end(), 4) - a.begin() == 4);
+    CHECK(loia::find(a.begin(), a.end(), 99) == a.end());
+    CHECK(loia::find_if(a.begin(), a.end(), [](int x) { return x > 5; }) - a.begin() == 5);
+    CHECK(loia::any_of(a.begin(), a.end(), [](int x) { return x == 7; }));
+    CHECK(loia::all_of(a.begin(), a.end(), [](int x) { return x > 0; }));
+    CHECK(loia::none_of(a.begin(), a.end(), [](int x) { return x < 0; }));
+    CHECK(loia::count_if(a.begin(), a.end(), [](int x) { return x == 2; }) == 3u);
 
-    EXPECT_EQ(loia::lower_bound(a.begin(), a.end(), 2) - a.begin(), 1);
-    EXPECT_EQ(loia::upper_bound(a.begin(), a.end(), 2) - a.begin(), 4);
-    EXPECT_EQ(loia::lower_bound(a.begin(), a.end(), 3) - a.begin(), 4);
-    EXPECT_EQ(loia::upper_bound(a.begin(), a.end(), 9) - a.begin(), 7);
-    EXPECT_EQ(loia::lower_bound(a.begin(), a.end(), 0) - a.begin(), 0);
+    CHECK(loia::lower_bound(a.begin(), a.end(), 2) - a.begin() == 1);
+    CHECK(loia::upper_bound(a.begin(), a.end(), 2) - a.begin() == 4);
+    CHECK(loia::lower_bound(a.begin(), a.end(), 3) - a.begin() == 4);
+    CHECK(loia::upper_bound(a.begin(), a.end(), 9) - a.begin() == 7);
+    CHECK(loia::lower_bound(a.begin(), a.end(), 0) - a.begin() == 0);
 
     loia::Array<int, 7> b{};
     loia::copy(a.begin(), a.end(), b.begin());
-    EXPECT_TRUE(loia::equal(a.begin(), a.end(), b.begin(), b.end()));
-    EXPECT_TRUE(loia::equal(a.as_span(), b.as_span()));
-    EXPECT_FALSE(loia::equal(a.as_span(), b.as_span().first(6)));
-    EXPECT_TRUE(loia::equal(a.as_span(), b.as_span(), [](int x, int y) noexcept { return x == y; }));
+    CHECK(loia::equal(a.begin(), a.end(), b.begin(), b.end()));
+    CHECK(loia::equal(a.as_span(), b.as_span()));
+    CHECK(!loia::equal(a.as_span(), b.as_span().first(6)));
+    CHECK(loia::equal(a.as_span(), b.as_span(), [](int x, int y) noexcept { return x == y; }));
 
-    EXPECT_EQ(loia::find_index(a.as_span(), 2), 1u);
-    EXPECT_EQ(loia::find_index(a.as_span(), 9), 6u);
-    EXPECT_EQ(loia::find_index(a.as_span(), 42), loia::nullopt);
-    EXPECT_EQ(loia::find_index_if(a.as_span(), [](int x) { return x > 5; }), 5u);
-    EXPECT_EQ(loia::find_index_if(a.as_span(), [](int x) { return x < 0; }), loia::nullopt);
+    CHECK(loia::find_index(a.as_span(), 2) == 1u);
+    CHECK(loia::find_index(a.as_span(), 9) == 6u);
+    CHECK(loia::find_index(a.as_span(), 42) == loia::nullopt);
+    CHECK(loia::find_index_if(a.as_span(), [](int x) { return x > 5; }) == 5u);
+    CHECK(loia::find_index_if(a.as_span(), [](int x) { return x < 0; }) == loia::nullopt);
     loia::Span<const int> empty_span{};
-    EXPECT_EQ(loia::find_index(empty_span, 1), loia::nullopt);
-    EXPECT_EQ(loia::find_index_if(empty_span, [](int) { return true; }), loia::nullopt);
+    CHECK(loia::find_index(empty_span, 1) == loia::nullopt);
+    CHECK(loia::find_index_if(empty_span, [](int) { return true; }) == loia::nullopt);
 
     loia::fill(b.begin(), b.end(), 5);
-    EXPECT_TRUE(loia::all_of(b.begin(), b.end(), [](int x) { return x == 5; }));
+    CHECK(loia::all_of(b.begin(), b.end(), [](int x) { return x == 5; }));
 
     loia::Array<int, 3> x = {1, 2, 3};
     loia::Array<int, 4> y = {1, 2, 3, 0};
-    EXPECT_TRUE(loia::lexicographical_compare(x.begin(), x.end(), y.begin(), y.end()));
-    EXPECT_FALSE(loia::lexicographical_compare(y.begin(), y.end(), x.begin(), x.end()));
+    CHECK(loia::lexicographical_compare(x.begin(), x.end(), y.begin(), y.end()));
+    CHECK(!loia::lexicographical_compare(y.begin(), y.end(), x.begin(), x.end()));
 }
 
-TEST(AlgoTest, IntrosortMatchesStdSortAcrossPatterns) {
-    auto verify = [](std::vector<int> data) {
-        std::vector<int> expected = data;
+TEST("AlgoTest/IntrosortMatchesStdSortAcrossPatterns") {
+    auto verify = [](loia::Vec<int> data) {
+        loia::Vec<int> expected = data;
         std::sort(expected.begin(), expected.end());
         loia::sort(data.begin(), data.end());
-        EXPECT_EQ(data, expected);
+        CHECK(data == expected);
     };
 
-    verify({});
-    verify({42});
-    verify({2, 1});
-    verify({1, 2});
-    verify({3, 1, 2});
-    verify(std::vector<int>(100, 7)); // all equal
+    verify(loia::Vec<int>{});
+    verify(loia::Vec<int>::of(42));
+    verify(loia::Vec<int>::of(2, 1));
+    verify(loia::Vec<int>::of(1, 2));
+    verify(loia::Vec<int>::of(3, 1, 2));
+    verify(loia::Vec<int>::filled(100, 7)); // all equal
 
     // Already sorted and reverse sorted (larger than insertion threshold).
-    std::vector<int> sorted(256);
+    loia::Vec<int> sorted(256);
     for (int i = 0; i < 256; ++i) sorted[i] = i;
     verify(sorted);
-    std::vector<int> rev = sorted;
+    loia::Vec<int> rev = sorted;
     loia::reverse(rev.begin(), rev.end());
     verify(rev);
 
     // Organ-pipe pattern.
-    std::vector<int> pipe(512);
+    loia::Vec<int> pipe(512);
     for (int i = 0; i < 256; ++i) {
         pipe[i] = i;
         pipe[511 - i] = i;
@@ -494,7 +494,7 @@ TEST(AlgoTest, IntrosortMatchesStdSortAcrossPatterns) {
     verify(pipe);
 
     // Deterministic LCG pseudo-random 2048 elements with duplicates.
-    std::vector<int> rnd(2048);
+    loia::Vec<int> rnd(2048);
     loia::u64 state = 0x9e3779b97f4a7c15ULL;
     for (int &v : rnd) {
         state = state * 6364136223846793005ULL + 1442695040888963407ULL;
@@ -505,7 +505,7 @@ TEST(AlgoTest, IntrosortMatchesStdSortAcrossPatterns) {
     // Custom descending comparator.
     loia::sort(rnd.begin(), rnd.end(), [](int a, int b) noexcept { return a > b; });
     for (loia::usize i = 1; i < rnd.size(); ++i) {
-        EXPECT_GE(rnd[i - 1], rnd[i]);
+        CHECK(rnd[i - 1] >= rnd[i]);
     }
 
     // Move-only sorting.
@@ -522,15 +522,15 @@ TEST(AlgoTest, IntrosortMatchesStdSortAcrossPatterns) {
         bool operator<(const MoveKey &o) const noexcept { return key < o.key; }
     };
 
-    std::vector<MoveKey> mk;
+    loia::Vec<MoveKey> mk;
     for (int i = 30; i >= 0; --i) mk.emplace_back(i * 3 % 11);
     loia::sort(mk.begin(), mk.end());
     for (loia::usize i = 1; i < mk.size(); ++i) {
-        EXPECT_LE(mk[i - 1].key, mk[i].key);
+        CHECK(mk[i - 1].key <= mk[i].key);
     }
 }
 
-TEST(AlgoTest, LessStrictTotalOrderOnUnrelatedPointers) {
+TEST("AlgoTest/LessStrictTotalOrderOnUnrelatedPointers") {
     int a = 1;
     int b = 2;
     int c = 3;
@@ -539,20 +539,20 @@ TEST(AlgoTest, LessStrictTotalOrderOnUnrelatedPointers) {
 
     loia::Less less{};
     // Irreflexivity.
-    EXPECT_FALSE(less(&a, &a));
-    EXPECT_FALSE(less(&a, ca));
-    EXPECT_FALSE(less(ca, &a));
-    EXPECT_FALSE(less(null_p, null_p));
+    CHECK(!less(&a, &a));
+    CHECK(!less(&a, ca));
+    CHECK(!less(ca, &a));
+    CHECK(!less(null_p, null_p));
 
     // Trichotomy & asymmetry across unrelated objects and nullptr.
     int *ptrs[] = {null_p, &a, &b, &c};
     for (int *p : ptrs) {
         for (int *q : ptrs) {
             if (p == q) {
-                EXPECT_FALSE(less(p, q));
-                EXPECT_FALSE(less(q, p));
+                CHECK(!less(p, q));
+                CHECK(!less(q, p));
             } else {
-                EXPECT_NE(less(p, q), less(q, p));
+                CHECK(less(p, q) != less(q, p));
             }
         }
     }
@@ -560,10 +560,10 @@ TEST(AlgoTest, LessStrictTotalOrderOnUnrelatedPointers) {
     // Transitivity: sorting unrelated pointers with loia::Less produces a valid strict total order.
     loia::Array<int *, 4> arr = {&c, &a, null_p, &b};
     loia::sort(arr.begin(), arr.end());
-    EXPECT_EQ(arr[0], nullptr);
+    CHECK(arr[0] == nullptr);
     for (loia::usize i = 1; i < arr.size(); ++i) {
-        EXPECT_TRUE(less(arr[i - 1], arr[i]));
-        EXPECT_FALSE(less(arr[i], arr[i - 1]));
+        CHECK(less(arr[i - 1], arr[i]));
+        CHECK(!less(arr[i], arr[i - 1]));
     }
 
     // Multiple inheritance: pointer adjustment via composite pointer type preserves equivalence.
@@ -580,12 +580,12 @@ TEST(AlgoTest, LessStrictTotalOrderOnUnrelatedPointers) {
     Derived d;
     B2 *pb2 = &d;
     Derived *pd = &d;
-    EXPECT_EQ(pb2, pd);
-    EXPECT_FALSE(less(pb2, pd));
-    EXPECT_FALSE(less(pd, pb2));
+    CHECK(pb2 == pd);
+    CHECK(!less(pb2, pd));
+    CHECK(!less(pd, pb2));
 }
 
-TEST(AlgoTest, InsertionSortAndStableSortPreserveRelativeOrder) {
+TEST("AlgoTest/InsertionSortAndStableSortPreserveRelativeOrder") {
     struct Item {
         int key;
         int seq;
@@ -596,31 +596,31 @@ TEST(AlgoTest, InsertionSortAndStableSortPreserveRelativeOrder) {
     auto by_key = [](const Item &a, const Item &b) noexcept { return a.key < b.key; };
 
     auto check_size = [&](loia::usize n) {
-        std::vector<Item> src(n);
+        loia::Vec<Item> src(n);
         loia::u64 state = 0x123456789abcdef0ULL ^ n;
         for (loia::usize i = 0; i < n; ++i) {
             state = state * 6364136223846793005ULL + 1442695040888963407ULL;
             src[i] = {static_cast<int>((state >> 33) % 17) - 8, static_cast<int>(i)};
         }
 
-        std::vector<Item> expected = src;
+        loia::Vec<Item> expected = src;
         std::stable_sort(expected.begin(), expected.end(), by_key);
 
         // In-place stable_sort.
-        std::vector<Item> inplace = src;
+        loia::Vec<Item> inplace = src;
         loia::stable_sort(inplace.begin(), inplace.end(), by_key);
-        EXPECT_EQ(inplace, expected) << "in-place stable_sort mismatch for n=" << n;
+        CHECK(inplace == expected, "in-place stable_sort mismatch for n={}", n);
 
         // Scratch-buffer stable_sort.
-        std::vector<Item> buffered = src;
-        std::vector<Item> scratch(n);
+        loia::Vec<Item> buffered = src;
+        loia::Vec<Item> scratch(n);
         loia::stable_sort(buffered.begin(), buffered.end(), scratch.begin(), by_key);
-        EXPECT_EQ(buffered, expected) << "scratch stable_sort mismatch for n=" << n;
+        CHECK(buffered == expected, "scratch stable_sort mismatch for n={}", n);
 
         if (n <= 64) {
-            std::vector<Item> ins = src;
+            loia::Vec<Item> ins = src;
             loia::insertion_sort(ins.begin(), ins.end(), by_key);
-            EXPECT_EQ(ins, expected) << "insertion_sort mismatch for n=" << n;
+            CHECK(ins == expected, "insertion_sort mismatch for n={}", n);
         }
     };
 
@@ -629,19 +629,19 @@ TEST(AlgoTest, InsertionSortAndStableSortPreserveRelativeOrder) {
     }
 
     // Default-comparator overloads (2-arg in-place, 3-arg scratch, 2-arg insertion_sort).
-    std::vector<int> v1 = {5, 1, 4, 2, 3, 2, 5, 0, -1, 9, 8, 7, 6, 3, 1, 2, 4, 5};
-    std::vector<int> v2 = v1;
-    std::vector<int> v3 = v1;
-    std::vector<int> sc(v1.size());
-    std::vector<int> gold = v1;
+    auto v1 = loia::Vec<int>::of(5, 1, 4, 2, 3, 2, 5, 0, -1, 9, 8, 7, 6, 3, 1, 2, 4, 5);
+    loia::Vec<int> v2 = v1;
+    loia::Vec<int> v3 = v1;
+    loia::Vec<int> sc(v1.size());
+    loia::Vec<int> gold = v1;
     std::stable_sort(gold.begin(), gold.end());
 
     loia::stable_sort(v1.begin(), v1.end());
     loia::stable_sort(v2.begin(), v2.end(), sc.begin());
     loia::insertion_sort(v3.begin(), v3.end());
-    EXPECT_EQ(v1, gold);
-    EXPECT_EQ(v2, gold);
-    EXPECT_EQ(v3, gold);
+    CHECK(v1 == gold);
+    CHECK(v2 == gold);
+    CHECK(v3 == gold);
 
     // Move-only elements in both scratch and in-place stable_sort.
     struct MoveItem {
@@ -660,23 +660,23 @@ TEST(AlgoTest, InsertionSortAndStableSortPreserveRelativeOrder) {
 
     auto by_move_key = [](const MoveItem &a, const MoveItem &b) noexcept { return a.key < b.key; };
 
-    std::vector<MoveItem> m1;
-    std::vector<MoveItem> m2;
+    loia::Vec<MoveItem> m1;
+    loia::Vec<MoveItem> m2;
     for (int i = 0; i < 40; ++i) {
         int k = (i * 7) % 5;
         m1.emplace_back(k, i);
         m2.emplace_back(k, i);
     }
-    std::vector<MoveItem> mscratch(m1.size());
+    loia::Vec<MoveItem> mscratch(m1.size());
     loia::stable_sort(m1.begin(), m1.end(), mscratch.begin(), by_move_key);
     loia::stable_sort(m2.begin(), m2.end(), by_move_key);
     for (loia::usize i = 0; i < m1.size(); ++i) {
-        EXPECT_EQ(m1[i].key, m2[i].key);
-        EXPECT_EQ(m1[i].seq, m2[i].seq);
+        CHECK(m1[i].key == m2[i].key);
+        CHECK(m1[i].seq == m2[i].seq);
         if (i > 0) {
-            EXPECT_LE(m1[i - 1].key, m1[i].key);
+            CHECK(m1[i - 1].key <= m1[i].key);
             if (m1[i - 1].key == m1[i].key) {
-                EXPECT_LT(m1[i - 1].seq, m1[i].seq);
+                CHECK(m1[i - 1].seq < m1[i].seq);
             }
         }
     }
@@ -711,9 +711,9 @@ constexpr int constexpr_adl_swap_check() {
 
 static_assert(constexpr_adl_swap_check() == 2);
 
-TEST(AlgoTest, AdlSwapDispatchesToHiddenFriendAndAvoidsStdAmbiguity) {
+TEST("AlgoTest/AdlSwapDispatchesToHiddenFriendAndAvoidsStdAmbiguity") {
     int swaps = 0;
-    std::vector<AdlSwapItem> v;
+    loia::Vec<AdlSwapItem> v;
     for (int i = 0; i < 40; ++i) {
         v.push_back(AdlSwapItem{(i * 13) % 40, &swaps});
     }
@@ -721,35 +721,35 @@ TEST(AlgoTest, AdlSwapDispatchesToHiddenFriendAndAvoidsStdAmbiguity) {
     // loia::reverse must invoke hidden friend swap.
     swaps = 0;
     loia::reverse(v.begin(), v.end());
-    EXPECT_EQ(swaps, 20);
+    CHECK(swaps == 20);
 
     // loia::sort (>16 elements triggers introsort partitioning & swaps) must invoke hidden friend swap.
     swaps = 0;
     loia::sort(v.begin(), v.end());
-    EXPECT_GT(swaps, 0);
+    CHECK(swaps > 0);
     for (loia::usize i = 1; i < v.size(); ++i) {
-        EXPECT_LE(v[i - 1].key, v[i].key);
+        CHECK(v[i - 1].key <= v[i].key);
     }
 
     swaps = 0;
     auto middle = loia::rotate(v.begin(), v.begin() + 3, v.end());
-    EXPECT_GT(swaps, 0);
-    EXPECT_EQ(v.front().key, 3);
-    EXPECT_EQ(middle->key, 0);
+    CHECK(swaps > 0);
+    CHECK(v.front().key == 3);
+    CHECK(middle->key == 0);
 
     // std:: type without specialized std::swap (std::byte) and loia:: type without specialized swap (StrView)
     // must compile and sort without ambiguity.
     loia::Array<std::byte, 4> bytes = {{std::byte{3}, std::byte{1}, std::byte{4}, std::byte{2}}};
     loia::reverse(bytes.begin(), bytes.end());
     loia::sort(bytes.begin(), bytes.end());
-    EXPECT_EQ(bytes[0], std::byte{1});
-    EXPECT_EQ(bytes[3], std::byte{4});
+    CHECK(bytes[0] == std::byte{1});
+    CHECK(bytes[3] == std::byte{4});
 
     loia::Array<loia::StrView, 3> views = {{"charlie", "alpha", "bravo"}};
     loia::reverse(views.begin(), views.end());
     loia::sort(views.begin(), views.end());
-    EXPECT_EQ(views[0], "alpha");
-    EXPECT_EQ(views[2], "charlie");
+    CHECK(views[0] == "alpha");
+    CHECK(views[2] == "charlie");
 }
 
 struct ExplicitThrowingBoolProxy {
@@ -772,7 +772,7 @@ concept CanLess = requires(const T &a, const T &b) { loia::Less{}(a, b); };
 static_assert(!CanLess<ExplicitThrowingLtElem>);
 static_assert(!loia::NothrowLtComparable<ExplicitThrowingLtElem>);
 
-TEST(AlgoTest, MutableSpanDefaultComparisonsInvokeConstOverloads) {
+TEST("AlgoTest/MutableSpanDefaultComparisonsInvokeConstOverloads") {
     struct MutableThrowConstNothrowEq {
         int v = 0;
 
@@ -792,11 +792,11 @@ TEST(AlgoTest, MutableSpanDefaultComparisonsInvokeConstOverloads) {
     loia::Array<MutableThrowConstNothrowEq, 3> b = {{{1}, {2}, {3}}};
     loia::Span<MutableThrowConstNothrowEq> sa = a.as_span();
     loia::Span<MutableThrowConstNothrowEq> sb = b.as_span();
-    EXPECT_TRUE(loia::equal(sa, sb));
-    EXPECT_TRUE(loia::equal(sa.begin(), sa.end(), sb.begin(), sb.end()));
-    EXPECT_EQ(loia::find(sa, MutableThrowConstNothrowEq{2}), &a[1]);
-    EXPECT_EQ(loia::find_index(sa, MutableThrowConstNothrowEq{3}), 2u);
-    EXPECT_TRUE(loia::contains(sa, MutableThrowConstNothrowEq{1}));
+    CHECK(loia::equal(sa, sb));
+    CHECK(loia::equal(sa.begin(), sa.end(), sb.begin(), sb.end()));
+    CHECK(loia::find(sa, MutableThrowConstNothrowEq{2}) == (&a[1]));
+    CHECK(loia::find_index(sa, MutableThrowConstNothrowEq{3}) == 2u);
+    CHECK(loia::contains(sa, MutableThrowConstNothrowEq{1}));
 }
 
 template <class Comp>
@@ -841,87 +841,87 @@ constexpr bool extrema_and_counts() {
 
 static_assert(extrema_and_counts());
 
-TEST(AlgoTest, EmptyAndSingletonRanges) {
+TEST("AlgoTest/EmptyAndSingletonRanges") {
     loia::Span<int> s;
     const auto positive = [](int x) { return x > 0; };
-    EXPECT_EQ(loia::min_element(s), s.end());
-    EXPECT_EQ(loia::max_element(s), s.end());
-    EXPECT_EQ(loia::minmax_element(s).first, s.end());
-    EXPECT_EQ(loia::minmax_element(s).second, s.end());
-    EXPECT_TRUE(loia::all_of(s, positive));
-    EXPECT_TRUE(loia::none_of(s, positive));
-    EXPECT_FALSE(loia::any_of(s, positive));
-    EXPECT_EQ(loia::count(s, 1), 0u);
-    EXPECT_EQ(loia::count_if(s, positive), 0u);
-    EXPECT_EQ(loia::rotate(s, 0), s.end());
-    EXPECT_EQ(loia::remove(s, 0), s.end());
-    EXPECT_EQ(loia::unique(s), s.end());
-    EXPECT_EQ(loia::find_if_not(s, positive), s.end());
-    EXPECT_EQ(loia::accumulate(s, 17), 17);
+    CHECK(loia::min_element(s) == s.end());
+    CHECK(loia::max_element(s) == s.end());
+    CHECK(loia::minmax_element(s).first == s.end());
+    CHECK(loia::minmax_element(s).second == s.end());
+    CHECK(loia::all_of(s, positive));
+    CHECK(loia::none_of(s, positive));
+    CHECK(!loia::any_of(s, positive));
+    CHECK(loia::count(s, 1) == 0u);
+    CHECK(loia::count_if(s, positive) == 0u);
+    CHECK(loia::rotate(s, 0) == s.end());
+    CHECK(loia::remove(s, 0) == s.end());
+    CHECK(loia::unique(s) == s.end());
+    CHECK(loia::find_if_not(s, positive) == s.end());
+    CHECK(loia::accumulate(s, 17) == 17);
     int dest = 42;
-    EXPECT_EQ(loia::merge(s, s, &dest), &dest);
-    EXPECT_EQ(loia::set_difference(s, s, &dest), &dest);
-    EXPECT_EQ(dest, 42);
+    CHECK(loia::merge(s, s, &dest) == (&dest));
+    CHECK(loia::set_difference(s, s, &dest) == (&dest));
+    CHECK(dest == 42);
 
     s = loia::Span<int>(&dest, 1);
     auto mm = loia::minmax_element(s);
-    EXPECT_EQ(mm.first, s.begin());
-    EXPECT_EQ(mm.second, s.begin());
-    EXPECT_EQ(loia::rotate(s, 0), s.end());
-    EXPECT_EQ(loia::rotate(s, 1), s.begin());
-    EXPECT_EQ(loia::remove(s, 0), s.end());
-    EXPECT_EQ(loia::remove_if(s, positive), s.begin());
+    CHECK(mm.first == s.begin());
+    CHECK(mm.second == s.begin());
+    CHECK(loia::rotate(s, 0) == s.end());
+    CHECK(loia::rotate(s, 1) == s.begin());
+    CHECK(loia::remove(s, 0) == s.end());
+    CHECK(loia::remove_if(s, positive) == s.begin());
 }
 
-TEST(AlgoTest, StableCompactionRotationAndFold) {
+TEST("AlgoTest/StableCompactionRotationAndFold") {
     int values[] = {8, 3, 8, 4, 6, 8, 2};
     loia::Span<int> all(values);
     const auto kept = all.first(static_cast<loia::usize>(loia::remove(all, 8) - values));
-    EXPECT_EQ(kept.size(), 4u);
-    EXPECT_EQ(loia::find_if_not(kept, [](int x) { return x > 2; }), values + 3);
-    EXPECT_EQ(loia::rotate(kept, 1), values + 3);
-    EXPECT_EQ(loia::accumulate(kept, 0, [](int a, int b) { return 10 * a + b; }), 4623);
-    EXPECT_EQ(loia::accumulate(kept.begin(), kept.end(), 10), 25);
-    EXPECT_EQ(loia::remove_if(kept, [](int n) { return n % 3 == 0; }), values + 2);
-    EXPECT_EQ(values[0], 4);
-    EXPECT_EQ(values[1], 2);
+    CHECK(kept.size() == 4u);
+    CHECK(loia::find_if_not(kept, [](int x) { return x > 2; }) == values + 3);
+    CHECK(loia::rotate(kept, 1) == values + 3);
+    CHECK(loia::accumulate(kept, 0, [](int a, int b) { return 10 * a + b; }) == 4623);
+    CHECK(loia::accumulate(kept.begin(), kept.end(), 10) == 25);
+    CHECK(loia::remove_if(kept, [](int n) { return n % 3 == 0; }) == values + 2);
+    CHECK(values[0] == 4);
+    CHECK(values[1] == 2);
 
     int sorted[] = {9, 9, 6, 4, 4};
     loia::Span<int, 5> desc(sorted);
     auto greater = [](int a, int b) noexcept { return a > b; };
-    EXPECT_EQ(loia::lower_bound(desc, 4, greater), sorted + 3);
-    EXPECT_EQ(loia::upper_bound(desc, 9, greater), sorted + 2);
-    EXPECT_EQ(loia::unique(desc, [](int a, int b) noexcept { return a == b; }), sorted + 3);
-    EXPECT_EQ(sorted[1], 6);
-    EXPECT_EQ(sorted[2], 4);
+    CHECK(loia::lower_bound(desc, 4, greater) == sorted + 3);
+    CHECK(loia::upper_bound(desc, 9, greater) == sorted + 2);
+    CHECK(loia::unique(desc, [](int a, int b) noexcept { return a == b; }) == sorted + 3);
+    CHECK(sorted[1] == 6);
+    CHECK(sorted[2] == 4);
 }
 
-TEST(AlgoTest, SortedRangeMergeAndMultisetDifference) {
+TEST("AlgoTest/SortedRangeMergeAndMultisetDifference") {
     using Item = loia::Pair<int, char>;
     Item left[] = {{3, 'a'}, {2, 'b'}, {2, 'c'}, {1, 'd'}};
     Item right[] = {{2, 'x'}, {1, 'y'}, {1, 'z'}};
     auto desc = [](const Item &x, const Item &y) noexcept { return x.first > y.first; };
     Item output[7]{};
-    EXPECT_EQ(loia::merge(loia::Span(left), loia::Span(right), output, desc), output + 7);
-    for (int i = 0; i < 7; ++i) EXPECT_EQ(output[i].second, "abcxdyz"[i]);
-    EXPECT_EQ(loia::set_difference(left, left + 4, right, right + 3, output, desc), output + 2);
-    EXPECT_EQ(output[0].second, 'a');
-    EXPECT_EQ(output[1].second, 'c');
-    EXPECT_EQ(loia::set_difference(right, right + 3, left, left + 4, output, desc), output + 1);
-    EXPECT_EQ(output[0].second, 'z');
+    CHECK(loia::merge(loia::Span(left), loia::Span(right), output, desc) == output + 7);
+    for (int i = 0; i < 7; ++i) CHECK(output[i].second == "abcxdyz"[i]);
+    CHECK(loia::set_difference(left, left + 4, right, right + 3, output, desc) == output + 2);
+    CHECK(output[0].second == 'a');
+    CHECK(output[1].second == 'c');
+    CHECK(loia::set_difference(right, right + 3, left, left + 4, output, desc) == output + 1);
+    CHECK(output[0].second == 'z');
 }
 
-TEST(AlgoTest, SortsPreserveMoveOnlyOwnershipAndStableTies) {
+TEST("AlgoTest/SortsPreserveMoveOnlyOwnershipAndStableTies") {
     struct Entry {
         int key;
-        std::unique_ptr<int> serial;
+        loia::Box<int> serial;
 
-        Entry(int k, int id) : key(k), serial(std::make_unique<int>(id)) {}
+        Entry(int k, int id) : key(k), serial(loia::make_box<int>(id)) {}
     };
 
     const auto by_key = [](const Entry &a, const Entry &b) noexcept { return a.key < b.key; };
     for (bool stable : {false, true}) {
-        std::vector<Entry> data;
+        loia::Vec<Entry> data;
         constexpr int size = 513;
         for (int i = 0; i < size; ++i) data.emplace_back((size - i) % 11, i);
         if (stable)
@@ -930,22 +930,21 @@ TEST(AlgoTest, SortsPreserveMoveOnlyOwnershipAndStableTies) {
             loia::sort(data.begin(), data.end(), by_key);
         bool seen[size]{};
         for (int i = 0; i < size; ++i) {
-            ASSERT_TRUE(data[i].serial);
             const int id = *data[i].serial;
-            ASSERT_GE(id, 0);
-            ASSERT_LT(id, size);
-            ASSERT_FALSE(seen[id]);
+            REQUIRE(id >= 0);
+            REQUIRE(id < size);
+            REQUIRE(!seen[id]);
             seen[id] = true;
-            EXPECT_EQ(data[i].key, (size - id) % 11);
+            CHECK(data[i].key == (size - id) % 11);
             if (i == 0) continue;
-            EXPECT_LE(data[i - 1].key, data[i].key);
-            if (stable && data[i - 1].key == data[i].key) EXPECT_LT(*data[i - 1].serial, id);
+            CHECK(data[i - 1].key <= data[i].key);
+            if (stable && data[i - 1].key == data[i].key) CHECK(*data[i - 1].serial < id);
         }
     }
 }
 
-TEST(AlgoTest, NearlySortedAndEqualInputsTakeLinearComparisons) {
-    std::vector<int> data(4096);
+TEST("AlgoTest/NearlySortedAndEqualInputsTakeLinearComparisons") {
+    loia::Vec<int> data(4096);
     int comparisons = 0;
     auto by_value = [&](int a, int b) noexcept {
         ++comparisons;
@@ -953,11 +952,13 @@ TEST(AlgoTest, NearlySortedAndEqualInputsTakeLinearComparisons) {
     };
     for (bool all_equal : {false, true}) {
         for (int i = 0; i < 4096; ++i) data[i] = all_equal ? 3 : i;
-        std::swap(data[1800], data[1801]);
+        loia::swap(data[1800], data[1801]);
         comparisons = 0;
         loia::sort(data.begin(), data.end(), by_value);
-        EXPECT_TRUE(std::is_sorted(data.begin(), data.end()));
-        EXPECT_LT(comparisons, 2 * 4096);
+        bool is_sorted = true;
+        for (loia::usize i = 1; i < data.size(); ++i) is_sorted = is_sorted && !(data[i] < data[i - 1]);
+        CHECK(is_sorted);
+        CHECK(comparisons < 2 * 4096);
     }
 }
 

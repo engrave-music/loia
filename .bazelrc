@@ -10,7 +10,7 @@ build:windows --platforms=@xclang//platforms:x86_64-w64-mingw32
 build --incompatible_strict_action_env
 
 build:release -c opt
-build:noexcept --cxxopt=-fno-exceptions --cxxopt=-DGTEST_HAS_EXCEPTIONS=0
+build:noexcept --cxxopt=-fno-exceptions
 build:asan -c fastbuild --strip=never --copt=-O1 --copt=-gline-tables-only --features=asan --features=ubsan
 build:tsan -c fastbuild --strip=never --copt=-O1 --copt=-gline-tables-only --features=tsan
 

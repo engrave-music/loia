@@ -1,9 +1,6 @@
-#include <cstdint>
-#include <cstring>
-
-#include <gtest/gtest.h>
 #include <loia/arc.h>
 #include <loia/atomic.h>
+#include <loia/test.h>
 #include <loia/thread.h>
 #include <loia/vec.h>
 
@@ -374,159 +371,159 @@ static_assert(!CanConstArcCast<Base1, MultiDerived>);
 
 } // namespace
 
-TEST(AtomicTest, ConstexprInitAndAllWidths) {
-    EXPECT_EQ(kConstexprInt.load(), 7);
-    EXPECT_EQ(kConstexprPtr.load(), nullptr);
-    EXPECT_EQ(kConstexprEnum.load(), StateU32::Running);
-    EXPECT_EQ(kConstexprStruct.load(), (Packed4{1, 2}));
-    EXPECT_EQ(kConstexprPaddedDefault.load(), (PaddedDefaultCtor{7, 42}));
-    EXPECT_EQ(kConstexprNonDefault.load(), NonDefaultSmall{9});
+TEST("AtomicTest/ConstexprInitAndAllWidths") {
+    CHECK(kConstexprInt.load() == 7);
+    CHECK(kConstexprPtr.load() == nullptr);
+    CHECK(kConstexprEnum.load() == StateU32::Running);
+    CHECK(kConstexprStruct.load() == (Packed4{1, 2}));
+    CHECK(kConstexprPaddedDefault.load() == (PaddedDefaultCtor{7, 42}));
+    CHECK(kConstexprNonDefault.load() == NonDefaultSmall{9});
 
     loia::Atomic<bool> ab;
-    EXPECT_TRUE(ab.is_lock_free());
-    EXPECT_FALSE(ab.load());
+    CHECK(ab.is_lock_free());
+    CHECK(!ab.load());
     ab.store(true, loia::MemoryOrder::Release);
-    EXPECT_TRUE(ab.load(loia::MemoryOrder::Acquire));
-    EXPECT_TRUE(ab.exchange(false));
-    EXPECT_FALSE(static_cast<bool>(ab));
+    CHECK(ab.load(loia::MemoryOrder::Acquire));
+    CHECK(ab.exchange(false));
+    CHECK(!(static_cast<bool>(ab)));
     ab = true;
-    EXPECT_TRUE(ab.load());
+    CHECK(ab.load());
 
     loia::Atomic<loia::u8> a8{0x12};
-    EXPECT_EQ(a8.load(), 0x12u);
-    EXPECT_EQ(a8.exchange(0x34), 0x12u);
-    EXPECT_EQ(a8.load(), 0x34u);
+    CHECK(a8.load() == 0x12u);
+    CHECK(a8.exchange(0x34) == 0x12u);
+    CHECK(a8.load() == 0x34u);
 
     loia::Atomic<loia::i16> a16{-100};
-    EXPECT_EQ(a16.load(), -100);
+    CHECK(a16.load() == -100);
     a16.store(200);
-    EXPECT_EQ(a16.load(), 200);
+    CHECK(a16.load() == 200);
 
     loia::Atomic<loia::u32> a32{0x12345678u};
-    EXPECT_EQ(a32.load(), 0x12345678u);
+    CHECK(a32.load() == 0x12345678u);
 
     loia::Atomic<loia::i64> a64{-9'000'000'000LL};
-    EXPECT_EQ(a64.load(), -9'000'000'000LL);
+    CHECK(a64.load() == -9'000'000'000LL);
 }
 
-TEST(AtomicTest, IntegralFetchAndCompoundOps) {
+TEST("AtomicTest/IntegralFetchAndCompoundOps") {
     loia::Atomic<loia::u32> u{10u};
-    EXPECT_EQ(u.fetch_add(5u, loia::MemoryOrder::AcqRel), 10u);
-    EXPECT_EQ(u.load(), 15u);
-    EXPECT_EQ(u.fetch_sub(3u), 15u);
-    EXPECT_EQ(u.load(), 12u);
-    EXPECT_EQ(u.fetch_or(0xF0u), 12u);
-    EXPECT_EQ(u.load(), 0xFCu);
-    EXPECT_EQ(u.fetch_and(0x0Fu), 0xFCu);
-    EXPECT_EQ(u.load(), 0x0Cu);
-    EXPECT_EQ(u.fetch_xor(0x0Au), 0x0Cu);
-    EXPECT_EQ(u.load(), 0x06u);
+    CHECK(u.fetch_add(5u, loia::MemoryOrder::AcqRel) == 10u);
+    CHECK(u.load() == 15u);
+    CHECK(u.fetch_sub(3u) == 15u);
+    CHECK(u.load() == 12u);
+    CHECK(u.fetch_or(0xF0u) == 12u);
+    CHECK(u.load() == 0xFCu);
+    CHECK(u.fetch_and(0x0Fu) == 0xFCu);
+    CHECK(u.load() == 0x0Cu);
+    CHECK(u.fetch_xor(0x0Au) == 0x0Cu);
+    CHECK(u.load() == 0x06u);
 
-    EXPECT_EQ(++u, 7u);
-    EXPECT_EQ(u++, 7u);
-    EXPECT_EQ(u.load(), 8u);
-    EXPECT_EQ(--u, 7u);
-    EXPECT_EQ(u--, 7u);
-    EXPECT_EQ(u.load(), 6u);
-    EXPECT_EQ((u += 4u), 10u);
-    EXPECT_EQ((u -= 3u), 7u);
-    EXPECT_EQ((u |= 0x10u), 0x17u);
-    EXPECT_EQ((u &= 0x0Fu), 0x07u);
-    EXPECT_EQ((u ^= 0x05u), 0x02u);
+    CHECK(++u == 7u);
+    CHECK(u++ == 7u);
+    CHECK(u.load() == 8u);
+    CHECK(--u == 7u);
+    CHECK(u-- == 7u);
+    CHECK(u.load() == 6u);
+    CHECK((u += 4u) == 10u);
+    CHECK((u -= 3u) == 7u);
+    CHECK((u |= 0x10u) == 0x17u);
+    CHECK((u &= 0x0Fu) == 0x07u);
+    CHECK((u ^= 0x05u) == 0x02u);
 
     // Signed two's complement wrap-around must not invoke UB.
     loia::Atomic<loia::i8> s8{127};
-    EXPECT_EQ(++s8, -128);
-    EXPECT_EQ(--s8, 127);
-    EXPECT_EQ((s8 += 1), -128);
-    EXPECT_EQ((s8 -= 1), 127);
+    CHECK(++s8 == -128);
+    CHECK(--s8 == 127);
+    CHECK((s8 += 1) == -128);
+    CHECK((s8 -= 1) == 127);
 }
 
-TEST(AtomicTest, EnumsPointersAndStructsWithPadding) {
+TEST("AtomicTest/EnumsPointersAndStructsWithPadding") {
     loia::Atomic<ColorU8> ac{ColorU8::Red};
     ColorU8 expected_c = ColorU8::Green;
-    EXPECT_FALSE(ac.compare_exchange_strong(expected_c, ColorU8::Blue));
-    EXPECT_EQ(expected_c, ColorU8::Red);
-    EXPECT_TRUE(ac.compare_exchange_strong(expected_c, ColorU8::Blue, loia::MemoryOrder::AcqRel));
-    EXPECT_EQ(ac.load(), ColorU8::Blue);
+    CHECK(!ac.compare_exchange_strong(expected_c, ColorU8::Blue));
+    CHECK(expected_c == ColorU8::Red);
+    CHECK(ac.compare_exchange_strong(expected_c, ColorU8::Blue, loia::MemoryOrder::AcqRel));
+    CHECK(ac.load() == ColorU8::Blue);
 
     // Object pointer arithmetic scales by sizeof(Pointee).
     loia::i32 buf[8] = {0, 10, 20, 30, 40, 50, 60, 70};
     loia::Atomic<loia::i32 *> ap{&buf[1]};
-    EXPECT_EQ(ap.fetch_add(3), &buf[1]);
-    EXPECT_EQ(ap.load(), &buf[4]);
-    EXPECT_EQ(*ap.load(), 40);
-    EXPECT_EQ(ap.fetch_sub(2), &buf[4]);
-    EXPECT_EQ(ap.load(), &buf[2]);
-    EXPECT_EQ(++ap, &buf[3]);
-    EXPECT_EQ(ap++, &buf[3]);
-    EXPECT_EQ(ap.load(), &buf[4]);
-    EXPECT_EQ(--ap, &buf[3]);
-    EXPECT_EQ(ap--, &buf[3]);
-    EXPECT_EQ(ap.load(), &buf[2]);
-    EXPECT_EQ((ap += 4), &buf[6]);
-    EXPECT_EQ((ap -= 5), &buf[1]);
-    EXPECT_EQ(ap.fetch_add(-1), &buf[1]);
-    EXPECT_EQ(ap.load(), &buf[0]);
+    CHECK(ap.fetch_add(3) == (&buf[1]));
+    CHECK(ap.load() == (&buf[4]));
+    CHECK(*ap.load() == 40);
+    CHECK(ap.fetch_sub(2) == (&buf[4]));
+    CHECK(ap.load() == (&buf[2]));
+    CHECK(++ap == (&buf[3]));
+    CHECK(ap++ == (&buf[3]));
+    CHECK(ap.load() == (&buf[4]));
+    CHECK(--ap == (&buf[3]));
+    CHECK(ap-- == (&buf[3]));
+    CHECK(ap.load() == (&buf[2]));
+    CHECK((ap += 4) == (&buf[6]));
+    CHECK((ap -= 5) == (&buf[1]));
+    CHECK(ap.fetch_add(-1) == (&buf[1]));
+    CHECK(ap.load() == (&buf[0]));
 
     // void* supports load/store/exchange/CAS.
     loia::Atomic<void *> av{nullptr};
     void *ev = nullptr;
-    EXPECT_TRUE(av.compare_exchange_strong(ev, &buf[0]));
-    EXPECT_EQ(av.load(), static_cast<void *>(&buf[0]));
+    CHECK(av.compare_exchange_strong(ev, &buf[0]));
+    CHECK(av.load() == static_cast<void *>(&buf[0]));
 
     // Struct with padding byte: dirtying padding in expected/desired must not break CAS.
     Padded4 init_p{};
-    std::memset(&init_p, 0xAA, sizeof(init_p));
+    loia::mem_set(&init_p, 0xAA, sizeof(init_p));
     init_p.tag = 5;
     init_p.value = 1234;
     loia::Atomic<Padded4> apad{init_p};
 
     Padded4 exp_p{};
-    std::memset(&exp_p, 0x55, sizeof(exp_p));
+    loia::mem_set(&exp_p, 0x55, sizeof(exp_p));
     exp_p.tag = 5;
     exp_p.value = 1234;
 
     Padded4 des_p{};
-    std::memset(&des_p, 0xFF, sizeof(des_p));
+    loia::mem_set(&des_p, 0xFF, sizeof(des_p));
     des_p.tag = 9;
     des_p.value = 4321;
 
-    EXPECT_TRUE(apad.compare_exchange_strong(exp_p, des_p, loia::MemoryOrder::Release));
-    EXPECT_EQ(apad.load(), (Padded4{9, 4321}));
+    CHECK(apad.compare_exchange_strong(exp_p, des_p, loia::MemoryOrder::Release));
+    CHECK(apad.load() == (Padded4{9, 4321}));
 
     // Default-constructed Atomic over dirty storage must clear padding even with a user-provided default ctor.
     alignas(loia::Atomic<PaddedDefaultCtor>) unsigned char raw_storage[sizeof(loia::Atomic<PaddedDefaultCtor>)];
-    std::memset(raw_storage, 0xAA, sizeof(raw_storage));
+    loia::mem_set(raw_storage, 0xAA, sizeof(raw_storage));
     auto *default_padded = loia::construct_at(reinterpret_cast<loia::Atomic<PaddedDefaultCtor> *>(raw_storage));
     PaddedDefaultCtor expected_def{};
-    std::memset(&expected_def, 0x55, sizeof(expected_def));
+    loia::mem_set(&expected_def, 0x55, sizeof(expected_def));
     expected_def.tag = 7;
     expected_def.value = 42;
-    EXPECT_TRUE(default_padded->compare_exchange_strong(expected_def, PaddedDefaultCtor{9, 99}));
-    EXPECT_EQ(default_padded->load(), (PaddedDefaultCtor{9, 99}));
+    CHECK(default_padded->compare_exchange_strong(expected_def, PaddedDefaultCtor{9, 99}));
+    CHECK(default_padded->load() == (PaddedDefaultCtor{9, 99}));
     loia::destroy_at(default_padded);
 
     // compare_exchange_weak retry loop on 8-byte struct.
     loia::Atomic<Packed8> a8s{Packed8{1, 2}};
     Packed8 cur = a8s.load(loia::MemoryOrder::Relaxed);
     while (!a8s.compare_exchange_weak(cur, Packed8{cur.a + 10, cur.b + 20}, loia::MemoryOrder::AcqRel, loia::MemoryOrder::Relaxed)) {}
-    EXPECT_EQ(a8s.load(), (Packed8{11, 22}));
+    CHECK(a8s.load() == (Packed8{11, 22}));
 
     // Non-default-constructible trivially-copyable struct.
     loia::Atomic<NonDefaultSmall> ands{NonDefaultSmall{3}};
-    EXPECT_EQ(ands.load(), NonDefaultSmall{3});
-    EXPECT_EQ(ands.exchange(NonDefaultSmall{8}), NonDefaultSmall{3});
+    CHECK(ands.load() == NonDefaultSmall{3});
+    CHECK(ands.exchange(NonDefaultSmall{8}) == NonDefaultSmall{3});
     NonDefaultSmall nd_exp{8};
-    EXPECT_TRUE(ands.compare_exchange_strong(nd_exp, NonDefaultSmall{15}));
-    EXPECT_EQ(ands.load(), NonDefaultSmall{15});
+    CHECK(ands.compare_exchange_strong(nd_exp, NonDefaultSmall{15}));
+    CHECK(ands.load() == NonDefaultSmall{15});
 
     // Fences compile and execute cleanly.
     loia::atomic_signal_fence(loia::MemoryOrder::AcqRel);
     loia::atomic_thread_fence(loia::MemoryOrder::SeqCst);
 }
 
-TEST(AtomicTest, MultiThreadedStressAndReleaseAcquire) {
+TEST("AtomicTest/MultiThreadedStressAndReleaseAcquire") {
     constexpr loia::usize kThreads = 4;
     constexpr loia::u64 kIters = 20000;
 
@@ -547,8 +544,8 @@ TEST(AtomicTest, MultiThreadedStressAndReleaseAcquire) {
         }
     }
 
-    EXPECT_EQ(fetch_counter.load(), kThreads * kIters);
-    EXPECT_EQ(cas_counter.load(), kThreads * kIters);
+    CHECK(fetch_counter.load() == kThreads * kIters);
+    CHECK(cas_counter.load() == kThreads * kIters);
 
     // Release/Acquire publication across threads (TSAN-verified).
     int payload = 0;
@@ -564,242 +561,242 @@ TEST(AtomicTest, MultiThreadedStressAndReleaseAcquire) {
         payload = 0x123456;
         ready.store(true, loia::MemoryOrder::Release);
     }
-    EXPECT_EQ(observed, 0x123456);
+    CHECK(observed == 0x123456);
 }
 
-TEST(ArcTest, LifecycleWeakUpgradeAndIdentity) {
+TEST("ArcTest/LifecycleWeakUpgradeAndIdentity") {
     int alive = 0;
     loia::Weak<LifecycleObj> dangling_weak;
-    EXPECT_TRUE(dangling_weak.expired());
-    EXPECT_EQ(dangling_weak.use_count(), 0u);
-    EXPECT_FALSE(dangling_weak.upgrade().has_value());
+    CHECK(dangling_weak.expired());
+    CHECK(dangling_weak.use_count() == 0u);
+    CHECK(!dangling_weak.upgrade().has_value());
 
     {
         auto a1 = loia::make_arc<LifecycleObj>(101, &alive);
-        EXPECT_EQ(alive, 1);
-        EXPECT_EQ(a1->id, 101);
-        EXPECT_EQ((*a1).id, 101);
-        EXPECT_EQ(a1.use_count(), 1u);
-        EXPECT_TRUE(a1.unique());
+        CHECK(alive == 1);
+        CHECK(a1->id == 101);
+        CHECK((*a1).id == 101);
+        CHECK(a1.use_count() == 1u);
+        CHECK(a1.unique());
 
         // Shallow-const access through const Arc<T>&.
         const loia::Arc<LifecycleObj> &ca1 = a1;
         ca1->id = 102;
-        EXPECT_EQ(a1->id, 102);
+        CHECK(a1->id == 102);
 
         // Copy increments strong count; pointer identity compares equal.
         loia::Arc<LifecycleObj> a2 = a1;
-        EXPECT_EQ(a1.use_count(), 2u);
-        EXPECT_EQ(a2.use_count(), 2u);
-        EXPECT_FALSE(a1.unique());
-        EXPECT_EQ(a1, a2);
+        CHECK(a1.use_count() == 2u);
+        CHECK(a2.use_count() == 2u);
+        CHECK(!a1.unique());
+        CHECK(a1 == a2);
 
         auto other = loia::make_arc<LifecycleObj>(102, &alive);
-        EXPECT_EQ(alive, 2);
-        EXPECT_NE(a1, other);
+        CHECK(alive == 2);
+        CHECK(a1 != other);
 
         // Self copy/move assignment are safe.
         auto &self_ref = a2;
         a2 = self_ref;
-        EXPECT_EQ(a1.use_count(), 2u);
+        CHECK(a1.use_count() == 2u);
         a2 = loia::move(self_ref);
-        EXPECT_EQ(a1.use_count(), 2u);
+        CHECK(a1.use_count() == 2u);
 
         // Move transfers ownership without touching refcount.
         loia::Arc<LifecycleObj> a3(loia::move(a2));
-        EXPECT_EQ(a3.use_count(), 2u);
-        EXPECT_EQ(a2.use_count(), 0u);
+        CHECK(a3.use_count() == 2u);
+        CHECK(a2.use_count() == 0u);
 
         // Reassigning moved-from Arc works cleanly.
         a2 = other;
-        EXPECT_EQ(other.use_count(), 2u);
+        CHECK(other.use_count() == 2u);
 
         // Weak handle does not keep T alive, but does keep control block alive until Weak drops.
         dangling_weak = a1.downgrade();
-        EXPECT_FALSE(dangling_weak.expired());
-        EXPECT_EQ(dangling_weak.use_count(), 2u);
+        CHECK(!dangling_weak.expired());
+        CHECK(dangling_weak.use_count() == 2u);
 
         auto upgraded = dangling_weak.upgrade();
-        ASSERT_TRUE(upgraded.has_value());
-        EXPECT_EQ((*upgraded)->id, 102);
-        EXPECT_EQ(a1.use_count(), 3u);
-        EXPECT_EQ(*upgraded, a1);
+        REQUIRE(upgraded.has_value());
+        CHECK((*upgraded)->id == 102);
+        CHECK(a1.use_count() == 3u);
+        CHECK(*upgraded == a1);
 
         // Swap two Arcs.
         a1.swap(other);
-        EXPECT_EQ(a1->id, 102);
-        EXPECT_EQ(other, a3);
+        CHECK(a1->id == 102);
+        CHECK(other == a3);
     }
 
     // All strong refs are gone -> T's destructor ran even though dangling_weak still holds the control block.
-    EXPECT_EQ(alive, 0);
-    EXPECT_TRUE(dangling_weak.expired());
-    EXPECT_EQ(dangling_weak.use_count(), 0u);
-    EXPECT_FALSE(dangling_weak.upgrade().has_value());
+    CHECK(alive == 0);
+    CHECK(dangling_weak.expired());
+    CHECK(dangling_weak.use_count() == 0u);
+    CHECK(!dangling_weak.upgrade().has_value());
 
     // Resetting the last weak releases the control block memory.
     dangling_weak.reset();
-    EXPECT_TRUE(dangling_weak.expired());
+    CHECK(dangling_weak.expired());
 }
 
-TEST(ArcTest, UpcastingMultipleInheritanceAndConstConversion) {
+TEST("ArcTest/UpcastingMultipleInheritanceAndConstConversion") {
     int dtors = 0;
     loia::Weak<Base2> weak_b2;
 
     {
         auto derived = loia::make_arc<MultiDerived>(11, 22, 33, &dtors);
-        EXPECT_EQ(dtors, 0);
+        CHECK(dtors == 0);
 
         // Upcast to second base (non-zero subobject pointer offset).
         loia::Arc<Base2> b2 = derived;
-        EXPECT_NE(static_cast<const void *>(b2.get()), static_cast<const void *>(derived.get()));
-        EXPECT_EQ(b2->b2, 22);
-        EXPECT_EQ(b2.use_count(), 2u);
-        EXPECT_EQ(derived, b2);
-        EXPECT_EQ(b2, derived);
+        CHECK(static_cast<const void *>(b2.get()) != static_cast<const void *>(derived.get()));
+        CHECK(b2->b2 == 22);
+        CHECK(b2.use_count() == 2u);
+        CHECK(derived == b2);
+        CHECK(b2 == derived);
 
         // Upcast to const Base2 and const MultiDerived.
         loia::Arc<const Base2> cb2 = b2;
         loia::Arc<const MultiDerived> cd = derived;
-        EXPECT_EQ(cb2->b2, 22);
-        EXPECT_EQ(cd->extra, 33);
-        EXPECT_EQ(derived.use_count(), 4u);
-        EXPECT_EQ(cb2, b2);
-        EXPECT_EQ(cd, derived);
+        CHECK(cb2->b2 == 22);
+        CHECK(cd->extra == 33);
+        CHECK(derived.use_count() == 4u);
+        CHECK(cb2 == b2);
+        CHECK(cd == derived);
 
         // Weak converting copy/move from Derived -> Base2 -> const Base2.
         loia::Weak<MultiDerived> wd = derived.downgrade();
         weak_b2 = wd;
         loia::Weak<const Base2> wcb2(loia::move(wd));
-        EXPECT_TRUE(wd.expired());
+        CHECK(wd.expired());
         auto up_b2 = weak_b2.upgrade();
-        ASSERT_TRUE(up_b2.has_value());
-        EXPECT_EQ((*up_b2)->b2, 22);
-        EXPECT_EQ((*up_b2).get(), b2.get());
+        REQUIRE(up_b2.has_value());
+        CHECK((*up_b2)->b2 == 22);
+        CHECK((*up_b2).get() == b2.get());
         auto up_cb2 = wcb2.upgrade();
-        ASSERT_TRUE(up_cb2.has_value());
-        EXPECT_EQ((*up_cb2)->b2, 22);
+        REQUIRE(up_cb2.has_value());
+        CHECK((*up_cb2)->b2 == 22);
 
         // Move-convert Arc<MultiDerived> -> Arc<Base1> and drop original.
         loia::Arc<Base1> b1 = loia::move(derived);
-        EXPECT_EQ(b1->b1, 11);
-        EXPECT_EQ(dtors, 0);
+        CHECK(b1->b1 == 11);
+        CHECK(dtors == 0);
     }
 
     // Full MultiDerived destructor must have run exactly once even via Base1/Base2 handles.
-    EXPECT_EQ(dtors, 1);
-    EXPECT_TRUE(weak_b2.expired());
-    EXPECT_FALSE(weak_b2.upgrade().has_value());
+    CHECK(dtors == 1);
+    CHECK(weak_b2.expired());
+    CHECK(!weak_b2.upgrade().has_value());
 
     // Direct make_arc<const T> and try_make_arc<const T>.
     auto ci = loia::make_arc<const int>(77);
-    EXPECT_EQ(*ci, 77);
+    CHECK(*ci == 77);
     auto opt_ci = loia::try_make_arc<const int>(88);
-    ASSERT_TRUE(opt_ci.has_value());
-    EXPECT_EQ(**opt_ci, 88);
+    REQUIRE(opt_ci.has_value());
+    CHECK(**opt_ci == 88);
 }
 
-TEST(ArcTest, NicheOptionalArcFullApiAndOverAligned) {
+TEST("ArcTest/NicheOptionalArcFullApiAndOverAligned") {
     int alive = 0;
     {
         loia::Optional<loia::Arc<LifecycleObj>> opt;
-        EXPECT_FALSE(opt.has_value());
-        EXPECT_FALSE(static_cast<bool>(opt));
-        EXPECT_EQ(opt, loia::nullopt);
-        EXPECT_EQ(loia::nullopt, opt);
+        CHECK(!opt.has_value());
+        CHECK(!(static_cast<bool>(opt)));
+        CHECK(opt == loia::nullopt);
+        CHECK(loia::nullopt == opt);
 
         // Copying empty Optional<Arc<T>> stays empty.
         loia::Optional<loia::Arc<LifecycleObj>> empty_copy = opt;
-        EXPECT_FALSE(empty_copy.has_value());
+        CHECK(!empty_copy.has_value());
 
         // emplace in-place constructs T.
         opt.emplace(10, &alive);
-        ASSERT_TRUE(opt.has_value());
-        EXPECT_NE(opt, loia::nullopt);
-        EXPECT_EQ((*opt)->id, 10);
-        EXPECT_EQ(alive, 1);
-        EXPECT_EQ(opt->use_count(), 1u);
+        REQUIRE(opt.has_value());
+        CHECK(opt != loia::nullopt);
+        CHECK((*opt)->id == 10);
+        CHECK(alive == 1);
+        CHECK(opt->use_count() == 1u);
 
         // Copy Optional<Arc<T>> shares ownership.
         loia::Optional<loia::Arc<LifecycleObj>> opt_copy = opt;
-        ASSERT_TRUE(opt_copy.has_value());
-        EXPECT_EQ(opt->use_count(), 2u);
-        EXPECT_EQ(opt, opt_copy);
+        REQUIRE(opt_copy.has_value());
+        CHECK(opt->use_count() == 2u);
+        CHECK(opt == opt_copy);
 
         // Assigning nullopt drops only this copy.
         opt_copy = loia::nullopt;
-        EXPECT_FALSE(opt_copy.has_value());
-        EXPECT_EQ(opt->use_count(), 1u);
-        EXPECT_EQ(alive, 1);
+        CHECK(!opt_copy.has_value());
+        CHECK(opt->use_count() == 1u);
+        CHECK(alive == 1);
 
         // take() moves out and leaves source empty.
         auto taken = opt.take();
-        EXPECT_FALSE(opt.has_value());
-        ASSERT_TRUE(taken.has_value());
-        EXPECT_EQ((*taken)->id, 10);
-        EXPECT_EQ(alive, 1);
+        CHECK(!opt.has_value());
+        REQUIRE(taken.has_value());
+        CHECK((*taken)->id == 10);
+        CHECK(alive == 1);
 
         // value_or / value_or_else (both const& and &&).
         auto fallback_arc = loia::make_arc<LifecycleObj>(99, &alive);
-        EXPECT_EQ(alive, 2);
+        CHECK(alive == 2);
         auto v1 = opt.value_or(fallback_arc);
-        EXPECT_EQ(v1->id, 99);
+        CHECK(v1->id == 99);
         auto v2 = taken.value_or(fallback_arc);
-        EXPECT_EQ(v2->id, 10);
+        CHECK(v2->id == 10);
         auto v3 = opt.value_or_else([&] { return fallback_arc; });
-        EXPECT_EQ(v3->id, 99);
+        CHECK(v3->id == 99);
         auto v4 = loia::move(taken).value_or_else([&] { return fallback_arc; });
-        EXPECT_EQ(v4->id, 10);
-        EXPECT_FALSE(taken.has_value());
+        CHECK(v4->id == 10);
+        CHECK(!taken.has_value());
 
         // Monadic ops: transform, and_then, or_else.
         loia::Optional<int> seed = 5;
         auto arc_opt = seed.transform([](int v) { return loia::make_arc<int>(v * 4); });
-        ASSERT_TRUE(arc_opt.has_value());
-        EXPECT_EQ(**arc_opt, 20);
+        REQUIRE(arc_opt.has_value());
+        CHECK(**arc_opt == 20);
 
         auto doubled = arc_opt.and_then([](const loia::Arc<int> &a) { return loia::Optional<int>(*a * 2); });
-        EXPECT_EQ(doubled, 40);
+        CHECK(doubled == 40);
 
         auto tripled = arc_opt.transform([](const loia::Arc<int> &a) { return *a * 3; });
-        EXPECT_EQ(tripled, 60);
+        CHECK(tripled == 60);
 
         loia::Optional<loia::Arc<int>> empty_int_arc;
         auto recovered = empty_int_arc.or_else([] { return loia::Optional<loia::Arc<int>>(loia::make_arc<int>(777)); });
-        ASSERT_TRUE(recovered.has_value());
-        EXPECT_EQ(**recovered, 777);
+        REQUIRE(recovered.has_value());
+        CHECK(**recovered == 777);
 
         // Converting Optional<Arc<MultiDerived>> -> Optional<Arc<Base2>> (both empty and engaged).
         loia::Optional<loia::Arc<MultiDerived>> empty_md;
         loia::Optional<loia::Arc<Base2>> empty_b2 = empty_md;
-        EXPECT_FALSE(empty_b2.has_value());
+        CHECK(!empty_b2.has_value());
 
         int md_dtors = 0;
         {
             loia::Optional<loia::Arc<MultiDerived>> opt_md(loia::in_place, 1, 2, 3, &md_dtors);
             loia::Optional<loia::Arc<Base2>> opt_b2 = opt_md;
-            ASSERT_TRUE(opt_b2.has_value());
-            EXPECT_EQ((*opt_b2)->b2, 2);
-            EXPECT_EQ(opt_b2->use_count(), 2u);
+            REQUIRE(opt_b2.has_value());
+            CHECK((*opt_b2)->b2 == 2);
+            CHECK(opt_b2->use_count() == 2u);
         }
-        EXPECT_EQ(md_dtors, 1);
+        CHECK(md_dtors == 1);
 
         // emplace with unrelated Arc<int> constructs ArcWrapper(Arc<int>) via make_arc.
         loia::Optional<loia::Arc<ArcWrapper>> opt_wrap;
         opt_wrap.emplace(loia::make_arc<int>(555));
-        ASSERT_TRUE(opt_wrap.has_value());
-        EXPECT_EQ(*(*opt_wrap)->inner, 555);
+        REQUIRE(opt_wrap.has_value());
+        CHECK(*(*opt_wrap)->inner == 555);
 
         // Over-aligned type alignment is preserved in single-allocation ArcBlock.
         auto aligned = loia::make_arc<OverAlignedArc64>();
-        EXPECT_EQ(reinterpret_cast<std::uintptr_t>(aligned.get()) % 64u, 0u);
+        CHECK(reinterpret_cast<loia::uptr>(aligned.get()) % 64u == 0u);
         aligned->data[0] = 0xDEADBEEFULL;
-        EXPECT_EQ(aligned->data[0], 0xDEADBEEFULL);
+        CHECK(aligned->data[0] == 0xDEADBEEFULL);
     }
-    EXPECT_EQ(alive, 0);
+    CHECK(alive == 0);
 }
 
-TEST(ArcTest, ReentrantAssignmentAndThrowingCtor) {
+TEST("ArcTest/ReentrantAssignmentAndThrowingCtor") {
     int alive = 0;
     {
         auto n1 = loia::make_arc<LinkedNode>(1, &alive);
@@ -807,41 +804,41 @@ TEST(ArcTest, ReentrantAssignmentAndThrowingCtor) {
         auto n3 = loia::make_arc<LinkedNode>(3, &alive);
         n1->next = n2;
         n2->next = n3;
-        EXPECT_EQ(alive, 3);
+        CHECK(alive == 3);
 
         // Copy-assigning from a child owned solely by n1 destroys n1 safely.
         n1 = *n1->next;
-        EXPECT_EQ(n1->value, 2);
-        EXPECT_EQ(alive, 2);
+        CHECK(n1->value == 2);
+        CHECK(alive == 2);
 
         // Move-assigning from a child owned solely by n1 destroys n2 safely.
         n2 = loia::make_arc<LinkedNode>(99, &alive);
-        EXPECT_EQ(alive, 3);
+        CHECK(alive == 3);
         n1 = loia::move(*n1->next);
-        EXPECT_EQ(n1->value, 3);
-        EXPECT_EQ(alive, 2);
+        CHECK(n1->value == 3);
+        CHECK(alive == 2);
     }
-    EXPECT_EQ(alive, 0);
+    CHECK(alive == 0);
 
     // Incomplete type holder compiles cleanly without requiring definition.
     IncompleteArcHolder inc_holder;
-    EXPECT_FALSE(inc_holder.strong.has_value());
-    EXPECT_TRUE(inc_holder.weak.expired());
+    CHECK(!inc_holder.strong.has_value());
+    CHECK(inc_holder.weak.expired());
 
 #if defined(__cpp_exceptions)
     int dtors = 0;
-    EXPECT_THROW((void) loia::make_arc<ThrowingArcCtor>(true, &dtors), int);
-    EXPECT_THROW((void) loia::try_make_arc<ThrowingArcCtor>(true, &dtors), int);
-    EXPECT_EQ(dtors, 0);
+    CHECK_THROWS((void) loia::make_arc<ThrowingArcCtor>(true, &dtors), int);
+    CHECK_THROWS((void) loia::try_make_arc<ThrowingArcCtor>(true, &dtors), int);
+    CHECK(dtors == 0);
     {
         auto ok = loia::try_make_arc<ThrowingArcCtor>(false, &dtors);
-        ASSERT_TRUE(ok.has_value());
+        REQUIRE(ok.has_value());
     }
-    EXPECT_EQ(dtors, 1);
+    CHECK(dtors == 1);
 #endif
 }
 
-TEST(ArcTest, MultiThreadedConcurrentCloneDropAndWeakUpgrade) {
+TEST("ArcTest/MultiThreadedConcurrentCloneDropAndWeakUpgrade") {
     constexpr loia::usize kThreads = 4;
     constexpr loia::usize kRounds = 400;
 
@@ -862,7 +859,7 @@ TEST(ArcTest, MultiThreadedConcurrentCloneDropAndWeakUpgrade) {
 
         const loia::u64 expected_magic = 0xCAFE0000ULL + round;
         auto root = loia::try_make_arc<SharedPayload>(expected_magic, &dtor_count);
-        ASSERT_TRUE(root.has_value());
+        REQUIRE(root.has_value());
         loia::Weak<SharedPayload> shared_weak = root->downgrade();
 
         {
@@ -908,12 +905,12 @@ TEST(ArcTest, MultiThreadedConcurrentCloneDropAndWeakUpgrade) {
             shared_weak.reset();
         }
 
-        EXPECT_EQ(dtor_count.load(), 1u);
-        EXPECT_EQ(observed_bad.load(), 0u);
+        CHECK(dtor_count.load() == 1u);
+        CHECK(observed_bad.load() == 0u);
     }
 }
 
-TEST(ArcTest, WeakVirtualBaseConversionLiveAndExpired) {
+TEST("ArcTest/WeakVirtualBaseConversionLiveAndExpired") {
     int dtors = 0;
     loia::Weak<VirtualDerived> expired_wd;
     loia::Weak<VirtualBase> live_wb_copy_ctor;
@@ -924,7 +921,7 @@ TEST(ArcTest, WeakVirtualBaseConversionLiveAndExpired) {
     {
         auto derived = loia::make_arc<VirtualDerived>(7, &dtors);
         const VirtualBase *expected_vb = static_cast<const VirtualBase *>(derived.get());
-        EXPECT_NE(static_cast<const void *>(expected_vb), static_cast<const void *>(derived.get()));
+        CHECK(static_cast<const void *>(expected_vb) != static_cast<const void *>(derived.get()));
 
         loia::Weak<VirtualDerived> wd = derived.downgrade();
         expired_wd = wd;
@@ -937,12 +934,12 @@ TEST(ArcTest, WeakVirtualBaseConversionLiveAndExpired) {
         // Live converting move-ctor and move-assign.
         loia::Weak<VirtualDerived> wd_for_move1 = wd;
         loia::Weak<VirtualBase> wb2(loia::move(wd_for_move1));
-        EXPECT_TRUE(wd_for_move1.expired());
+        CHECK(wd_for_move1.expired());
         live_wb_move_ctor = loia::move(wb2);
 
         loia::Weak<VirtualDerived> wd_for_move2 = wd;
         live_wb_move_assign = loia::move(wd_for_move2);
-        EXPECT_TRUE(wd_for_move2.expired());
+        CHECK(wd_for_move2.expired());
 
         // Live Weak<VirtualDerived> -> Weak<const VirtualBase>.
         loia::Weak<const VirtualBase> wcb(wd);
@@ -950,163 +947,163 @@ TEST(ArcTest, WeakVirtualBaseConversionLiveAndExpired) {
         const loia::Weak<VirtualBase> *live_weaks[] = {&live_wb_copy_ctor, &live_wb_move_ctor, &live_wb_copy_assign, &live_wb_move_assign};
         for (const auto *w : live_weaks) {
             auto up = w->upgrade();
-            ASSERT_TRUE(up.has_value());
-            EXPECT_EQ(up->get(), expected_vb);
-            EXPECT_EQ((*up)->vb, 70);
-            EXPECT_EQ(*up, derived);
+            REQUIRE(up.has_value());
+            CHECK(up->get() == expected_vb);
+            CHECK((*up)->vb == 70);
+            CHECK(*up == derived);
         }
         auto up_cb = wcb.upgrade();
-        ASSERT_TRUE(up_cb.has_value());
-        EXPECT_EQ(up_cb->get(), expected_vb);
-        EXPECT_EQ((*up_cb)->vb, 70);
+        REQUIRE(up_cb.has_value());
+        CHECK(up_cb->get() == expected_vb);
+        CHECK((*up_cb)->vb == 70);
     }
 
     // Pointee is now destroyed; converting from expired Weak<VirtualDerived> must NOT touch vbase table.
-    EXPECT_EQ(dtors, 1);
-    EXPECT_TRUE(expired_wd.expired());
-    EXPECT_TRUE(live_wb_copy_ctor.expired());
-    EXPECT_FALSE(live_wb_copy_ctor.upgrade().has_value());
+    CHECK(dtors == 1);
+    CHECK(expired_wd.expired());
+    CHECK(live_wb_copy_ctor.expired());
+    CHECK(!live_wb_copy_ctor.upgrade().has_value());
 
     // Expired converting copy-ctor.
     loia::Weak<VirtualBase> exp_wb_copy_ctor(expired_wd);
-    EXPECT_TRUE(exp_wb_copy_ctor.expired());
-    EXPECT_FALSE(exp_wb_copy_ctor.upgrade().has_value());
+    CHECK(exp_wb_copy_ctor.expired());
+    CHECK(!exp_wb_copy_ctor.upgrade().has_value());
 
     // Expired converting copy-assign over a live Weak<VirtualBase> resets it to empty.
     int dtors2 = 0;
     auto live2 = loia::make_arc<VirtualDerived>(9, &dtors2);
     loia::Weak<VirtualBase> target_copy_assign = live2;
-    ASSERT_FALSE(target_copy_assign.expired());
+    REQUIRE(!target_copy_assign.expired());
     target_copy_assign = expired_wd;
-    EXPECT_TRUE(target_copy_assign.expired());
-    EXPECT_FALSE(target_copy_assign.upgrade().has_value());
+    CHECK(target_copy_assign.expired());
+    CHECK(!target_copy_assign.upgrade().has_value());
 
     // Expired converting move-ctor clears source without touching destroyed pointee.
     loia::Weak<VirtualDerived> exp_src1 = expired_wd;
     loia::Weak<VirtualBase> exp_wb_move_ctor(loia::move(exp_src1));
-    EXPECT_TRUE(exp_wb_move_ctor.expired());
-    EXPECT_TRUE(exp_src1.expired());
-    EXPECT_FALSE(exp_wb_move_ctor.upgrade().has_value());
+    CHECK(exp_wb_move_ctor.expired());
+    CHECK(exp_src1.expired());
+    CHECK(!exp_wb_move_ctor.upgrade().has_value());
 
     // Expired converting move-assign clears source and resets target.
     loia::Weak<VirtualDerived> exp_src2 = expired_wd;
     loia::Weak<VirtualBase> target_move_assign = live2;
-    ASSERT_FALSE(target_move_assign.expired());
+    REQUIRE(!target_move_assign.expired());
     target_move_assign = loia::move(exp_src2);
-    EXPECT_TRUE(target_move_assign.expired());
-    EXPECT_TRUE(exp_src2.expired());
-    EXPECT_FALSE(target_move_assign.upgrade().has_value());
+    CHECK(target_move_assign.expired());
+    CHECK(exp_src2.expired());
+    CHECK(!target_move_assign.upgrade().has_value());
 
     // Qualification-only conversion on expired Weak<T> -> Weak<const T> is also safe.
     loia::Weak<const VirtualDerived> exp_const_copy(expired_wd);
-    EXPECT_TRUE(exp_const_copy.expired());
+    CHECK(exp_const_copy.expired());
     loia::Weak<VirtualDerived> exp_src3 = expired_wd;
     loia::Weak<const VirtualDerived> exp_const_move(loia::move(exp_src3));
-    EXPECT_TRUE(exp_const_move.expired());
-    EXPECT_TRUE(exp_src3.expired());
+    CHECK(exp_const_move.expired());
+    CHECK(exp_src3.expired());
 }
 
-TEST(ArcTest, StaticAndConstArcCast) {
+TEST("ArcTest/StaticAndConstArcCast") {
     int dtors = 0;
     {
         auto derived = loia::make_arc<MultiDerived>(11, 22, 33, &dtors);
         loia::Arc<Base2> b2 = derived;
-        EXPECT_EQ(derived.use_count(), 2u);
+        CHECK(derived.use_count() == 2u);
 
         // Lvalue static_arc_cast downcast adjusts pointer back and increments strong count.
         auto down_copy = loia::static_arc_cast<MultiDerived>(b2);
-        EXPECT_EQ(down_copy.get(), derived.get());
-        EXPECT_EQ(down_copy->extra, 33);
-        EXPECT_EQ(derived.use_count(), 3u);
+        CHECK(down_copy.get() == derived.get());
+        CHECK(down_copy->extra == 33);
+        CHECK(derived.use_count() == 3u);
 
         // Rvalue static_arc_cast transfers ownership without changing strong count.
         auto down_move = loia::static_arc_cast<MultiDerived>(loia::move(b2));
-        EXPECT_EQ(down_move.get(), derived.get());
-        EXPECT_EQ(down_move->b1, 11);
-        EXPECT_EQ(b2.use_count(), 0u);
-        EXPECT_EQ(derived.use_count(), 3u);
+        CHECK(down_move.get() == derived.get());
+        CHECK(down_move->b1 == 11);
+        CHECK(b2.use_count() == 0u);
+        CHECK(derived.use_count() == 3u);
 
         // Optional<Arc<T>> static_arc_cast overloads (empty and engaged, lvalue and rvalue).
         loia::Optional<loia::Arc<Base2>> empty_opt;
-        EXPECT_FALSE(loia::static_arc_cast<MultiDerived>(empty_opt).has_value());
-        EXPECT_FALSE(loia::static_arc_cast<MultiDerived>(loia::move(empty_opt)).has_value());
+        CHECK(!(loia::static_arc_cast<MultiDerived>(empty_opt).has_value()));
+        CHECK(!(loia::static_arc_cast<MultiDerived>(loia::move(empty_opt)).has_value()));
 
         loia::Optional<loia::Arc<Base2>> engaged_opt = derived;
         auto opt_down_copy = loia::static_arc_cast<MultiDerived>(engaged_opt);
-        ASSERT_TRUE(opt_down_copy.has_value());
-        EXPECT_EQ(opt_down_copy->get(), derived.get());
-        EXPECT_EQ(derived.use_count(), 5u);
+        REQUIRE(opt_down_copy.has_value());
+        CHECK(opt_down_copy->get() == derived.get());
+        CHECK(derived.use_count() == 5u);
 
         auto opt_down_move = loia::static_arc_cast<MultiDerived>(loia::move(engaged_opt));
-        ASSERT_TRUE(opt_down_move.has_value());
-        EXPECT_FALSE(engaged_opt.has_value());
-        EXPECT_EQ(opt_down_move->get(), derived.get());
-        EXPECT_EQ(derived.use_count(), 5u);
+        REQUIRE(opt_down_move.has_value());
+        CHECK(!engaged_opt.has_value());
+        CHECK(opt_down_move->get() == derived.get());
+        CHECK(derived.use_count() == 5u);
 
         // const_arc_cast removes and adds const while sharing control block.
         loia::Arc<const int> ci = loia::make_arc<int>(42);
         auto mut_copy = loia::const_arc_cast<int>(ci);
-        EXPECT_EQ(ci.use_count(), 2u);
+        CHECK(ci.use_count() == 2u);
         *mut_copy = 99;
-        EXPECT_EQ(*ci, 99);
+        CHECK(*ci == 99);
 
         auto mut_move = loia::const_arc_cast<int>(loia::move(ci));
-        EXPECT_EQ(ci.use_count(), 0u);
-        EXPECT_EQ(mut_move.use_count(), 2u);
-        EXPECT_EQ(*mut_move, 99);
+        CHECK(ci.use_count() == 0u);
+        CHECK(mut_move.use_count() == 2u);
+        CHECK(*mut_move == 99);
 
         auto back_to_const = loia::const_arc_cast<const int>(mut_move);
-        EXPECT_EQ(*back_to_const, 99);
-        EXPECT_EQ(back_to_const.use_count(), 3u);
+        CHECK(*back_to_const == 99);
+        CHECK(back_to_const.use_count() == 3u);
 
         loia::Optional<loia::Arc<const int>> opt_ci = back_to_const;
         auto opt_mut = loia::const_arc_cast<int>(loia::move(opt_ci));
-        ASSERT_TRUE(opt_mut.has_value());
-        EXPECT_FALSE(opt_ci.has_value());
-        EXPECT_EQ(**opt_mut, 99);
+        REQUIRE(opt_mut.has_value());
+        CHECK(!opt_ci.has_value());
+        CHECK(**opt_mut == 99);
         loia::Optional<loia::Arc<const int>> empty_ci;
-        EXPECT_FALSE(loia::const_arc_cast<int>(empty_ci).has_value());
+        CHECK(!(loia::const_arc_cast<int>(empty_ci).has_value()));
     }
-    EXPECT_EQ(dtors, 1);
+    CHECK(dtors == 1);
 }
 
-TEST(ArcTest, FromBoxAndTryFromBox) {
+TEST("ArcTest/FromBoxAndTryFromBox") {
     int alive = 0;
     loia::Weak<LifecycleObj> surviving_weak;
     {
         auto boxed = loia::make_box<LifecycleObj>(77, &alive);
         const LifecycleObj *raw_addr = boxed.get();
-        EXPECT_EQ(alive, 1);
+        CHECK(alive == 1);
 
         auto arc = loia::Arc<LifecycleObj>::from_box(loia::move(boxed));
-        EXPECT_EQ(arc.get(), raw_addr);
-        EXPECT_EQ(arc->id, 77);
-        EXPECT_EQ(arc.use_count(), 1u);
-        EXPECT_EQ(alive, 1);
+        CHECK(arc.get() == raw_addr);
+        CHECK(arc->id == 77);
+        CHECK(arc.use_count() == 1u);
+        CHECK(alive == 1);
 
         auto clone = arc;
-        EXPECT_EQ(clone.use_count(), 2u);
-        EXPECT_EQ(clone, arc);
+        CHECK(clone.use_count() == 2u);
+        CHECK(clone == arc);
 
         surviving_weak = arc.downgrade();
         auto up = surviving_weak.upgrade();
-        ASSERT_TRUE(up.has_value());
-        EXPECT_EQ((*up)->id, 77);
+        REQUIRE(up.has_value());
+        CHECK((*up)->id == 77);
     }
     // Boxed object is destroyed and freed as soon as the last strong Arc drops, even while Weak survives.
-    EXPECT_EQ(alive, 0);
-    EXPECT_TRUE(surviving_weak.expired());
-    EXPECT_FALSE(surviving_weak.upgrade().has_value());
+    CHECK(alive == 0);
+    CHECK(surviving_weak.expired());
+    CHECK(!surviving_weak.upgrade().has_value());
     surviving_weak.reset();
 
     // try_from_box adopts Box<LifecycleObj> cleanly.
     {
         auto opt_arc = loia::Arc<LifecycleObj>::try_from_box(loia::make_box<LifecycleObj>(88, &alive));
-        ASSERT_TRUE(opt_arc.has_value());
-        EXPECT_EQ((*opt_arc)->id, 88);
-        EXPECT_EQ(alive, 1);
+        REQUIRE(opt_arc.has_value());
+        CHECK((*opt_arc)->id == 88);
+        CHECK(alive == 1);
     }
-    EXPECT_EQ(alive, 0);
+    CHECK(alive == 0);
 
     // Upcasting Box<MultiDerived> -> Arc<Base2> runs full MultiDerived destructor even with non-virtual Base2.
     int md_dtors = 0;
@@ -1114,21 +1111,21 @@ TEST(ArcTest, FromBoxAndTryFromBox) {
         auto md_box = loia::make_box<MultiDerived>(5, 6, 7, &md_dtors);
         const MultiDerived *raw_md = md_box.get();
         auto base2_arc = loia::Arc<Base2>::from_box(loia::move(md_box));
-        EXPECT_NE(static_cast<const void *>(base2_arc.get()), static_cast<const void *>(raw_md));
-        EXPECT_EQ(base2_arc->b2, 6);
-        EXPECT_EQ(md_dtors, 0);
+        CHECK(static_cast<const void *>(base2_arc.get()) != static_cast<const void *>(raw_md));
+        CHECK(base2_arc->b2 == 6);
+        CHECK(md_dtors == 0);
     }
-    EXPECT_EQ(md_dtors, 1);
+    CHECK(md_dtors == 1);
 
     // Over-aligned Box adopted by Arc preserves alignment and frees cleanly.
     auto aligned_box = loia::make_box<OverAlignedArc64>();
     aligned_box->data[0] = 0xCAFEBABEULL;
     auto aligned_arc = loia::Arc<OverAlignedArc64>::from_box(loia::move(aligned_box));
-    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(aligned_arc.get()) % 64u, 0u);
-    EXPECT_EQ(aligned_arc->data[0], 0xCAFEBABEULL);
+    CHECK(reinterpret_cast<loia::uptr>(aligned_arc.get()) % 64u == 0u);
+    CHECK(aligned_arc->data[0] == 0xCAFEBABEULL);
 }
 
-TEST(ArcTest, MakeArcCyclicAndTryMakeArcCyclic) {
+TEST("ArcTest/MakeArcCyclicAndTryMakeArcCyclic") {
     int alive = 0;
     loia::Weak<CyclicNode> external_weak;
     {
@@ -1143,26 +1140,26 @@ TEST(ArcTest, MakeArcCyclicAndTryMakeArcCyclic) {
             return CyclicNode(loia::move(self), 123, &alive);
         });
 
-        EXPECT_TRUE(expired_during_ctor);
-        EXPECT_EQ(use_count_during_ctor, 0u);
-        EXPECT_TRUE(upgrade_failed_during_ctor);
-        EXPECT_EQ(alive, 1);
-        EXPECT_EQ(node->id, 123);
-        EXPECT_EQ(node.use_count(), 1u);
-        EXPECT_FALSE(node->self.expired());
-        EXPECT_EQ(node->self.use_count(), 1u);
+        CHECK(expired_during_ctor);
+        CHECK(use_count_during_ctor == 0u);
+        CHECK(upgrade_failed_during_ctor);
+        CHECK(alive == 1);
+        CHECK(node->id == 123);
+        CHECK(node.use_count() == 1u);
+        CHECK(!node->self.expired());
+        CHECK(node->self.use_count() == 1u);
 
         auto upgraded = node->self.upgrade();
-        ASSERT_TRUE(upgraded.has_value());
-        EXPECT_EQ(*upgraded, node);
-        EXPECT_EQ((*upgraded)->id, 123);
-        EXPECT_EQ(node.use_count(), 2u);
+        REQUIRE(upgraded.has_value());
+        CHECK(*upgraded == node);
+        CHECK((*upgraded)->id == 123);
+        CHECK(node.use_count() == 2u);
 
         external_weak = node->self;
     }
-    EXPECT_EQ(alive, 0);
-    EXPECT_TRUE(external_weak.expired());
-    EXPECT_FALSE(external_weak.upgrade().has_value());
+    CHECK(alive == 0);
+    CHECK(external_weak.expired());
+    CHECK(!external_weak.upgrade().has_value());
     external_weak.reset();
 
     // try_make_arc_cyclic with non-consuming const Weak& callback and const T.
@@ -1173,46 +1170,46 @@ TEST(ArcTest, MakeArcCyclicAndTryMakeArcCyclic) {
             upgrade_empty_in_fn = !self.upgrade().has_value();
             return ConstCyclicNode(self, 456, &const_alive);
         });
-        EXPECT_TRUE(upgrade_empty_in_fn);
-        ASSERT_TRUE(opt_node.has_value());
-        EXPECT_EQ(const_alive, 1);
-        EXPECT_EQ((*opt_node)->id, 456);
+        CHECK(upgrade_empty_in_fn);
+        REQUIRE(opt_node.has_value());
+        CHECK(const_alive == 1);
+        CHECK((*opt_node)->id == 456);
         auto up = (*opt_node)->self.upgrade();
-        ASSERT_TRUE(up.has_value());
-        EXPECT_EQ(*up, *opt_node);
+        REQUIRE(up.has_value());
+        CHECK(*up == *opt_node);
     }
-    EXPECT_EQ(const_alive, 0);
+    CHECK(const_alive == 0);
 
     // Dropping the weak handle inside fn without storing it still constructs and frees cleanly.
     {
         auto plain = loia::make_arc_cyclic<int>([](loia::Weak<int> self) noexcept {
-            EXPECT_FALSE(self.upgrade().has_value());
+            CHECK(!self.upgrade().has_value());
             return 789;
         });
-        EXPECT_EQ(*plain, 789);
-        EXPECT_EQ(plain.use_count(), 1u);
+        CHECK(*plain == 789);
+        CHECK(plain.use_count() == 1u);
     }
 
 #if defined(__cpp_exceptions)
     // Exception in fn releases block without destroying unconstructed T (both with and without escaped Weak).
     int throw_dtors = 0;
-    EXPECT_THROW((void) loia::make_arc_cyclic<ThrowingArcCtor>([&](loia::Weak<ThrowingArcCtor> self) -> ThrowingArcCtor {
-                     EXPECT_FALSE(self.upgrade().has_value());
+    CHECK_THROWS((void) loia::make_arc_cyclic<ThrowingArcCtor>([&](loia::Weak<ThrowingArcCtor> self) -> ThrowingArcCtor {
+                     CHECK(!self.upgrade().has_value());
                      return ThrowingArcCtor(true, &throw_dtors);
                  }),
                  int);
-    EXPECT_EQ(throw_dtors, 0);
+    CHECK(throw_dtors == 0);
 
     loia::Weak<ThrowingArcCtor> escaped_weak;
-    EXPECT_THROW((void) loia::try_make_arc_cyclic<ThrowingArcCtor>([&](loia::Weak<ThrowingArcCtor> self) -> ThrowingArcCtor {
+    CHECK_THROWS((void) loia::try_make_arc_cyclic<ThrowingArcCtor>([&](loia::Weak<ThrowingArcCtor> self) -> ThrowingArcCtor {
                      escaped_weak = self;
-                     EXPECT_FALSE(escaped_weak.upgrade().has_value());
+                     CHECK(!escaped_weak.upgrade().has_value());
                      throw 99;
                  }),
                  int);
-    EXPECT_EQ(throw_dtors, 0);
-    EXPECT_TRUE(escaped_weak.expired());
-    EXPECT_FALSE(escaped_weak.upgrade().has_value());
+    CHECK(throw_dtors == 0);
+    CHECK(escaped_weak.expired());
+    CHECK(!escaped_weak.upgrade().has_value());
     escaped_weak.reset();
 #endif
 }

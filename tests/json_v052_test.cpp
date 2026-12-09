@@ -2,19 +2,17 @@
 #include <cfloat>
 #include <charconv>
 #include <cmath>
-#include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <ios>
 #include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include <gtest/gtest.h>
 #include <loia/json.h>
 #include <loia/json_reflect.h>
+#include <loia/test.h>
 #include <loia/thread.h>
 #include <loia/vec.h>
 
@@ -164,7 +162,7 @@ void expect_from_json_truncated_all_offsets(std::string_view valid_json) {
     for (loia::usize cut = 0; cut < valid_json.size(); ++cut) {
         const HeapSlice slice(valid_json.substr(0, cut));
         const auto res = loia::from_json<T>(slice.view());
-        EXPECT_FALSE(res.has_value()) << "cut=" << cut << " of " << valid_json;
+        CHECK(!res.has_value(), "cut={} of {}", cut, valid_json);
     }
 }
 
@@ -172,13 +170,13 @@ void expect_parse_dom_truncated_all_offsets(std::string_view valid_json) {
     for (loia::usize cut = 0; cut < valid_json.size(); ++cut) {
         const HeapSlice slice(valid_json.substr(0, cut));
         const auto res = loia::parse_json(slice.view());
-        EXPECT_FALSE(res.has_value()) << "cut=" << cut << " of " << valid_json;
+        CHECK(!res.has_value(), "cut={} of {}", cut, valid_json);
     }
 }
 
 // --- 1. Exact-size non-NUL heap-buffer boundary tests (ASan over-read traps) ---
 
-TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
+TEST("JsonV052BoundaryTest/ExactHeapReflectedScalarsAtSlackThresholds") {
     // Single-field wrappers position the target token immediately before '}' + N trailing spaces,
     // forcing end - cur at value start to sweep across 1..40 (hitting 4,5,6,8,16,17,18,20,21,22,23,24,25,31,32,33).
 
@@ -191,15 +189,15 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
         const std::string doc_json = std::string("{\"v\":\"") + payload + "\"}";
         const HeapSlice exact(doc_json);
         const auto decoded = loia::from_json<StrOnly>(exact.view());
-        ASSERT_TRUE(decoded.has_value()) << "slen=" << slen;
-        EXPECT_EQ(decoded->v.view(), loia::StrView(payload.data(), payload.size()));
+        REQUIRE(decoded.has_value(), "slen={}", slen);
+        CHECK(decoded->v.view() == loia::StrView(payload.data(), payload.size()));
 
         // Also with trailing whitespace (0..10 bytes) and truncated prefixes near key/value edges.
         for (loia::usize ws : {loia::usize{1}, loia::usize{2}, loia::usize{8}, loia::usize{17}}) {
             const HeapSlice padded(doc_json + std::string(ws, ' '));
             const auto dec_ws = loia::from_json<StrOnly>(padded.view());
-            ASSERT_TRUE(dec_ws.has_value()) << "slen=" << slen << " ws=" << ws;
-            EXPECT_EQ(dec_ws->v.view(), loia::StrView(payload.data(), payload.size()));
+            REQUIRE(dec_ws.has_value(), "slen={} ws={}", slen, ws);
+            CHECK(dec_ws->v.view() == loia::StrView(payload.data(), payload.size()));
         }
         if (slen == 0 || slen == 7 || slen == 8 || slen == 14 || slen == 15 || slen == 16 || slen == 17 || slen == 24 || slen == 31 ||
             slen == 32) {
@@ -213,8 +211,8 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
         const std::string doc_json = std::string("{\"v\":\"") + std::string(prefix_len, 'x') + "\\n\\\"\"}";
         const HeapSlice exact(doc_json);
         const auto decoded = loia::from_json<StrOnly>(exact.view());
-        ASSERT_TRUE(decoded.has_value()) << "prefix_len=" << prefix_len;
-        EXPECT_EQ(decoded->v.view(), loia::StrView((std::string(prefix_len, 'x') + "\n\"").data(), prefix_len + 2));
+        REQUIRE(decoded.has_value(), "prefix_len={}", prefix_len);
+        CHECK(decoded->v.view() == loia::StrView((std::string(prefix_len, 'x') + "\n\"").data(), prefix_len + 2));
         expect_from_json_truncated_all_offsets<StrOnly>(doc_json);
     }
 
@@ -224,14 +222,14 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
         {
             const HeapSlice t_buf(std::string("{\"v\":true}") + trail);
             const auto res = loia::from_json<BoolOnly>(t_buf.view());
-            ASSERT_TRUE(res.has_value()) << "ws=" << ws;
-            EXPECT_TRUE(res->v);
+            REQUIRE(res.has_value(), "ws={}", ws);
+            CHECK(res->v);
         }
         {
             const HeapSlice f_buf(std::string("{\"v\":false}") + trail);
             const auto res = loia::from_json<BoolOnly>(f_buf.view());
-            ASSERT_TRUE(res.has_value()) << "ws=" << ws;
-            EXPECT_FALSE(res->v);
+            REQUIRE(res.has_value(), "ws={}", ws);
+            CHECK(!res->v);
         }
     }
     expect_from_json_truncated_all_offsets<BoolOnly>("{\"v\":true}");
@@ -248,8 +246,8 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
         for (loia::usize ws = 0; ws <= 26; ++ws) {
             const HeapSlice buf(std::string("{\"v\":") + lit + "}" + std::string(ws, ' '));
             const auto res = loia::from_json<I32Only>(buf.view());
-            ASSERT_TRUE(res.has_value()) << lit << " ws=" << ws;
-            EXPECT_EQ(res->v, val);
+            REQUIRE(res.has_value(), "{} ws={}", lit, ws);
+            CHECK(res->v == val);
         }
         expect_from_json_truncated_all_offsets<I32Only>(std::string("{\"v\":") + lit + "}");
     }
@@ -265,8 +263,8 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
         for (loia::usize ws = 0; ws <= 16; ++ws) {
             const HeapSlice buf(std::string("{\"v\":") + lit + "}" + std::string(ws, ' '));
             const auto res = loia::from_json<I64Only>(buf.view());
-            ASSERT_TRUE(res.has_value()) << lit << " ws=" << ws;
-            EXPECT_EQ(res->v, val);
+            REQUIRE(res.has_value(), "{} ws={}", lit, ws);
+            CHECK(res->v == val);
         }
         expect_from_json_truncated_all_offsets<I64Only>(std::string("{\"v\":") + lit + "}");
     }
@@ -280,8 +278,8 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
         for (loia::usize ws = 0; ws <= 16; ++ws) {
             const HeapSlice buf(std::string("{\"v\":") + lit + "}" + std::string(ws, ' '));
             const auto res = loia::from_json<U64Only>(buf.view());
-            ASSERT_TRUE(res.has_value()) << lit << " ws=" << ws;
-            EXPECT_EQ(res->v, val);
+            REQUIRE(res.has_value(), "{} ws={}", lit, ws);
+            CHECK(res->v == val);
         }
         expect_from_json_truncated_all_offsets<U64Only>(std::string("{\"v\":") + lit + "}");
     }
@@ -291,14 +289,14 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
         for (loia::usize ws : {loia::usize{0}, loia::usize{1}, loia::usize{4}, loia::usize{12}}) {
             const std::string s = std::string("{\"v\":") + std::string(bad_i64) + "}" + std::string(ws, ' ');
             const HeapSlice buf(s);
-            EXPECT_FALSE(loia::from_json<I64Only>(buf.view()).has_value()) << s;
+            CHECK(!loia::from_json<I64Only>(buf.view()).has_value(), "{}", s);
         }
     }
     for (std::string_view bad_u64 : {"-1", "-9223372036854775809", "18446744073709551616", "1234567890123456789012345"}) {
         for (loia::usize ws : {loia::usize{0}, loia::usize{1}, loia::usize{4}, loia::usize{12}}) {
             const std::string s = std::string("{\"v\":") + std::string(bad_u64) + "}" + std::string(ws, ' ');
             const HeapSlice buf(s);
-            EXPECT_FALSE(loia::from_json<U64Only>(buf.view()).has_value()) << s;
+            CHECK(!loia::from_json<U64Only>(buf.view()).has_value(), "{}", s);
         }
     }
 
@@ -316,13 +314,13 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
     for (const std::string &flit : long_floats) {
         double expected = 0.0;
         const auto fc = std::from_chars(flit.data(), flit.data() + flit.size(), expected);
-        ASSERT_EQ(fc.ec, std::errc{});
+        REQUIRE(fc.ec == std::errc{});
         for (loia::usize ws = 0; ws <= 12; ++ws) {
             const std::string doc_json = std::string("{\"v\":") + flit + "}" + std::string(ws, ' ');
             const HeapSlice buf(doc_json);
             const auto res = loia::from_json<F64Only>(buf.view());
-            ASSERT_TRUE(res.has_value()) << doc_json;
-            EXPECT_EQ(bits_of(res->v), bits_of(expected)) << doc_json;
+            REQUIRE(res.has_value(), "{}", doc_json);
+            CHECK(bits_of(res->v) == bits_of(expected), "{}", doc_json);
         }
         expect_from_json_truncated_all_offsets<F64Only>(std::string("{\"v\":") + flit + "}");
     }
@@ -334,17 +332,17 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
         for (loia::usize ws : {loia::usize{0}, loia::usize{1}, loia::usize{8}, loia::usize{16}, loia::usize{33}}) {
             const HeapSlice buf(full_json + std::string(ws, ' '));
             const auto res = loia::from_json<ScalarDoc>(buf.view());
-            ASSERT_TRUE(res.has_value()) << "ws=" << ws;
-            EXPECT_EQ(res->s.view(), "hello_world_16b");
-            EXPECT_EQ(res->i, -42);
-            EXPECT_EQ(res->i64v, std::numeric_limits<loia::i64>::min());
-            EXPECT_EQ(res->u64v, std::numeric_limits<loia::u64>::max());
-            EXPECT_TRUE(res->b);
-            EXPECT_EQ(bits_of(res->d), bits_of(1.25e-10));
-            ASSERT_TRUE(res->opt_s.has_value());
-            EXPECT_EQ(res->opt_s->view(), "ok");
-            ASSERT_TRUE(res->opt_i.has_value());
-            EXPECT_EQ(*res->opt_i, 99);
+            REQUIRE(res.has_value(), "ws={}", ws);
+            CHECK(res->s.view() == "hello_world_16b");
+            CHECK(res->i == -42);
+            CHECK(res->i64v == std::numeric_limits<loia::i64>::min());
+            CHECK(res->u64v == std::numeric_limits<loia::u64>::max());
+            CHECK(res->b);
+            CHECK(bits_of(res->d) == bits_of(1.25e-10));
+            REQUIRE(res->opt_s.has_value());
+            CHECK(res->opt_s->view() == "ok");
+            REQUIRE(res->opt_i.has_value());
+            CHECK(*res->opt_i == 99);
         }
         expect_from_json_truncated_all_offsets<ScalarDoc>(full_json);
 
@@ -352,32 +350,32 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
         const std::string null_opts = R"({"s":"ab","i":1,"i64v":2,"u64v":3,"b":false,"d":0.0,"opt_s":null,"opt_i":null})";
         const HeapSlice null_buf(null_opts);
         const auto null_res = loia::from_json<ScalarDoc>(null_buf.view());
-        ASSERT_TRUE(null_res.has_value());
-        EXPECT_FALSE(null_res->opt_s.has_value());
-        EXPECT_FALSE(null_res->opt_i.has_value());
+        REQUIRE(null_res.has_value());
+        CHECK(!null_res->opt_s.has_value());
+        CHECK(!null_res->opt_i.has_value());
         expect_from_json_truncated_all_offsets<ScalarDoc>(null_opts);
 
         // Absent optionals.
         const std::string absent_opts = R"({"s":"","i":0,"i64v":0,"u64v":0,"b":true,"d":-0.0})";
         const HeapSlice absent_buf(absent_opts);
         const auto absent_res = loia::from_json<ScalarDoc>(absent_buf.view());
-        ASSERT_TRUE(absent_res.has_value());
-        EXPECT_FALSE(absent_res->opt_s.has_value());
-        EXPECT_FALSE(absent_res->opt_i.has_value());
-        EXPECT_EQ(bits_of(absent_res->d), bits_of(-0.0));
+        REQUIRE(absent_res.has_value());
+        CHECK(!absent_res->opt_s.has_value());
+        CHECK(!absent_res->opt_i.has_value());
+        CHECK(bits_of(absent_res->d) == bits_of(-0.0));
         expect_from_json_truncated_all_offsets<ScalarDoc>(absent_opts);
 
         // Missing required field must fail with MissingKey.
         const HeapSlice missing_req(R"({"s":"x","i":1,"i64v":2,"u64v":3,"b":true})");
         const auto missing_res = loia::from_json<ScalarDoc>(missing_req.view());
-        EXPECT_FALSE(missing_res.has_value());
-        EXPECT_EQ(missing_res.error().code, loia::JsonErrorCode::MissingKey);
+        CHECK(!missing_res.has_value());
+        CHECK(missing_res.error().code == loia::JsonErrorCode::MissingKey);
 
         // Unknown field must fail on ScalarDoc (UnknownKey).
         const HeapSlice unknown_req(R"({"s":"x","i":1,"i64v":2,"u64v":3,"b":true,"d":1.0,"extra":123})");
         const auto unknown_res = loia::from_json<ScalarDoc>(unknown_req.view());
-        EXPECT_FALSE(unknown_res.has_value());
-        EXPECT_EQ(unknown_res.error().code, loia::JsonErrorCode::UnknownKey);
+        CHECK(!unknown_res.has_value());
+        CHECK(unknown_res.error().code == loia::JsonErrorCode::UnknownKey);
     }
 
     // PermissiveDoc: missing fields keep defaults, unknown fields skipped cleanly up to exact buffer end.
@@ -386,19 +384,19 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
             R"({"unknown_str":"0123456789abcdef0123456789","name":"exact_len_15_bb","unknown_arr":[1,2,{"k":true}],"unknown_num":123.456e-7})";
         const HeapSlice buf(perm_json);
         const auto res = loia::from_json<PermissiveDoc>(buf.view());
-        ASSERT_TRUE(res.has_value());
-        EXPECT_EQ(res->name.view(), "exact_len_15_bb");
-        EXPECT_EQ(res->count, 7);
-        EXPECT_FALSE(res->flag);
-        EXPECT_EQ(res->ratio, 1.5);
-        EXPECT_EQ(res->big, 9ULL);
+        REQUIRE(res.has_value());
+        CHECK(res->name.view() == "exact_len_15_bb");
+        CHECK(res->count == 7);
+        CHECK(!res->flag);
+        CHECK(res->ratio == 1.5);
+        CHECK(res->big == 9ULL);
         expect_from_json_truncated_all_offsets<PermissiveDoc>(perm_json);
 
         // Missing all optional/defaultable fields except required? Keep policy makes all fields optional!
         const HeapSlice empty_obj("{}");
         const auto empty_res = loia::from_json<PermissiveDoc>(empty_obj.view());
-        ASSERT_TRUE(empty_res.has_value());
-        EXPECT_EQ(empty_res->count, 7);
+        REQUIRE(empty_res.has_value());
+        CHECK(empty_res->count == 7);
     }
 
     // Direct JsonReader::read_i64/read_int/read_u64 exact-heap boundary sweep across 1..35 byte digit tokens.
@@ -412,10 +410,10 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
                 loia::i64 v = 0;
                 const bool ok = r.read_i64(v);
                 if (dlen <= 18) {
-                    EXPECT_TRUE(ok && r.expect_eof()) << tok;
+                    CHECK((ok && r.expect_eof()), "{}", tok);
                 } else {
-                    EXPECT_FALSE(ok) << tok;
-                    EXPECT_EQ(r.error().code, loia::JsonErrorCode::NumberOutOfRange) << tok;
+                    CHECK(!ok, "{}", tok);
+                    CHECK(r.error().code == loia::JsonErrorCode::NumberOutOfRange, "{}", tok);
                 }
             }
             {
@@ -423,10 +421,10 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
                 int v = 0;
                 const bool ok = r.read_int(v);
                 if (dlen <= 9) {
-                    EXPECT_TRUE(ok && r.expect_eof()) << tok;
+                    CHECK((ok && r.expect_eof()), "{}", tok);
                 } else {
-                    EXPECT_FALSE(ok) << tok;
-                    EXPECT_EQ(r.error().code, loia::JsonErrorCode::NumberOutOfRange) << tok;
+                    CHECK(!ok, "{}", tok);
+                    CHECK(r.error().code == loia::JsonErrorCode::NumberOutOfRange, "{}", tok);
                 }
             }
             {
@@ -434,10 +432,10 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
                 loia::u64 v = 0;
                 const bool ok = r.read_u64(v);
                 if (tok[0] != '-' && dlen <= 19) {
-                    EXPECT_TRUE(ok && r.expect_eof()) << tok;
+                    CHECK((ok && r.expect_eof()), "{}", tok);
                 } else {
-                    EXPECT_FALSE(ok) << tok;
-                    EXPECT_EQ(r.error().code, loia::JsonErrorCode::NumberOutOfRange) << tok;
+                    CHECK(!ok, "{}", tok);
+                    CHECK(r.error().code == loia::JsonErrorCode::NumberOutOfRange, "{}", tok);
                 }
             }
         }
@@ -445,13 +443,13 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
 
     // Leading-space reflected scalar fields near exact heap EOF.
     {
-        EXPECT_TRUE(loia::from_json<BoolOnly>(HeapSlice("{\"v\": true}").view())->v);
-        EXPECT_FALSE(loia::from_json<BoolOnly>(HeapSlice("{\"v\": false}").view())->v);
-        EXPECT_EQ(loia::from_json<StrOnly>(HeapSlice("{\"v\": \"0123456789abcde\"}").view())->v.view(), "0123456789abcde");
-        EXPECT_EQ(loia::from_json<StrOnly>(HeapSlice("{\"v\": \"0123456789abcdef\"}").view())->v.view(), "0123456789abcdef");
-        EXPECT_EQ(loia::from_json<I32Only>(HeapSlice("{\"v\": -2147483648}").view())->v, std::numeric_limits<loia::i32>::min());
-        EXPECT_EQ(loia::from_json<I64Only>(HeapSlice("{\"v\": -9223372036854775808}").view())->v, std::numeric_limits<loia::i64>::min());
-        EXPECT_EQ(bits_of(loia::from_json<F64Only>(HeapSlice("{\"v\": 12345678.90123456e+2}").view())->v), bits_of(12345678.90123456e+2));
+        CHECK(loia::from_json<BoolOnly>(HeapSlice("{\"v\": true}").view())->v);
+        CHECK(!loia::from_json<BoolOnly>(HeapSlice("{\"v\": false}").view())->v);
+        CHECK(loia::from_json<StrOnly>(HeapSlice("{\"v\": \"0123456789abcde\"}").view())->v.view() == "0123456789abcde");
+        CHECK(loia::from_json<StrOnly>(HeapSlice("{\"v\": \"0123456789abcdef\"}").view())->v.view() == "0123456789abcdef");
+        CHECK(loia::from_json<I32Only>(HeapSlice("{\"v\": -2147483648}").view())->v == std::numeric_limits<loia::i32>::min());
+        CHECK(loia::from_json<I64Only>(HeapSlice("{\"v\": -9223372036854775808}").view())->v == std::numeric_limits<loia::i64>::min());
+        CHECK(bits_of(loia::from_json<F64Only>(HeapSlice("{\"v\": 12345678.90123456e+2}").view())->v) == bits_of(12345678.90123456e+2));
     }
 
     // Malformed scalar inputs at exact buffer ends.
@@ -473,14 +471,14 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedScalarsAtSlackThresholds) {
              std::string_view("{\"v\":\"bad\\u123\"}"),
          }) {
         const HeapSlice slice(bad);
-        EXPECT_FALSE(loia::from_json<BoolOnly>(slice.view()).has_value()) << bad;
-        EXPECT_FALSE(loia::from_json<I64Only>(slice.view()).has_value()) << bad;
-        EXPECT_FALSE(loia::from_json<F64Only>(slice.view()).has_value()) << bad;
-        EXPECT_FALSE(loia::from_json<StrOnly>(slice.view()).has_value()) << bad;
+        CHECK(!loia::from_json<BoolOnly>(slice.view()).has_value(), "{}", bad);
+        CHECK(!loia::from_json<I64Only>(slice.view()).has_value(), "{}", bad);
+        CHECK(!loia::from_json<F64Only>(slice.view()).has_value(), "{}", bad);
+        CHECK(!loia::from_json<StrOnly>(slice.view()).has_value(), "{}", bad);
     }
 }
 
-TEST(JsonV052BoundaryTest, ExactHeapReflectedVecBoundaries) {
+TEST("JsonV052BoundaryTest/ExactHeapReflectedVecBoundaries") {
     // Test Vec<i32>, Vec<i64>, Vec<u64>, Vec<f64> for lengths 0..40, compact & whitespace-padded,
     // plus boundary values and full-offset truncation traps.
 
@@ -515,12 +513,12 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedVecBoundaries) {
 
             const HeapSlice cbuf(cjson);
             const auto cres = loia::from_json<DocT>(cbuf.view());
-            ASSERT_TRUE(cres.has_value()) << "len=" << len << " json=" << cjson;
+            REQUIRE(cres.has_value(), "len={} json={}", len, cjson);
             check_fn(cres->arr);
 
             const HeapSlice sbuf(sjson);
             const auto sres = loia::from_json<DocT>(sbuf.view());
-            ASSERT_TRUE(sres.has_value()) << "len=" << len << " json=" << sjson;
+            REQUIRE(sres.has_value(), "len={} json={}", len, sjson);
             check_fn(sres->arr);
 
             if (len == 0 || len == 1 || len == 2 || len == 4 || len == 8 || len == 16 || len == 24 || len == 32 || len == 40) {
@@ -542,9 +540,9 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedVecBoundaries) {
                 se += num;
             }
             test_vec(VecI32Doc{}, ce, se, [&](const loia::Vec<loia::i32> &v) {
-                ASSERT_EQ(v.size(), len);
+                REQUIRE(v.size() == len);
                 for (loia::usize k = 0; k < len; ++k) {
-                    EXPECT_EQ(v[k], i32_vals[k % (sizeof(i32_vals) / sizeof(i32_vals[0]))]);
+                    CHECK(v[k] == i32_vals[k % (sizeof(i32_vals) / sizeof(i32_vals[0]))]);
                 }
             });
         }
@@ -563,9 +561,9 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedVecBoundaries) {
                 se += num;
             }
             test_vec(VecI64Doc{}, ce, se, [&](const loia::Vec<loia::i64> &v) {
-                ASSERT_EQ(v.size(), len);
+                REQUIRE(v.size() == len);
                 for (loia::usize k = 0; k < len; ++k) {
-                    EXPECT_EQ(v[k], i64_vals[k % (sizeof(i64_vals) / sizeof(i64_vals[0]))]);
+                    CHECK(v[k] == i64_vals[k % (sizeof(i64_vals) / sizeof(i64_vals[0]))]);
                 }
             });
         }
@@ -584,9 +582,9 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedVecBoundaries) {
                 se += num;
             }
             test_vec(VecU64Doc{}, ce, se, [&](const loia::Vec<loia::u64> &v) {
-                ASSERT_EQ(v.size(), len);
+                REQUIRE(v.size() == len);
                 for (loia::usize k = 0; k < len; ++k) {
-                    EXPECT_EQ(v[k], u64_vals[k % (sizeof(u64_vals) / sizeof(u64_vals[0]))]);
+                    CHECK(v[k] == u64_vals[k % (sizeof(u64_vals) / sizeof(u64_vals[0]))]);
                 }
             });
         }
@@ -605,9 +603,9 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedVecBoundaries) {
                 se += f64_vals[k % nf].first;
             }
             test_vec(VecF64Doc{}, ce, se, [&](const loia::Vec<loia::f64> &v) {
-                ASSERT_EQ(v.size(), len);
+                REQUIRE(v.size() == len);
                 for (loia::usize k = 0; k < len; ++k) {
-                    EXPECT_EQ(bits_of(v[k]), bits_of(f64_vals[k % nf].second));
+                    CHECK(bits_of(v[k]) == bits_of(f64_vals[k % nf].second));
                 }
             });
         }
@@ -622,17 +620,17 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedVecBoundaries) {
              std::string_view(R"({"arr":[01]})"),
          }) {
         const HeapSlice buf(bad);
-        EXPECT_FALSE(loia::from_json<VecI32Doc>(buf.view()).has_value()) << bad;
-        EXPECT_FALSE(loia::from_json<VecI64Doc>(buf.view()).has_value()) << bad;
-        EXPECT_FALSE(loia::from_json<VecU64Doc>(buf.view()).has_value()) << bad;
-        EXPECT_FALSE(loia::from_json<VecF64Doc>(buf.view()).has_value()) << bad;
+        CHECK(!loia::from_json<VecI32Doc>(buf.view()).has_value(), "{}", bad);
+        CHECK(!loia::from_json<VecI64Doc>(buf.view()).has_value(), "{}", bad);
+        CHECK(!loia::from_json<VecU64Doc>(buf.view()).has_value(), "{}", bad);
+        CHECK(!loia::from_json<VecF64Doc>(buf.view()).has_value(), "{}", bad);
     }
 
-    EXPECT_FALSE(loia::from_json<VecU64Doc>(HeapSlice(R"({"arr":[-1]})").view()).has_value());
-    EXPECT_FALSE(loia::from_json<VecI32Doc>(HeapSlice(R"({"arr":[2147483648]})").view()).has_value());
-    EXPECT_FALSE(loia::from_json<VecI32Doc>(HeapSlice(R"({"arr":[1.5]})").view()).has_value());
-    EXPECT_FALSE(loia::from_json<VecI64Doc>(HeapSlice(R"({"arr":[9223372036854775808]})").view()).has_value());
-    EXPECT_FALSE(loia::from_json<VecF64Doc>(HeapSlice(R"({"arr":[1e400]})").view()).has_value());
+    CHECK(!loia::from_json<VecU64Doc>(HeapSlice(R"({"arr":[-1]})").view()).has_value());
+    CHECK(!loia::from_json<VecI32Doc>(HeapSlice(R"({"arr":[2147483648]})").view()).has_value());
+    CHECK(!loia::from_json<VecI32Doc>(HeapSlice(R"({"arr":[1.5]})").view()).has_value());
+    CHECK(!loia::from_json<VecI64Doc>(HeapSlice(R"({"arr":[9223372036854775808]})").view()).has_value());
+    CHECK(!loia::from_json<VecF64Doc>(HeapSlice(R"({"arr":[1e400]})").view()).has_value());
 
     // Vec<loia::String> (VecLoiaString): lengths 0..40 crossing SSO 15/16/17B boundaries, escapes, UTF-8, and truncations.
     for (loia::usize len = 0; len <= 40; ++len) {
@@ -668,10 +666,10 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedVecBoundaries) {
         for (const std::string &doc_str : {cjson, sjson}) {
             const HeapSlice buf(doc_str);
             const auto res = loia::from_json<VecStringDoc>(buf.view());
-            ASSERT_TRUE(res.has_value()) << "len=" << len;
-            ASSERT_EQ(res->arr.size(), len);
+            REQUIRE(res.has_value(), "len={}", len);
+            REQUIRE(res->arr.size() == len);
             for (loia::usize k = 0; k < len; ++k) {
-                EXPECT_EQ(res->arr[k].view(), loia::StrView(expected[k].data(), expected[k].size()));
+                CHECK(res->arr[k].view() == loia::StrView(expected[k].data(), expected[k].size()));
             }
         }
         if (len == 0 || len == 1 || len == 2 || len == 4 || len == 8 || len == 16 || len == 24 || len == 32 || len == 40) {
@@ -684,7 +682,7 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedVecBoundaries) {
              std::string_view(R"({"arr":["unterminated]})"),
              std::string_view(R"({"arr":["bad\x"]})"),
          }) {
-        EXPECT_FALSE(loia::from_json<VecStringDoc>(HeapSlice(bad).view()).has_value()) << bad;
+        CHECK(!loia::from_json<VecStringDoc>(HeapSlice(bad).view()).has_value(), "{}", bad);
     }
 
     // NestedObject & Optional<NestedObject> (NestedHolderDoc) across boundary string lengths and truncations.
@@ -697,37 +695,37 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedVecBoundaries) {
         for (loia::usize ws : {loia::usize{0}, loia::usize{1}, loia::usize{16}, loia::usize{33}}) {
             const HeapSlice buf(present_json + std::string(ws, ' '));
             const auto res = loia::from_json<NestedHolderDoc>(buf.view());
-            ASSERT_TRUE(res.has_value()) << "slen=" << slen << " ws=" << ws;
-            EXPECT_EQ(res->child.id, -7);
-            EXPECT_EQ(res->child.tag.view(), loia::StrView(tag_str.data(), tag_str.size()));
-            EXPECT_EQ(bits_of(res->child.score), bits_of(1.25));
-            EXPECT_TRUE(res->child.active);
-            ASSERT_TRUE(res->opt_child.has_value());
-            EXPECT_EQ(res->opt_child->id, 9);
-            EXPECT_EQ(res->opt_child->tag.view(), loia::StrView(tag_str.data(), tag_str.size()));
-            EXPECT_FALSE(res->opt_child->active);
-            EXPECT_EQ(res->label.view(), loia::StrView(lbl_str.data(), lbl_str.size()));
+            REQUIRE(res.has_value(), "slen={} ws={}", slen, ws);
+            CHECK(res->child.id == -7);
+            CHECK(res->child.tag.view() == loia::StrView(tag_str.data(), tag_str.size()));
+            CHECK(bits_of(res->child.score) == bits_of(1.25));
+            CHECK(res->child.active);
+            REQUIRE(res->opt_child.has_value());
+            CHECK(res->opt_child->id == 9);
+            CHECK(res->opt_child->tag.view() == loia::StrView(tag_str.data(), tag_str.size()));
+            CHECK(!res->opt_child->active);
+            CHECK(res->label.view() == loia::StrView(lbl_str.data(), lbl_str.size()));
         }
         expect_from_json_truncated_all_offsets<NestedHolderDoc>(present_json);
 
         const std::string null_opt_json =
             std::string(R"({"child":{"id":1,"tag":")") + tag_str + R"(","score":0,"active":false},"opt_child":null,"label":"ok"})";
         const auto null_res = loia::from_json<NestedHolderDoc>(HeapSlice(null_opt_json).view());
-        ASSERT_TRUE(null_res.has_value());
-        EXPECT_FALSE(null_res->opt_child.has_value());
+        REQUIRE(null_res.has_value());
+        CHECK(!null_res->opt_child.has_value());
         expect_from_json_truncated_all_offsets<NestedHolderDoc>(null_opt_json);
 
         const std::string absent_opt_json =
             std::string(R"({"child":{"id":2,"tag":")") + tag_str + R"(","score":2.5,"active":true},"label":"ok"})";
         const auto absent_res = loia::from_json<NestedHolderDoc>(HeapSlice(absent_opt_json).view());
-        ASSERT_TRUE(absent_res.has_value());
-        EXPECT_FALSE(absent_res->opt_child.has_value());
+        REQUIRE(absent_res.has_value());
+        CHECK(!absent_res->opt_child.has_value());
         expect_from_json_truncated_all_offsets<NestedHolderDoc>(absent_opt_json);
     }
-    EXPECT_FALSE(loia::from_json<NestedHolderDoc>(HeapSlice(R"({"child":{"id":1},"label":"x"})").view()).has_value());
-    EXPECT_FALSE(loia::from_json<NestedHolderDoc>(
-                     HeapSlice(R"({"child":{"id":1,"tag":"a","score":0,"active":true},"opt_child":{"id":1},"label":"x"})").view())
-                     .has_value());
+    CHECK(!loia::from_json<NestedHolderDoc>(HeapSlice(R"({"child":{"id":1},"label":"x"})").view()).has_value());
+    CHECK(!loia::from_json<NestedHolderDoc>(
+               HeapSlice(R"({"child":{"id":1,"tag":"a","score":0,"active":true},"opt_child":{"id":1},"label":"x"})").view())
+               .has_value());
 
     // Vec<NestedObject> (VecNestedDoc) across sizes 0..20, 24, 32, 40, compact & spaced, and truncations.
     for (loia::usize len : {loia::usize{0}, loia::usize{1}, loia::usize{2}, loia::usize{3}, loia::usize{4}, loia::usize{5}, loia::usize{6},
@@ -751,22 +749,22 @@ TEST(JsonV052BoundaryTest, ExactHeapReflectedVecBoundaries) {
         for (const std::string &doc_str : {cjson, sjson}) {
             const HeapSlice buf(doc_str);
             const auto res = loia::from_json<VecNestedDoc>(buf.view());
-            ASSERT_TRUE(res.has_value()) << "len=" << len;
-            ASSERT_EQ(res->items.size(), len);
+            REQUIRE(res.has_value(), "len={}", len);
+            REQUIRE(res->items.size() == len);
             for (loia::usize k = 0; k < len; ++k) {
-                EXPECT_EQ(res->items[k].id, static_cast<loia::i32>(k) - 5);
-                EXPECT_EQ(res->items[k].active, (k & 1) != 0);
+                CHECK(res->items[k].id == static_cast<loia::i32>(k) - 5);
+                CHECK(res->items[k].active == ((k & 1) != 0));
             }
         }
         if (len <= 4 || len == 8 || len == 16 || len == 24 || len == 40) {
             expect_from_json_truncated_all_offsets<VecNestedDoc>(cjson);
         }
     }
-    EXPECT_FALSE(loia::from_json<VecNestedDoc>(HeapSlice(R"({"items":[{"id":1,"tag":"a","score":0,"active":true},]})").view()).has_value());
-    EXPECT_FALSE(loia::from_json<VecNestedDoc>(HeapSlice(R"({"items":[{"id":1,"tag":"a"}]})").view()).has_value());
+    CHECK(!loia::from_json<VecNestedDoc>(HeapSlice(R"({"items":[{"id":1,"tag":"a","score":0,"active":true},]})").view()).has_value());
+    CHECK(!loia::from_json<VecNestedDoc>(HeapSlice(R"({"items":[{"id":1,"tag":"a"}]})").view()).has_value());
 }
 
-TEST(JsonV052BoundaryTest, ExactHeapDomParseAllLengthsAndBoundaries) {
+TEST("JsonV052BoundaryTest/ExactHeapDomParseAllLengthsAndBoundaries") {
     // 1. Lengths 1..64 bytes hitting cur + K == end and cur + K == end + 1 for K = 4, 5, 6, 8, 16, 17, 18, 20, 21, 22, 23, 24, 25, 31, 32, 33.
 
     // Strings of exact lengths 0..62 ("..." is 2..64 bytes total).
@@ -776,9 +774,9 @@ TEST(JsonV052BoundaryTest, ExactHeapDomParseAllLengthsAndBoundaries) {
         const std::string doc = std::string("\"") + inner + "\"";
         const HeapSlice buf(doc);
         const auto parsed = loia::parse_json(buf.view());
-        ASSERT_TRUE(parsed.has_value()) << "slen=" << slen;
-        ASSERT_TRUE(parsed->is_string());
-        EXPECT_EQ(parsed->str_or(), loia::StrView(inner.data(), inner.size()));
+        REQUIRE(parsed.has_value(), "slen={}", slen);
+        REQUIRE(parsed->is_string());
+        CHECK(parsed->str_or() == loia::StrView(inner.data(), inner.size()));
     }
 
     // Dense integers across exact lengths 1..64 (using integer digits + trailing spaces or dense arrays).
@@ -789,14 +787,14 @@ TEST(JsonV052BoundaryTest, ExactHeapDomParseAllLengthsAndBoundaries) {
             const std::string sub = num.substr(0, total_len);
             const HeapSlice buf(sub);
             const auto parsed = loia::parse_json(buf.view());
-            ASSERT_TRUE(parsed.has_value()) << "total_len=" << total_len;
-            EXPECT_TRUE(parsed->is_int() || parsed->is_uint());
+            REQUIRE(parsed.has_value(), "total_len={}", total_len);
+            CHECK((parsed->is_int() || parsed->is_uint()));
         } else {
             const std::string padded = num + std::string(total_len - num.size(), ' ');
             const HeapSlice buf(padded);
             const auto parsed = loia::parse_json(buf.view());
-            ASSERT_TRUE(parsed.has_value()) << "total_len=" << total_len;
-            EXPECT_EQ(parsed->i64_or(), 1234567890123456789LL);
+            REQUIRE(parsed.has_value(), "total_len={}", total_len);
+            CHECK(parsed->i64_or() == 1234567890123456789LL);
         }
 
         // Dense float padded to exact total_len (with trailing fractional digits for lengths >= 3).
@@ -807,10 +805,10 @@ TEST(JsonV052BoundaryTest, ExactHeapDomParseAllLengthsAndBoundaries) {
             }
             const HeapSlice fbuf(fstr);
             const auto fparsed = loia::parse_json(fbuf.view());
-            ASSERT_TRUE(fparsed.has_value()) << "total_len=" << total_len << " fstr=" << fstr;
+            REQUIRE(fparsed.has_value(), "total_len={} fstr={}", total_len, fstr);
             double ref = 0.0;
-            ASSERT_EQ(std::from_chars(fstr.data(), fstr.data() + fstr.size(), ref).ec, std::errc{});
-            EXPECT_EQ(bits_of(fparsed->f64_or()), bits_of(ref));
+            REQUIRE(std::from_chars(fstr.data(), fstr.data() + fstr.size(), ref).ec == std::errc{});
+            CHECK(bits_of(fparsed->f64_or()) == bits_of(ref));
         }
     }
 
@@ -824,7 +822,7 @@ TEST(JsonV052BoundaryTest, ExactHeapDomParseAllLengthsAndBoundaries) {
     for (const std::string &sample : dom_samples) {
         const HeapSlice exact(sample);
         const auto parsed = loia::parse_json(exact.view());
-        ASSERT_TRUE(parsed.has_value()) << sample;
+        REQUIRE(parsed.has_value(), "{}", sample);
         expect_parse_dom_truncated_all_offsets(sample);
     }
 
@@ -833,18 +831,18 @@ TEST(JsonV052BoundaryTest, ExactHeapDomParseAllLengthsAndBoundaries) {
         const std::string big_int = "123456789012345678901234567890";
         const HeapSlice buf(big_int);
         const auto parsed = loia::parse_json(buf.view());
-        ASSERT_TRUE(parsed.has_value());
-        ASSERT_TRUE(parsed->is_double());
+        REQUIRE(parsed.has_value());
+        REQUIRE(parsed->is_double());
         double ref = 0.0;
-        ASSERT_EQ(std::from_chars(big_int.data(), big_int.data() + big_int.size(), ref).ec, std::errc{});
-        EXPECT_EQ(bits_of(parsed->f64_or()), bits_of(ref));
+        REQUIRE(std::from_chars(big_int.data(), big_int.data() + big_int.size(), ref).ec == std::errc{});
+        CHECK(bits_of(parsed->f64_or()) == bits_of(ref));
         expect_parse_dom_truncated_all_offsets(std::string("[") + big_int + "]");
     }
 }
 
 // --- 2. read_f64 invariants: rounding modes, SWAR fractional boundaries, clamped exponents ---
 
-TEST(JsonV052FloatReadTest, RoundingModeSwarFractionalAndClampedExponents) {
+TEST("JsonV052FloatReadTest/RoundingModeSwarFractionalAndClampedExponents", loia::test::Serial) {
     const int saved_round = std::fegetround();
     const auto restore_round = loia::make_defer([saved_round]() noexcept { (void) std::fesetround(saved_round); });
 
@@ -876,30 +874,30 @@ TEST(JsonV052FloatReadTest, RoundingModeSwarFractionalAndClampedExponents) {
     const int modes[] = {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO};
 
     for (const char *s : rounding_inputs) {
-        ASSERT_EQ(std::fesetround(FE_TONEAREST), 0);
+        REQUIRE(std::fesetround(FE_TONEAREST) == 0);
         const std::string_view sv(s);
         double ref = 0.0;
-        ASSERT_EQ(std::from_chars(sv.data(), sv.data() + sv.size(), ref).ec, std::errc{}) << s;
+        REQUIRE(std::from_chars(sv.data(), sv.data() + sv.size(), ref).ec == std::errc{}, "{}", s);
         const loia::u64 ref_bits = bits_of(ref);
 
         const HeapSlice raw_buf(sv);
         const HeapSlice obj_buf(std::string("{\"v\":") + std::string(sv) + "}");
 
         for (int mode : modes) {
-            ASSERT_EQ(std::fesetround(mode), 0);
+            REQUIRE(std::fesetround(mode) == 0);
 
             loia::JsonReader r(raw_buf.view());
             loia::f64 got = 0.0;
-            ASSERT_TRUE(r.read_f64(got) && r.expect_eof()) << s << " mode=" << mode;
-            EXPECT_EQ(bits_of(got), ref_bits) << s << " mode=" << mode;
+            REQUIRE((r.read_f64(got) && r.expect_eof()), "{} mode={}", s, mode);
+            CHECK(bits_of(got) == ref_bits, "{} mode={}", s, mode);
 
             const auto dom = loia::parse_json(raw_buf.view());
-            ASSERT_TRUE(dom.has_value()) << s << " mode=" << mode;
-            EXPECT_EQ(bits_of(dom->f64_or()), ref_bits) << s << " mode=" << mode;
+            REQUIRE(dom.has_value(), "{} mode={}", s, mode);
+            CHECK(bits_of(dom->f64_or()) == ref_bits, "{} mode={}", s, mode);
 
             const auto refl = loia::from_json<F64Only>(obj_buf.view());
-            ASSERT_TRUE(refl.has_value()) << s << " mode=" << mode;
-            EXPECT_EQ(bits_of(refl->v), ref_bits) << s << " mode=" << mode;
+            REQUIRE(refl.has_value(), "{} mode={}", s, mode);
+            CHECK(bits_of(refl->v) == ref_bits, "{} mode={}", s, mode);
         }
     }
     (void) std::fesetround(saved_round);
@@ -921,17 +919,17 @@ TEST(JsonV052FloatReadTest, RoundingModeSwarFractionalAndClampedExponents) {
         };
         for (const std::string &lit : inputs) {
             double ref = 0.0;
-            ASSERT_EQ(std::from_chars(lit.data(), lit.data() + lit.size(), ref).ec, std::errc{}) << lit;
+            REQUIRE(std::from_chars(lit.data(), lit.data() + lit.size(), ref).ec == std::errc{}, "{}", lit);
             const HeapSlice buf(lit);
             loia::JsonReader r(buf.view());
             loia::f64 got = 0.0;
-            ASSERT_TRUE(r.read_f64(got) && r.expect_eof()) << lit;
-            EXPECT_EQ(bits_of(got), bits_of(ref)) << lit;
+            REQUIRE((r.read_f64(got) && r.expect_eof()), "{}", lit);
+            CHECK(bits_of(got) == bits_of(ref), "{}", lit);
 
             const HeapSlice obj_buf(std::string("{\"v\":") + lit + "}");
             const auto refl = loia::from_json<F64Only>(obj_buf.view());
-            ASSERT_TRUE(refl.has_value()) << lit;
-            EXPECT_EQ(bits_of(refl->v), bits_of(ref)) << lit;
+            REQUIRE(refl.has_value(), "{}", lit);
+            CHECK(bits_of(refl->v) == bits_of(ref), "{}", lit);
         }
     }
 
@@ -939,12 +937,12 @@ TEST(JsonV052FloatReadTest, RoundingModeSwarFractionalAndClampedExponents) {
     for (loia::usize pad_digits = 0; pad_digits <= 16; ++pad_digits) {
         const std::string lit = std::string("12345678.90123456") + std::string(pad_digits, '7') + "e+2";
         double ref = 0.0;
-        ASSERT_EQ(std::from_chars(lit.data(), lit.data() + lit.size(), ref).ec, std::errc{}) << lit;
+        REQUIRE(std::from_chars(lit.data(), lit.data() + lit.size(), ref).ec == std::errc{}, "{}", lit);
         const HeapSlice buf(lit);
         loia::JsonReader r(buf.view());
         loia::f64 got = 0.0;
-        ASSERT_TRUE(r.read_f64(got) && r.expect_eof()) << lit;
-        EXPECT_EQ(bits_of(got), bits_of(ref)) << lit;
+        REQUIRE((r.read_f64(got) && r.expect_eof()), "{}", lit);
+        CHECK(bits_of(got) == bits_of(ref), "{}", lit);
         expect_from_json_truncated_all_offsets<F64Only>(std::string("{\"v\":") + lit + "}");
     }
 
@@ -956,8 +954,8 @@ TEST(JsonV052FloatReadTest, RoundingModeSwarFractionalAndClampedExponents) {
         const HeapSlice buf(s);
         loia::JsonReader r(buf.view());
         loia::f64 got = 0.0;
-        ASSERT_TRUE(r.read_f64(got) && r.expect_eof());
-        EXPECT_EQ(bits_of(got), bits_of(0.1));
+        REQUIRE((r.read_f64(got) && r.expect_eof()));
+        CHECK(bits_of(got) == bits_of(0.1));
     }
     {
         std::string s = "-0.";
@@ -966,8 +964,8 @@ TEST(JsonV052FloatReadTest, RoundingModeSwarFractionalAndClampedExponents) {
         const HeapSlice buf(s);
         loia::JsonReader r(buf.view());
         loia::f64 got = 0.0;
-        ASSERT_TRUE(r.read_f64(got) && r.expect_eof());
-        EXPECT_EQ(bits_of(got), bits_of(-0.1));
+        REQUIRE((r.read_f64(got) && r.expect_eof()));
+        CHECK(bits_of(got) == bits_of(-0.1));
     }
     {
         std::string s = "1";
@@ -976,8 +974,8 @@ TEST(JsonV052FloatReadTest, RoundingModeSwarFractionalAndClampedExponents) {
         const HeapSlice buf(s);
         loia::JsonReader r(buf.view());
         loia::f64 got = 0.0;
-        ASSERT_TRUE(r.read_f64(got) && r.expect_eof());
-        EXPECT_EQ(bits_of(got), bits_of(0.1));
+        REQUIRE((r.read_f64(got) && r.expect_eof()));
+        CHECK(bits_of(got) == bits_of(0.1));
     }
     {
         std::string s = "-0.";
@@ -986,8 +984,8 @@ TEST(JsonV052FloatReadTest, RoundingModeSwarFractionalAndClampedExponents) {
         const HeapSlice buf(s);
         loia::JsonReader r(buf.view());
         loia::f64 got = 0.0;
-        ASSERT_TRUE(r.read_f64(got) && r.expect_eof());
-        EXPECT_EQ(bits_of(got), bits_of(-0.0));
+        REQUIRE((r.read_f64(got) && r.expect_eof()));
+        CHECK(bits_of(got) == bits_of(-0.0));
     }
     {
         std::string s = "0.";
@@ -996,14 +994,14 @@ TEST(JsonV052FloatReadTest, RoundingModeSwarFractionalAndClampedExponents) {
         const HeapSlice buf(s);
         loia::JsonReader r(buf.view());
         loia::f64 got = 0.0;
-        EXPECT_FALSE(r.read_f64(got));
-        EXPECT_EQ(r.error().code, loia::JsonErrorCode::NumberOutOfRange);
+        CHECK(!r.read_f64(got));
+        CHECK(r.error().code == loia::JsonErrorCode::NumberOutOfRange);
     }
 }
 
 // --- 3. Float-to-string parity vs std::to_chars(..., general) ---
 
-TEST(JsonV052FloatWriteTest, ParityWithToCharsGeneralAndRoundTrip) {
+TEST("JsonV052FloatWriteTest/ParityWithToCharsGeneralAndRoundTrip") {
     loia::JsonWriter w;
     char std_buf[64];
 
@@ -1013,31 +1011,31 @@ TEST(JsonV052FloatWriteTest, ParityWithToCharsGeneralAndRoundTrip) {
         const loia::StrView got = w.view();
 
         const auto tc = std::to_chars(std_buf, std_buf + sizeof(std_buf), d, std::chars_format::general);
-        ASSERT_EQ(tc.ec, std::errc{});
+        REQUIRE(tc.ec == std::errc{});
         const loia::StrView expected(std_buf, static_cast<loia::usize>(tc.ptr - std_buf));
-        ASSERT_EQ(got, expected) << "bits=0x" << std::hex << bits_of(d) << " got=" << std::string(got.data(), got.size())
-                                 << " expected=" << std::string(expected.data(), expected.size());
+        REQUIRE(got == expected, "bits=0x{:x} got={} expected={}", bits_of(d), std::string(got.data(), got.size()),
+                std::string(expected.data(), expected.size()));
 
         // Round-trip via JsonReader::read_f64 (exact bit equality for all finite doubles including -0.0).
         loia::JsonReader r(got);
         loia::f64 r_val = 0.0;
-        ASSERT_TRUE(r.read_f64(r_val) && r.expect_eof()) << std::string(got.data(), got.size());
-        ASSERT_EQ(bits_of(r_val), bits_of(d)) << std::string(got.data(), got.size());
+        REQUIRE((r.read_f64(r_val) && r.expect_eof()), "{}", std::string(got.data(), got.size()));
+        REQUIRE(bits_of(r_val) == bits_of(d), "{}", std::string(got.data(), got.size()));
 
         // Round-trip through parse_json (exact bit equality for all finite non-zero doubles).
         const auto dom = loia::parse_json(got);
-        ASSERT_TRUE(dom.has_value()) << std::string(got.data(), got.size());
+        REQUIRE(dom.has_value(), "{}", std::string(got.data(), got.size()));
         const loia::Optional<loia::f64> rt = dom->try_f64();
-        ASSERT_TRUE(rt.has_value());
+        REQUIRE(rt.has_value());
         if (d != 0.0) {
-            ASSERT_EQ(bits_of(*rt), bits_of(d)) << std::string(got.data(), got.size());
+            REQUIRE(bits_of(*rt) == bits_of(d), "{}", std::string(got.data(), got.size()));
         } else {
-            ASSERT_EQ(*rt, 0.0);
+            REQUIRE(*rt == 0.0);
         }
 
         if (check_dom_dump) {
             const loia::String dumped = loia::dump_json(loia::Json(d));
-            ASSERT_EQ(dumped.view(), expected);
+            REQUIRE(dumped.view() == expected);
         }
     };
 
@@ -1089,10 +1087,10 @@ TEST(JsonV052FloatWriteTest, ParityWithToCharsGeneralAndRoundTrip) {
     for (int e = -308; e <= 308; ++e) {
         char lit[32];
         const int n = std::snprintf(lit, sizeof(lit), "1e%d", e);
-        ASSERT_GT(n, 0);
+        REQUIRE(n > 0);
         double d = 0.0;
         const auto fc = std::from_chars(lit, lit + n, d);
-        ASSERT_EQ(fc.ec, std::errc{}) << lit;
+        REQUIRE(fc.ec == std::errc{}, "{}", lit);
         check_value(d, true);
         check_value(-d, true);
     }
@@ -1128,26 +1126,26 @@ TEST(JsonV052FloatWriteTest, ParityWithToCharsGeneralAndRoundTrip) {
          }) {
         w.clear();
         w.write_f64(nf);
-        EXPECT_EQ(w.view(), "null");
-        EXPECT_EQ(loia::dump_json(loia::Json(nf)), "null");
+        CHECK(w.view() == "null");
+        CHECK(loia::dump_json(loia::Json(nf)) == "null");
     }
 }
 
 // --- 4. DOM pretty-write, sorting, escape-drain & JsonWriter::view() const tests ---
 
-TEST(JsonV052WriterTest, DomPrettyWriteSortEscapesAndViewConst) {
+TEST("JsonV052WriterTest/DomPrettyWriteSortEscapesAndViewConst") {
     // 1. Empty [] and {} across indent = -1, 0, 1, 2, 4.
     for (int ind : {-1, 0, 1, 2, 4}) {
         const loia::JsonWriteOptions opts{.indent = ind};
-        EXPECT_EQ(loia::dump_json(loia::Json(loia::JsonArray{}), opts), "[]");
-        EXPECT_EQ(loia::dump_json(loia::Json(loia::JsonObject{}), opts), "{}");
+        CHECK(loia::dump_json(loia::Json(loia::JsonArray{}), opts) == "[]");
+        CHECK(loia::dump_json(loia::Json(loia::JsonObject{}), opts) == "{}");
 
         loia::JsonWriter w(opts);
         w.write_dom(loia::Json(loia::JsonArray{}));
-        EXPECT_EQ(w.view(), "[]");
+        CHECK(w.view() == "[]");
         w.clear();
         w.write_dom(loia::Json(loia::JsonObject{}));
-        EXPECT_EQ(w.view(), "{}");
+        CHECK(w.view() == "{}");
     }
 
     // 2. Pretty-print layout + sort_keys across indent = 0, 1, 2, 4.
@@ -1174,31 +1172,31 @@ TEST(JsonV052WriterTest, DomPrettyWriteSortEscapesAndViewConst) {
             loia::JsonWriter w(opts);
             w.write_dom(doc);
             const loia::JsonWriter &cw = w;
-            EXPECT_EQ(cw.view(), out.view());
-            EXPECT_EQ(w.take(), out);
+            CHECK(cw.view() == out.view());
+            CHECK(w.take() == out);
 
             const auto reparsed = loia::parse_json(out.view());
-            ASSERT_TRUE(reparsed.has_value()) << "indent=" << ind << " sort=" << sort_keys;
-            EXPECT_EQ(*reparsed, doc);
+            REQUIRE(reparsed.has_value(), "indent={} sort={}", ind, sort_keys);
+            CHECK(*reparsed == doc);
 
             if (sort_keys) {
                 const loia::Optional<loia::usize> p_alpha = out.view().find("\"alpha\"");
                 const loia::Optional<loia::usize> p_zeta = out.view().find("\"zeta\"");
-                ASSERT_TRUE(p_alpha.has_value());
-                ASSERT_TRUE(p_zeta.has_value());
-                EXPECT_LT(*p_alpha, *p_zeta);
+                REQUIRE(p_alpha.has_value());
+                REQUIRE(p_zeta.has_value());
+                CHECK(*p_alpha < *p_zeta);
 
                 const loia::Optional<loia::usize> p_a = out.view().find("\"a\"");
                 const loia::Optional<loia::usize> p_z = out.view().find("\"z\"");
-                ASSERT_TRUE(p_a.has_value());
-                ASSERT_TRUE(p_z.has_value());
-                EXPECT_LT(*p_a, *p_z);
+                REQUIRE(p_a.has_value());
+                REQUIRE(p_z.has_value());
+                CHECK(*p_a < *p_z);
             } else {
                 const loia::Optional<loia::usize> p_zeta = out.view().find("\"zeta\"");
                 const loia::Optional<loia::usize> p_alpha = out.view().find("\"alpha\"");
-                ASSERT_TRUE(p_zeta.has_value());
-                ASSERT_TRUE(p_alpha.has_value());
-                EXPECT_LT(*p_zeta, *p_alpha);
+                REQUIRE(p_zeta.has_value());
+                REQUIRE(p_alpha.has_value());
+                CHECK(*p_zeta < *p_alpha);
             }
         }
     }
@@ -1209,8 +1207,8 @@ TEST(JsonV052WriterTest, DomPrettyWriteSortEscapesAndViewConst) {
         simple.push_back("b", 1);
         simple.push_back("a", loia::JsonArray{});
         const loia::Json sj(simple);
-        EXPECT_EQ(loia::dump_json(sj, loia::JsonWriteOptions{.indent = 0, .sort_keys = true}), "{\n\"a\": [],\n\"b\": 1\n}");
-        EXPECT_EQ(loia::dump_json(sj, loia::JsonWriteOptions{.indent = 2, .sort_keys = true}), "{\n  \"a\": [],\n  \"b\": 1\n}");
+        CHECK(loia::dump_json(sj, loia::JsonWriteOptions{.indent = 0, .sort_keys = true}) == "{\n\"a\": [],\n\"b\": 1\n}");
+        CHECK(loia::dump_json(sj, loia::JsonWriteOptions{.indent = 2, .sort_keys = true}) == "{\n  \"a\": [],\n  \"b\": 1\n}");
     }
 
     // 3. Escape options: escape_slash, escape_del, repair_invalid_utf8 across alignment offsets 0..33.
@@ -1223,11 +1221,11 @@ TEST(JsonV052WriterTest, DomPrettyWriteSortEscapesAndViewConst) {
             const loia::Json j(loia::StrView(s.data(), s.size()));
             const loia::String no_slash = loia::dump_json(j, loia::JsonWriteOptions{.escape_slash = false});
             const loia::String with_slash = loia::dump_json(j, loia::JsonWriteOptions{.escape_slash = true});
-            EXPECT_EQ(no_slash.view(), loia::StrView((std::string("\"") + s + "\"").data(), s.size() + 2));
-            EXPECT_TRUE(with_slash.view().find("\\/").has_value());
+            CHECK(no_slash.view() == loia::StrView((std::string("\"") + s + "\"").data(), s.size() + 2));
+            CHECK(with_slash.view().find("\\/").has_value());
             const auto rt = loia::parse_json(with_slash.view());
-            ASSERT_TRUE(rt.has_value());
-            EXPECT_EQ(rt->str_or(), loia::StrView(s.data(), s.size()));
+            REQUIRE(rt.has_value());
+            CHECK(rt->str_or() == loia::StrView(s.data(), s.size()));
         }
 
         // DEL (0x7F) escaping.
@@ -1236,12 +1234,12 @@ TEST(JsonV052WriterTest, DomPrettyWriteSortEscapesAndViewConst) {
             const loia::Json j(loia::StrView(s.data(), s.size()));
             const loia::String raw_del = loia::dump_json(j, loia::JsonWriteOptions{.escape_del = false});
             const loia::String esc_del = loia::dump_json(j, loia::JsonWriteOptions{.escape_del = true});
-            EXPECT_TRUE(raw_del.view().find('\x7f').has_value());
-            EXPECT_FALSE(esc_del.view().find('\x7f').has_value());
-            EXPECT_TRUE(esc_del.view().find("\\u007f").has_value());
+            CHECK(raw_del.view().find('\x7f').has_value());
+            CHECK(!esc_del.view().find('\x7f').has_value());
+            CHECK(esc_del.view().find("\\u007f").has_value());
             const auto rt = loia::parse_json(esc_del.view());
-            ASSERT_TRUE(rt.has_value());
-            EXPECT_EQ(rt->str_or(), loia::StrView(s.data(), s.size()));
+            REQUIRE(rt.has_value());
+            CHECK(rt->str_or() == loia::StrView(s.data(), s.size()));
         }
 
         // Invalid UTF-8 repair vs passthrough.
@@ -1250,10 +1248,10 @@ TEST(JsonV052WriterTest, DomPrettyWriteSortEscapesAndViewConst) {
             const loia::Json j(loia::StrView(s.data(), s.size()));
             const loia::String repaired = loia::dump_json(j, loia::JsonWriteOptions{.repair_invalid_utf8 = true});
             const loia::String raw = loia::dump_json(j, loia::JsonWriteOptions{.repair_invalid_utf8 = false});
-            EXPECT_TRUE(loia::is_valid_utf8(repaired.view()));
-            EXPECT_TRUE(repaired.view().find("\xEF\xBF\xBD\xEF\xBF\xBD").has_value());
-            EXPECT_FALSE(loia::is_valid_utf8(raw.view()));
-            EXPECT_TRUE(raw.view().find('\xFF').has_value());
+            CHECK(loia::is_valid_utf8(repaired.view()));
+            CHECK(repaired.view().find("\xEF\xBF\xBD\xEF\xBF\xBD").has_value());
+            CHECK(!loia::is_valid_utf8(raw.view()));
+            CHECK(raw.view().find('\xFF').has_value());
         }
     }
 
@@ -1267,8 +1265,8 @@ TEST(JsonV052WriterTest, DomPrettyWriteSortEscapesAndViewConst) {
                 const loia::JsonWriteOptions opts{.escape_slash = esc_slash, .escape_del = esc_del};
                 const loia::String dumped = loia::dump_json(j, opts);
                 const auto parsed = loia::parse_json(dumped.view());
-                ASSERT_TRUE(parsed.has_value()) << "lead=" << lead;
-                EXPECT_EQ(parsed->str_or(), loia::StrView(full.data(), full.size()));
+                REQUIRE(parsed.has_value(), "lead={}", lead);
+                CHECK(parsed->str_or() == loia::StrView(full.data(), full.size()));
             }
         }
     }
@@ -1290,8 +1288,8 @@ TEST(JsonV052WriterTest, DomPrettyWriteSortEscapesAndViewConst) {
         for (int ind : {-1, 0, 2}) {
             const loia::String out = loia::dump_json(deep, loia::JsonWriteOptions{.indent = ind});
             const auto reparsed = loia::parse_json(out.view());
-            ASSERT_TRUE(reparsed.has_value()) << "indent=" << ind;
-            EXPECT_EQ(*reparsed, deep);
+            REQUIRE(reparsed.has_value(), "indent={}", ind);
+            CHECK(*reparsed == deep);
         }
     }
 
@@ -1304,10 +1302,10 @@ TEST(JsonV052WriterTest, DomPrettyWriteSortEscapesAndViewConst) {
         }
         const loia::Json big_dom(loia::StrView(big_ascii.data(), big_ascii.size()));
         const loia::String big_out = loia::dump_json(big_dom);
-        EXPECT_EQ(big_out.size(), kOneMiB + 2);
+        CHECK(big_out.size() == kOneMiB + 2);
         const auto big_parsed = loia::parse_json(big_out.view());
-        ASSERT_TRUE(big_parsed.has_value());
-        EXPECT_EQ(big_parsed->str_or(), loia::StrView(big_ascii.data(), big_ascii.size()));
+        REQUIRE(big_parsed.has_value());
+        CHECK(big_parsed->str_or() == loia::StrView(big_ascii.data(), big_ascii.size()));
 
         std::string big_esc = big_ascii;
         for (loia::usize i = 13; i < kOneMiB; i += 257) {
@@ -1317,8 +1315,8 @@ TEST(JsonV052WriterTest, DomPrettyWriteSortEscapesAndViewConst) {
         const loia::Json esc_dom(loia::StrView(big_esc.data(), big_esc.size()));
         const loia::String esc_out = loia::dump_json(esc_dom);
         const auto esc_parsed = loia::parse_json(esc_out.view());
-        ASSERT_TRUE(esc_parsed.has_value());
-        EXPECT_EQ(esc_parsed->str_or(), loia::StrView(big_esc.data(), big_esc.size()));
+        REQUIRE(esc_parsed.has_value());
+        CHECK(esc_parsed->str_or() == loia::StrView(big_esc.data(), big_esc.size()));
     }
 
     // 7. JsonWriter::view() const invariance across operations & concurrent const reads.
@@ -1328,8 +1326,8 @@ TEST(JsonV052WriterTest, DomPrettyWriteSortEscapesAndViewConst) {
         const loia::JsonWriter &cw = w;
         const loia::StrView v1 = cw.view();
         const loia::StrView v2 = cw.view();
-        EXPECT_EQ(v1, v2);
-        EXPECT_EQ(v1.data(), v2.data());
+        CHECK(v1 == v2);
+        CHECK(v1.data() == v2.data());
 
         loia::String t1_out;
         loia::String t2_out;
@@ -1337,15 +1335,15 @@ TEST(JsonV052WriterTest, DomPrettyWriteSortEscapesAndViewConst) {
         loia::Thread t2([&]() { t2_out = loia::String(cw.view()); });
         t1.join();
         t2.join();
-        EXPECT_EQ(t1_out.view(), v1);
-        EXPECT_EQ(t2_out.view(), v1);
+        CHECK(t1_out.view() == v1);
+        CHECK(t2_out.view() == v1);
 
         const loia::String taken = w.take();
-        EXPECT_EQ(taken.view(), t1_out.view());
+        CHECK(taken.view() == t1_out.view());
     }
 }
 
-TEST(JsonV052WriterTest, SkewedDomPreReserveBounded) {
+TEST("JsonV052WriterTest/SkewedDomPreReserveBounded") {
     constexpr loia::usize kCapCeiling = loia::usize{8} << 20;
 
     // 1. [1 MiB ASCII string, null * 4095]: speculative pre-reserve must not extrapolate 1 MiB * 4096 to 4 GiB.
@@ -1361,16 +1359,16 @@ TEST(JsonV052WriterTest, SkewedDomPreReserveBounded) {
         const loia::Json doc(loia::move(arr));
 
         const loia::String compact = loia::dump_json(doc);
-        EXPECT_LE(compact.capacity(), kCapCeiling);
+        CHECK(compact.capacity() <= kCapCeiling);
         const loia::usize expected_compact_len = 1u + (kOneMiB + 2u) + kNulls * 5u + 1u;
-        EXPECT_EQ(compact.size(), expected_compact_len);
-        EXPECT_TRUE(compact.view().starts_with("[\"AAAA"));
-        EXPECT_TRUE(compact.view().ends_with(",null,null]"));
+        CHECK(compact.size() == expected_compact_len);
+        CHECK(compact.view().starts_with("[\"AAAA"));
+        CHECK(compact.view().ends_with(",null,null]"));
 
         const loia::String pretty = loia::dump_json(doc, loia::JsonWriteOptions{.indent = 2});
-        EXPECT_LE(pretty.capacity(), kCapCeiling);
-        EXPECT_TRUE(pretty.view().starts_with("[\n  \"AAAA"));
-        EXPECT_TRUE(pretty.view().ends_with(",\n  null\n]"));
+        CHECK(pretty.capacity() <= kCapCeiling);
+        CHECK(pretty.view().starts_with("[\n  \"AAAA"));
+        CHECK(pretty.view().ends_with(",\n  null\n]"));
     }
 
     // 2. [10k-elem subarray starting with 10 KiB string (+ 9999 nulls), [] * 4095].
@@ -1395,17 +1393,17 @@ TEST(JsonV052WriterTest, SkewedDomPreReserveBounded) {
         const loia::Json doc(loia::move(outer));
 
         const loia::String compact = loia::dump_json(doc);
-        EXPECT_LE(compact.capacity(), kCapCeiling);
+        CHECK(compact.capacity() <= kCapCeiling);
         const loia::usize expected_sub_len = 1u + (kTenKiB + 2u) + kSubNulls * 5u + 1u;
         const loia::usize expected_compact_len = 1u + expected_sub_len + kEmptyArrs * 3u + 1u;
-        EXPECT_EQ(compact.size(), expected_compact_len);
-        EXPECT_TRUE(compact.view().starts_with("[[\"BBBB"));
-        EXPECT_TRUE(compact.view().ends_with(",[],[]]"));
+        CHECK(compact.size() == expected_compact_len);
+        CHECK(compact.view().starts_with("[[\"BBBB"));
+        CHECK(compact.view().ends_with(",[],[]]"));
 
         const loia::String pretty = loia::dump_json(doc, loia::JsonWriteOptions{.indent = 2});
-        EXPECT_LE(pretty.capacity(), kCapCeiling);
-        EXPECT_TRUE(pretty.view().starts_with("[\n  [\n    \"BBBB"));
-        EXPECT_TRUE(pretty.view().ends_with(",\n  []\n]"));
+        CHECK(pretty.capacity() <= kCapCeiling);
+        CHECK(pretty.view().starts_with("[\n  [\n    \"BBBB"));
+        CHECK(pretty.view().ends_with(",\n  []\n]"));
     }
 }
 

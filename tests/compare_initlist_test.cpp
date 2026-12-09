@@ -1,4 +1,4 @@
-// Include loia wrappers BEFORE STL/gtest headers to verify coexistence in
+// Include loia wrappers BEFORE STL/loia-test headers to verify coexistence in
 // loia-first order (and cross-TU linking against compare_initlist_tu2.cpp).
 #include <compare>
 #include <initializer_list>
@@ -8,10 +8,10 @@
 #include <variant>
 #include <vector>
 
-#include <gtest/gtest.h>
 #include <loia/compare.h>
 #include <loia/initializer_list.h>
 #include <loia/limits.h>
+#include <loia/test.h>
 #include <loia/traits.h>
 
 namespace loia_compare_link_test {
@@ -96,71 +96,71 @@ consteval int eval_init_bag() {
 
 static_assert(eval_init_bag() == 123);
 
-TEST(CompareInitList, CrossTuOrderingAndNanRuntime) {
+TEST("CompareInitList/CrossTuOrderingAndNanRuntime") {
     using namespace loia_compare_link_test;
 
     const Record a{1, 2};
     const Record b{1, 5};
     const Record c{1, 2};
 
-    EXPECT_TRUE((a <=> b) < 0);
-    EXPECT_TRUE((b <=> a) > 0);
-    EXPECT_TRUE((a <=> c) == 0);
-    EXPECT_TRUE(a < b);
-    EXPECT_TRUE(b > a);
-    EXPECT_TRUE(a <= c);
-    EXPECT_TRUE(a >= c);
-    EXPECT_TRUE(a == c);
-    EXPECT_TRUE(a != b);
+    CHECK(((a <=> b) < 0));
+    CHECK(((b <=> a) > 0));
+    CHECK(((a <=> c) == 0));
+    CHECK(a < b);
+    CHECK(b > a);
+    CHECK(a <= c);
+    CHECK(a >= c);
+    CHECK(a == c);
+    CHECK(a != b);
 
-    EXPECT_TRUE(compare_records(a, b) < 0);
-    EXPECT_TRUE(accept_strong_equal(std::strong_ordering::equal));
-    EXPECT_FALSE(accept_strong_equal(std::strong_ordering::less));
+    CHECK((compare_records(a, b) < 0));
+    CHECK(accept_strong_equal(std::strong_ordering::equal));
+    CHECK(!accept_strong_equal(std::strong_ordering::less));
 
     const float nan = loia::quiet_nan<float>();
     const loia::PartialOrdering nan_ord = compare_floats(nan, 1.0f);
-    EXPECT_TRUE(nan_ord == std::partial_ordering::unordered);
-    EXPECT_FALSE(nan_ord < 0);
-    EXPECT_FALSE(nan_ord > 0);
-    EXPECT_FALSE(nan_ord == 0);
-    EXPECT_TRUE(accept_partial_unordered(nan_ord));
-    EXPECT_TRUE(accept_partial_unordered(std::partial_ordering::unordered));
-    EXPECT_FALSE(accept_partial_unordered(std::partial_ordering::equivalent));
+    CHECK(nan_ord == std::partial_ordering::unordered);
+    CHECK(!(nan_ord < 0));
+    CHECK(!(nan_ord > 0));
+    CHECK(!(nan_ord == 0));
+    CHECK(accept_partial_unordered(nan_ord));
+    CHECK(accept_partial_unordered(std::partial_ordering::unordered));
+    CHECK(!accept_partial_unordered(std::partial_ordering::equivalent));
 }
 
-TEST(CompareInitList, CrossTuInitListAndStlCoexistence) {
+TEST("CompareInitList/CrossTuInitListAndStlCoexistence") {
     using namespace loia_compare_link_test;
 
-    EXPECT_EQ(sum_init_list({}), 0);
-    EXPECT_EQ(sum_init_list({1, 2, 3, 4}), 10);
+    CHECK(sum_init_list({}) == 0);
+    CHECK(sum_init_list({1, 2, 3, 4}) == 10);
 
     const std::initializer_list<int> std_il = {10, 20, 30};
-    EXPECT_EQ(sum_init_list(std_il), 60);
+    CHECK(sum_init_list(std_il) == 60);
 
     const auto deduced = {2, 4, 6};
     static_assert(loia::SameAs<decltype(deduced), const loia::InitList<int>>);
-    EXPECT_EQ(sum_init_list(deduced), 12);
+    CHECK(sum_init_list(deduced) == 12);
 
     // Verify STL three-way comparisons and common_comparison_category_t coexist cleanly.
     const std::string s1 = "alpha";
     const std::string s2 = "beta";
-    EXPECT_TRUE((s1 <=> s2) < 0);
+    CHECK(((s1 <=> s2) < 0));
 
     const std::vector<int> v1{1, 2, 3};
     const std::vector<int> v2{1, 2, 4};
-    EXPECT_TRUE((v1 <=> v2) < 0);
+    CHECK(((v1 <=> v2) < 0));
 
     const std::tuple<int, float> t1{1, 2.0f};
     const std::tuple<int, float> t2{1, 3.0f};
-    EXPECT_TRUE((t1 <=> t2) < 0);
+    CHECK(((t1 <=> t2) < 0));
 
     const std::optional<int> o1 = 1;
     const std::optional<int> o2 = 2;
-    EXPECT_TRUE((o1 <=> o2) < 0);
+    CHECK(((o1 <=> o2) < 0));
 
     const std::variant<int, float> var1 = 1;
     const std::variant<int, float> var2 = 2;
-    EXPECT_TRUE((var1 <=> var2) < 0);
+    CHECK(((var1 <=> var2) < 0));
 
     static_assert(loia::SameAs<std::common_comparison_category_t<loia::StrongOrdering, loia::PartialOrdering>, std::partial_ordering>);
 }

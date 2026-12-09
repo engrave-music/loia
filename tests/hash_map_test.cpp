@@ -1,20 +1,18 @@
 #include <loia/hash_map.h>
 
-#include <cstdint>
 #include <iterator>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
-#include <utility>
 #include <vector>
 
-#include <gtest/gtest.h>
 #include <loia/box.h>
 #include <loia/hash.h>
 #include <loia/limits.h>
 #include <loia/rng.h>
 #include <loia/string.h>
+#include <loia/test.h>
 #include <loia/tuple.h>
 
 namespace {
@@ -230,11 +228,11 @@ static_assert(loia::Hash<int>{}(0) == loia::hash_u64(0));
 static_assert(loia::Hash<loia::f32>{}(-0.0f) == loia::Hash<loia::f32>{}(+0.0f));
 static_assert(loia::Hash<loia::f64>{}(-0.0) == loia::Hash<loia::f64>{}(+0.0));
 
-TEST(HashTest, BytesLengthBoundariesAndAvalanche) {
+TEST("HashTest/BytesLengthBoundariesAndAvalanche") {
     const loia::u64 h_null_empty = loia::hash_bytes(nullptr, 0);
     const loia::u64 h_ptr_empty = loia::hash_bytes("abc", 0);
-    EXPECT_EQ(h_null_empty, h_ptr_empty);
-    EXPECT_NE(h_null_empty, loia::hash_bytes(nullptr, 0, 12345ULL));
+    CHECK(h_null_empty == h_ptr_empty);
+    CHECK(h_null_empty != loia::hash_bytes(nullptr, 0, 12345ULL));
 
     // Distinct hashes across all length buckets (0..260).
     loia::HashSet<loia::u64> seen;
@@ -244,7 +242,7 @@ TEST(HashTest, BytesLengthBoundariesAndAvalanche) {
     }
     for (loia::usize len = 0; len <= 260; ++len) {
         const loia::u64 h = loia::hash_bytes(len == 0 ? nullptr : buf.data(), len);
-        EXPECT_TRUE(seen.insert(h).second) << "Collision at len=" << len;
+        CHECK(seen.insert(h).second, "Collision at len={}", len);
     }
 
     // Single-bit flip avalanche check across short, medium, and long inputs.
@@ -260,45 +258,45 @@ TEST(HashTest, BytesLengthBoundariesAndAvalanche) {
             data[byte_idx] ^= bit;
             const loia::u64 flipped = loia::hash_bytes(data.data(), len);
             data[byte_idx] ^= bit;
-            EXPECT_NE(base, flipped);
+            CHECK(base != flipped);
             total_flipped_bits += __builtin_popcountll(base ^ flipped);
         }
         const double avg_bits = static_cast<double>(total_flipped_bits) / static_cast<double>(trials);
-        EXPECT_GT(avg_bits, 20.0) << "Weak avalanche at len=" << len;
-        EXPECT_LT(avg_bits, 44.0) << "Biased avalanche at len=" << len;
+        CHECK(avg_bits > 20.0, "Weak avalanche at len={}", len);
+        CHECK(avg_bits < 44.0, "Biased avalanche at len={}", len);
     }
 }
 
-TEST(HashTest, SpecializationsAndFloats) {
+TEST("HashTest/SpecializationsAndFloats") {
     // Integrals & enums.
-    EXPECT_NE(loia::Hash<bool>{}(true), loia::Hash<bool>{}(false));
-    EXPECT_NE(loia::Hash<char>{}('a'), loia::Hash<char>{}('b'));
-    EXPECT_NE(loia::Hash<char8_t>{}(u8'a'), loia::Hash<char8_t>{}(u8'b'));
-    EXPECT_NE(loia::Hash<char16_t>{}(u'a'), loia::Hash<char16_t>{}(u'b'));
-    EXPECT_NE(loia::Hash<char32_t>{}(U'a'), loia::Hash<char32_t>{}(U'b'));
-    EXPECT_NE(loia::Hash<wchar_t>{}(L'a'), loia::Hash<wchar_t>{}(L'b'));
-    EXPECT_NE(loia::Hash<loia::i64>{}(-1), loia::Hash<loia::i64>{}(1));
-    EXPECT_NE(loia::Hash<PlainColor>{}(kRed), loia::Hash<PlainColor>{}(kBlue));
-    EXPECT_NE(loia::Hash<ScopedKind>{}(ScopedKind::Alpha), loia::Hash<ScopedKind>{}(ScopedKind::Gamma));
+    CHECK(loia::Hash<bool>{}(true) != loia::Hash<bool>{}(false));
+    CHECK(loia::Hash<char>{}('a') != loia::Hash<char>{}('b'));
+    CHECK(loia::Hash<char8_t>{}(u8'a') != loia::Hash<char8_t>{}(u8'b'));
+    CHECK(loia::Hash<char16_t>{}(u'a') != loia::Hash<char16_t>{}(u'b'));
+    CHECK(loia::Hash<char32_t>{}(U'a') != loia::Hash<char32_t>{}(U'b'));
+    CHECK(loia::Hash<wchar_t>{}(L'a') != loia::Hash<wchar_t>{}(L'b'));
+    CHECK(loia::Hash<loia::i64>{}(-1) != loia::Hash<loia::i64>{}(1));
+    CHECK(loia::Hash<PlainColor>{}(kRed) != loia::Hash<PlainColor>{}(kBlue));
+    CHECK(loia::Hash<ScopedKind>{}(ScopedKind::Alpha) != loia::Hash<ScopedKind>{}(ScopedKind::Gamma));
 
     // Pointers (including const void * and const T *).
     int x = 1;
     int y = 2;
     const void *px = &x;
     const void *py = &y;
-    EXPECT_NE(loia::Hash<const void *>{}(px), loia::Hash<const void *>{}(py));
-    EXPECT_EQ(loia::Hash<int *>{}(nullptr), loia::Hash<loia::nullptr_t>{}(nullptr));
+    CHECK(loia::Hash<const void *>{}(px) != loia::Hash<const void *>{}(py));
+    CHECK(loia::Hash<int *>{}(nullptr) == loia::Hash<loia::nullptr_t>{}(nullptr));
 
     // Floats: -0.0 == +0.0, canonical NaN.
-    EXPECT_EQ(loia::Hash<loia::f32>{}(-0.0f), loia::Hash<loia::f32>{}(0.0f));
-    EXPECT_EQ(loia::Hash<loia::f64>{}(-0.0), loia::Hash<loia::f64>{}(0.0));
+    CHECK(loia::Hash<loia::f32>{}(-0.0f) == loia::Hash<loia::f32>{}(0.0f));
+    CHECK(loia::Hash<loia::f64>{}(-0.0) == loia::Hash<loia::f64>{}(0.0));
     const loia::f32 nan32_a = loia::bit_cast<loia::f32>(0x7fc00001U);
     const loia::f32 nan32_b = loia::bit_cast<loia::f32>(0xffc01234U);
-    EXPECT_EQ(loia::Hash<loia::f32>{}(nan32_a), loia::Hash<loia::f32>{}(nan32_b));
+    CHECK(loia::Hash<loia::f32>{}(nan32_a) == loia::Hash<loia::f32>{}(nan32_b));
     const loia::f64 nan64_a = loia::bit_cast<loia::f64>(0x7ff8000000000001ULL);
     const loia::f64 nan64_b = loia::bit_cast<loia::f64>(0xfff8123456789abcULL);
-    EXPECT_EQ(loia::Hash<loia::f64>{}(nan64_a), loia::Hash<loia::f64>{}(nan64_b));
-    EXPECT_NE(loia::Hash<loia::f64>{}(1.0), loia::Hash<loia::f64>{}(2.0));
+    CHECK(loia::Hash<loia::f64>{}(nan64_a) == loia::Hash<loia::f64>{}(nan64_b));
+    CHECK(loia::Hash<loia::f64>{}(1.0) != loia::Hash<loia::f64>{}(2.0));
 
     // Strings (loia + std duck-typed).
     const loia::String ls("engrave");
@@ -306,77 +304,77 @@ TEST(HashTest, SpecializationsAndFloats) {
     const std::string ss("engrave");
     const std::string_view ssv("engrave");
     const loia::u64 h = loia::Hash<loia::String>{}(ls);
-    EXPECT_EQ(h, loia::Hash<loia::StrView>{}(lsv));
-    EXPECT_EQ(h, loia::Hash<std::string>{}(ss));
-    EXPECT_EQ(h, loia::Hash<std::string_view>{}(ssv));
-    EXPECT_EQ(h, loia::TransparentStrHash{}("engrave"));
-    EXPECT_EQ(loia::TransparentStrHash{}(static_cast<const char *>(nullptr)), loia::TransparentStrHash{}(""));
+    CHECK(h == loia::Hash<loia::StrView>{}(lsv));
+    CHECK(h == loia::Hash<std::string>{}(ss));
+    CHECK(h == loia::Hash<std::string_view>{}(ssv));
+    CHECK(h == loia::TransparentStrHash{}("engrave"));
+    CHECK(loia::TransparentStrHash{}(static_cast<const char *>(nullptr)) == loia::TransparentStrHash{}(""));
 
     // Pair & Tuple.
     const loia::Pair<int, int> p12{1, 2};
     const loia::Pair<int, int> p21{2, 1};
-    EXPECT_NE((loia::Hash<loia::Pair<int, int>>{}(p12)), (loia::Hash<loia::Pair<int, int>>{}(p21)));
+    CHECK((loia::Hash<loia::Pair<int, int>>{}(p12)) != (loia::Hash<loia::Pair<int, int>>{}(p21)));
     const loia::Pair<loia::String, int> ps{loia::String("k"), 9};
-    EXPECT_NE((loia::Hash<loia::Pair<loia::String, int>>{}(ps)),
-              (loia::Hash<loia::Pair<loia::String, int>>{}(loia::Pair{loia::String("k"), 10})));
+    CHECK((loia::Hash<loia::Pair<loia::String, int>>{}(ps)) !=
+          (loia::Hash<loia::Pair<loia::String, int>>{}(loia::Pair{loia::String("k"), 10})));
 
     const auto t0 = loia::Tuple<>{};
-    EXPECT_EQ(loia::Hash<loia::Tuple<>>{}(t0), loia::hash_u64(0));
+    CHECK(loia::Hash<loia::Tuple<>>{}(t0) == loia::hash_u64(0));
     const auto t1 = loia::make_tuple(1, loia::String("abc"), 3.5);
     const auto t2 = loia::make_tuple(1, loia::String("abd"), 3.5);
-    EXPECT_NE(loia::Hash<decltype(t1)>{}(t1), loia::Hash<decltype(t2)>{}(t2));
+    CHECK(loia::Hash<decltype(t1)>{}(t1) != loia::Hash<decltype(t2)>{}(t2));
 }
 
-TEST(HashMapTest, EmptyAndBasicOperations) {
+TEST("HashMapTest/EmptyAndBasicOperations") {
     loia::HashMap<int, int> m;
-    EXPECT_TRUE(m.empty());
-    EXPECT_EQ(m.size(), 0U);
-    EXPECT_EQ(m.bucket_count(), 0U);
-    EXPECT_FLOAT_EQ(m.load_factor(), 0.0f);
-    EXPECT_EQ(m.begin(), m.end());
-    EXPECT_EQ(m.cbegin(), m.cend());
-    EXPECT_EQ(m.find(42), m.end());
-    EXPECT_FALSE(m.contains(42));
-    EXPECT_EQ(m.count(42), 0U);
-    EXPECT_FALSE(m.get(42).has_value());
-    EXPECT_EQ(m.erase(42), 0U);
+    CHECK(m.empty());
+    CHECK(m.size() == 0U);
+    CHECK(m.bucket_count() == 0U);
+    CHECK_NEAR(m.load_factor(), 0.0f, 1e-5f);
+    CHECK(m.begin() == m.end());
+    CHECK(m.cbegin() == m.cend());
+    CHECK(m.find(42) == m.end());
+    CHECK(!m.contains(42));
+    CHECK(m.count(42) == 0U);
+    CHECK(!m.get(42).has_value());
+    CHECK(m.erase(42) == 0U);
     m.clear();
     m.rehash(0);
-    EXPECT_EQ(m.bucket_count(), 0U);
+    CHECK(m.bucket_count() == 0U);
 
     auto [it1, ok1] = m.insert({1, 10});
-    EXPECT_TRUE(ok1);
-    EXPECT_EQ(it1->first, 1);
-    EXPECT_EQ(it1->second, 10);
-    EXPECT_EQ(m.size(), 1U);
-    EXPECT_FALSE(m.empty());
+    CHECK(ok1);
+    CHECK(it1->first == 1);
+    CHECK(it1->second == 10);
+    CHECK(m.size() == 1U);
+    CHECK(!m.empty());
 
     auto [it1_dup, ok1_dup] = m.insert({1, 99});
-    EXPECT_FALSE(ok1_dup);
-    EXPECT_EQ(it1_dup->second, 10);
+    CHECK(!ok1_dup);
+    CHECK(it1_dup->second == 10);
 
     // Hinted insert (matching MuseScore score.cpp:158 pattern).
     auto it2 = m.insert(m.begin(), {2, 20});
-    EXPECT_EQ(it2->first, 2);
-    EXPECT_EQ(it2->second, 20);
-    EXPECT_EQ(m.size(), 2U);
+    CHECK(it2->first == 2);
+    CHECK(it2->second == 20);
+    CHECK(m.size() == 2U);
 
     // operator[], at, get (mutable and const).
     m[3] = 30;
-    EXPECT_EQ(m.at(3), 30);
+    CHECK(m.at(3) == 30);
     m.at(3) = 33;
     auto g = m.get(3);
-    ASSERT_TRUE(g.has_value());
+    REQUIRE(g.has_value());
     *g = 35;
-    EXPECT_EQ(m.at(3), 35);
+    CHECK(m.at(3) == 35);
 
     const auto &cm = m;
-    EXPECT_EQ(cm.at(3), 35);
-    EXPECT_TRUE(cm.get(3).has_value());
-    EXPECT_EQ(*cm.get(3), 35);
-    EXPECT_FALSE(cm.get(999).has_value());
-    EXPECT_TRUE(m.find(3) != cm.cend());
-    EXPECT_EQ(std::distance(cm.cbegin(), cm.cend()), 3);
+    CHECK(cm.at(3) == 35);
+    CHECK(cm.get(3).has_value());
+    CHECK(*cm.get(3) == 35);
+    CHECK(!cm.get(999).has_value());
+    CHECK((m.find(3) != cm.cend()));
+    CHECK(std::distance(cm.cbegin(), cm.cend()) == 3);
 
     // Structured bindings & values() dense access.
     int key_sum = 0;
@@ -385,29 +383,29 @@ TEST(HashMapTest, EmptyAndBasicOperations) {
         key_sum += k;
         val_sum += v;
     }
-    EXPECT_EQ(key_sum, 6);
-    EXPECT_EQ(val_sum, 65);
-    EXPECT_EQ(m.values().size(), 3U);
+    CHECK(key_sum == 6);
+    CHECK(val_sum == 65);
+    CHECK(m.values().size() == 3U);
 
     // Range ctor, fixed-array ctor, from_span, and std::pair range interop.
     const loia::Pair<int, int> arr[] = {{10, 100}, {20, 200}, {10, 999}};
     loia::HashMap<int, int> from_arr(arr);
-    EXPECT_EQ(from_arr.size(), 2U);
-    EXPECT_EQ(from_arr.at(10), 100);
-    EXPECT_EQ(from_arr.at(20), 200);
+    CHECK(from_arr.size() == 2U);
+    CHECK(from_arr.at(10) == 100);
+    CHECK(from_arr.at(20) == 200);
 
     auto from_sp = loia::HashMap<int, int>::from_span(arr);
-    EXPECT_EQ(from_sp, from_arr);
+    CHECK(from_sp == from_arr);
 
     std::unordered_map<int, int> std_m = {{5, 50}, {6, 60}, {7, 70}};
     loia::HashMap<int, int> from_std(std_m.begin(), std_m.end());
-    EXPECT_EQ(from_std.size(), 3U);
-    EXPECT_EQ(from_std.at(5), 50);
-    EXPECT_EQ(from_std.at(6), 60);
-    EXPECT_EQ(from_std.at(7), 70);
+    CHECK(from_std.size() == 3U);
+    CHECK(from_std.at(5) == 50);
+    CHECK(from_std.at(6) == 60);
+    CHECK(from_std.at(7) == 70);
 }
 
-TEST(HashMapTest, TransparentStringLookupZeroAllocations) {
+TEST("HashMapTest/TransparentStringLookupZeroAllocations", loia::test::Serial) {
     CountingStrKey::constructions = 0;
     loia::HashMap<CountingStrKey, int> m;
     m.try_emplace(CountingStrKey("alpha"), 1);
@@ -416,64 +414,64 @@ TEST(HashMapTest, TransparentStringLookupZeroAllocations) {
     const int after_insert = CountingStrKey::constructions;
 
     // Lookups via StrView, const char *, std::string_view, std::string MUST construct zero keys.
-    EXPECT_TRUE(m.contains(loia::StrView("alpha")));
-    EXPECT_TRUE(m.contains("beta"));
-    EXPECT_TRUE(m.contains(std::string_view("gamma_long_heap_string_over_sso_limit")));
-    EXPECT_TRUE(m.contains(std::string("alpha")));
-    EXPECT_FALSE(m.contains(loia::StrView("missing")));
-    EXPECT_EQ(m.find(loia::StrView("beta"))->second, 2);
-    EXPECT_EQ(m.count("gamma_long_heap_string_over_sso_limit"), 1U);
-    EXPECT_EQ(m.at(loia::StrView("alpha")), 1);
-    EXPECT_EQ(*m.get(std::string_view("beta")), 2);
+    CHECK(m.contains(loia::StrView("alpha")));
+    CHECK(m.contains("beta"));
+    CHECK(m.contains(std::string_view("gamma_long_heap_string_over_sso_limit")));
+    CHECK(m.contains(std::string("alpha")));
+    CHECK(!m.contains(loia::StrView("missing")));
+    CHECK(m.find(loia::StrView("beta"))->second == 2);
+    CHECK(m.count("gamma_long_heap_string_over_sso_limit") == 1U);
+    CHECK(m.at(loia::StrView("alpha")) == 1);
+    CHECK(*m.get(std::string_view("beta")) == 2);
 
     // Existing-key try_emplace / insert_or_assign / operator[] construct zero keys.
-    EXPECT_FALSE(m.try_emplace(loia::StrView("alpha"), 99).second);
-    EXPECT_EQ(m.at("alpha"), 1);
-    EXPECT_FALSE(m.insert_or_assign(loia::StrView("beta"), 22).second);
-    EXPECT_EQ(m.at("beta"), 22);
-    EXPECT_EQ(m[loia::StrView("alpha")], 1);
+    CHECK(!m.try_emplace(loia::StrView("alpha"), 99).second);
+    CHECK(m.at("alpha") == 1);
+    CHECK(!m.insert_or_assign(loia::StrView("beta"), 22).second);
+    CHECK(m.at("beta") == 22);
+    CHECK(m[loia::StrView("alpha")] == 1);
 
     // Transparent erase constructs zero keys.
-    EXPECT_EQ(m.erase(loia::StrView("beta")), 1U);
-    EXPECT_EQ(m.erase("missing"), 0U);
-    EXPECT_EQ(CountingStrKey::constructions, after_insert);
+    CHECK(m.erase(loia::StrView("beta")) == 1U);
+    CHECK(m.erase("missing") == 0U);
+    CHECK(CountingStrKey::constructions == after_insert);
 
     // Inserting a NEW key via StrView constructs exactly 1 key.
-    EXPECT_TRUE(m.try_emplace(loia::StrView("delta"), 4).second);
-    EXPECT_EQ(CountingStrKey::constructions, after_insert + 1);
-    EXPECT_EQ(m.at("delta"), 4);
+    CHECK(m.try_emplace(loia::StrView("delta"), 4).second);
+    CHECK(CountingStrKey::constructions == after_insert + 1);
+    CHECK(m.at("delta") == 4);
 
     // Also verify loia::String key with StrView / std::string_view / const char *.
     loia::HashMap<loia::String, int> sm;
     sm.try_emplace(loia::StrView("one"), 1);
     sm.insert_or_assign("two", 2);
     sm[loia::StrView("three")] = 3;
-    EXPECT_EQ(sm.at(std::string_view("one")), 1);
-    EXPECT_EQ(sm.at(std::string("two")), 2);
-    EXPECT_EQ(sm.at("three"), 3);
-    EXPECT_EQ(sm.erase(loia::StrView("two")), 1U);
-    EXPECT_FALSE(sm.contains("two"));
+    CHECK(sm.at(std::string_view("one")) == 1);
+    CHECK(sm.at(std::string("two")) == 2);
+    CHECK(sm.at("three") == 3);
+    CHECK(sm.erase(loia::StrView("two")) == 1U);
+    CHECK(!sm.contains("two"));
 }
 
-TEST(HashMapTest, AdversarialCollisionsAndCustomHashers) {
+TEST("HashMapTest/AdversarialCollisionsAndCustomHashers") {
     // Adversarial constant hash WITH is_avalanching.
     loia::HashMap<int, int, ConstHash> cm;
     for (int i = 0; i < 300; ++i) {
-        EXPECT_TRUE(cm.emplace(i, i * 3).second);
+        CHECK(cm.emplace(i, i * 3).second);
     }
-    EXPECT_EQ(cm.size(), 300U);
+    CHECK(cm.size() == 300U);
     for (int i = 0; i < 300; ++i) {
-        EXPECT_EQ(cm.at(i), i * 3);
+        CHECK(cm.at(i) == i * 3);
     }
     for (int i = 0; i < 300; i += 2) {
-        EXPECT_EQ(cm.erase(i), 1U);
+        CHECK(cm.erase(i) == 1U);
     }
-    EXPECT_EQ(cm.size(), 150U);
+    CHECK(cm.size() == 150U);
     for (int i = 0; i < 300; ++i) {
         if (i % 2 == 0) {
-            EXPECT_FALSE(cm.contains(i));
+            CHECK(!cm.contains(i));
         } else {
-            EXPECT_EQ(cm.at(i), i * 3);
+            CHECK(cm.at(i) == i * 3);
         }
     }
 
@@ -483,7 +481,7 @@ TEST(HashMapTest, AdversarialCollisionsAndCustomHashers) {
         idm[i * 4096] = i; // powers of two would cluster terribly without mixing
     }
     for (int i = 0; i < 500; ++i) {
-        EXPECT_EQ(idm.at(i * 4096), i);
+        CHECK(idm.at(i * 4096) == i);
     }
 
     // Non-avalanching constant hash (still 100% colliding after mixing).
@@ -492,7 +490,7 @@ TEST(HashMapTest, AdversarialCollisionsAndCustomHashers) {
         ncm.insert_or_assign(i, i + 1);
     }
     for (int i = 0; i < 150; ++i) {
-        EXPECT_EQ(ncm.at(i), i + 1);
+        CHECK(ncm.at(i) == i + 1);
     }
 
     // Stateless lambda custom hasher (default-constructed, matching write470_spanners.cpp).
@@ -500,32 +498,32 @@ TEST(HashMapTest, AdversarialCollisionsAndCustomHashers) {
     loia::HashMap<int, int, decltype(lambda_hash)> lm;
     lm.emplace(1, 11);
     lm.emplace(2, 22);
-    EXPECT_EQ(lm.at(1), 11);
-    EXPECT_EQ(lm.at(2), 22);
+    CHECK(lm.at(1) == 11);
+    CHECK(lm.at(2) == 22);
 
     // Public inheritance (matching ElementMap).
     DerivedHashMap dm;
     dm.emplace(7, loia::String("seven"));
-    EXPECT_EQ(dm.at(7), "seven");
+    CHECK(dm.at(7) == "seven");
 }
 
-TEST(HashMapTest, MoveOnlyTryEmplaceLifecycleAndEraseVariants) {
+TEST("HashMapTest/MoveOnlyTryEmplaceLifecycleAndEraseVariants", loia::test::Serial) {
     // Move-only Box<int> values; try_emplace MUST NOT move from value if key exists.
     loia::HashMap<loia::String, loia::Box<int>> bm;
     auto b1 = loia::make_box<int>(100);
     auto [it1, ins1] = bm.try_emplace("k1", loia::move(b1));
-    EXPECT_TRUE(ins1);
-    EXPECT_EQ(*it1->second, 100);
+    CHECK(ins1);
+    CHECK(*it1->second == 100);
 
     auto b2 = loia::make_box<int>(200);
     auto [it2, ins2] = bm.try_emplace("k1", loia::move(b2));
-    EXPECT_FALSE(ins2);
-    EXPECT_EQ(*it2->second, 100);
+    CHECK(!ins2);
+    CHECK(*it2->second == 100);
     // b2 was NOT moved from because key existed!
-    EXPECT_EQ(*b2, 200);
+    CHECK(*b2 == 200);
 
     bm.insert_or_assign("k1", loia::move(b2));
-    EXPECT_EQ(*bm.at("k1"), 200);
+    CHECK(*bm.at("k1") == 200);
 
     for (int i = 0; i < 100; ++i) {
         loia::String k("key_");
@@ -533,7 +531,7 @@ TEST(HashMapTest, MoveOnlyTryEmplaceLifecycleAndEraseVariants) {
         k.push_back(static_cast<char>('0' + (i / 26)));
         bm.try_emplace(loia::move(k), loia::make_box<int>(i));
     }
-    EXPECT_EQ(bm.size(), 101U);
+    CHECK(bm.size() == 101U);
 
     // Destructor & copy/move lifecycle verification.
     TrackedObj::reset();
@@ -542,18 +540,18 @@ TEST(HashMapTest, MoveOnlyTryEmplaceLifecycleAndEraseVariants) {
         for (int i = 0; i < 64; ++i) {
             tm.try_emplace(i, i, loia::StrView("long_tag_string_past_sso_boundary_0123456789"));
         }
-        EXPECT_EQ(TrackedObj::live, 64);
+        CHECK(TrackedObj::live == 64);
 
         loia::HashMap<int, TrackedObj> copy_tm(tm);
-        EXPECT_EQ(TrackedObj::live, 128);
-        EXPECT_EQ(TrackedObj::copies, 64);
-        EXPECT_EQ(copy_tm, tm);
+        CHECK(TrackedObj::live == 128);
+        CHECK(TrackedObj::copies == 64);
+        CHECK(copy_tm == tm);
 
         const int moves_before = TrackedObj::moves;
         loia::HashMap<int, TrackedObj> move_tm(loia::move(copy_tm));
-        EXPECT_TRUE(copy_tm.empty());
-        EXPECT_EQ(TrackedObj::live, 128);
-        EXPECT_EQ(TrackedObj::moves, moves_before);
+        CHECK(copy_tm.empty());
+        CHECK(TrackedObj::live == 128);
+        CHECK(TrackedObj::moves == moves_before);
 
         // Erase by iterator while iterating.
         for (auto it = move_tm.begin(); it != move_tm.end();) {
@@ -563,38 +561,38 @@ TEST(HashMapTest, MoveOnlyTryEmplaceLifecycleAndEraseVariants) {
                 ++it;
             }
         }
-        EXPECT_EQ(move_tm.size(), 42U);
+        CHECK(move_tm.size() == 42U);
 
         // Erase by const_iterator range (middle slice).
         const loia::usize before_range = move_tm.size();
         auto r_first = move_tm.cbegin() + 5;
         auto r_last = move_tm.cbegin() + 15;
         auto r_ret = move_tm.erase(r_first, r_last);
-        EXPECT_EQ(move_tm.size(), before_range - 10);
-        EXPECT_EQ(r_ret, move_tm.begin() + 5);
+        CHECK(move_tm.size() == before_range - 10);
+        CHECK(r_ret == move_tm.begin() + 5);
 
         // erase_if.
         const loia::usize removed = tm.erase_if([](const auto &kv) { return kv.first >= 32; });
-        EXPECT_EQ(removed, 32U);
-        EXPECT_EQ(tm.size(), 32U);
+        CHECK(removed == 32U);
+        CHECK(tm.size() == 32U);
 
         tm.clear();
-        EXPECT_EQ(tm.size(), 0U);
-        EXPECT_EQ(TrackedObj::live, static_cast<int>(move_tm.size()));
+        CHECK(tm.size() == 0U);
+        CHECK(TrackedObj::live == static_cast<int>(move_tm.size()));
     }
-    EXPECT_EQ(TrackedObj::live, 0);
+    CHECK(TrackedObj::live == 0);
 }
 
-TEST(HashMapTest, AliasingAndSelfContainedAssignment) {
+TEST("HashMapTest/AliasingAndSelfContainedAssignment") {
     // Aliasing insert_or_assign across repeated rehashes (int values & heap String values).
     loia::HashMap<int, int> im;
     im.emplace(0, 777);
     for (int i = 1; i <= 500; ++i) {
         im.insert_or_assign(i, im.at(0));
     }
-    EXPECT_EQ(im.size(), 501U);
+    CHECK(im.size() == 501U);
     for (int i = 0; i <= 500; ++i) {
-        EXPECT_EQ(im.at(i), 777);
+        CHECK(im.at(i) == 777);
     }
 
     loia::HashMap<loia::String, loia::String> sm;
@@ -607,8 +605,8 @@ TEST(HashMapTest, AliasingAndSelfContainedAssignment) {
         const loia::String &aliased_val = sm.at("seed_key_long_heap_allocated_0123456789");
         sm.insert_or_assign(loia::move(k), aliased_val);
     }
-    EXPECT_EQ(sm.size(), 301U);
-    EXPECT_EQ(sm.at("k_long_heap_allocated_prefix_299"), "seed_value_long_heap_allocated_0123456789");
+    CHECK(sm.size() == 301U);
+    CHECK(sm.at("k_long_heap_allocated_prefix_299") == "seed_value_long_heap_allocated_0123456789");
 
     // Aliasing StrView key & value pointing into existing map storage across rehash.
     loia::HashMap<loia::String, loia::String> svm;
@@ -618,8 +616,8 @@ TEST(HashMapTest, AliasingAndSelfContainedAssignment) {
         const loia::StrView val_slice = svm.at("base").view();
         svm.insert_or_assign(key_slice, val_slice);
     }
-    EXPECT_EQ(svm.size(), 37U);
-    EXPECT_EQ(svm.at("abcdef"), "abcdefghijklmnopqrstuvwxyz0123456789");
+    CHECK(svm.size() == 37U);
+    CHECK(svm.at("abcdef") == "abcdefghijklmnopqrstuvwxyz0123456789");
 
     // Self-contained copy & move assignment (child lives inside parent map).
     {
@@ -628,8 +626,8 @@ TEST(HashMapTest, AliasingAndSelfContainedAssignment) {
         a.emplace(2, loia::String("two"));
         const auto &a_ref = a;
         a = a_ref; // self copy assignment
-        EXPECT_EQ(a.size(), 2U);
-        EXPECT_EQ(a.at(1), "one");
+        CHECK(a.size() == 2U);
+        CHECK(a.at(1) == "one");
     }
     {
         auto root = loia::make_box<RecursiveDenseNode>();
@@ -642,9 +640,9 @@ TEST(HashMapTest, AliasingAndSelfContainedAssignment) {
         root->children.emplace(20, loia::move(child));
         // Move-assign child's map into root's map while child lives inside root->children!
         root->children = loia::move(root->children.at(20)->children);
-        EXPECT_EQ(root->children.size(), 1U);
-        EXPECT_TRUE(root->children.contains(30));
-        EXPECT_EQ(root->children.at(30)->label, 3);
+        CHECK(root->children.size() == 1U);
+        CHECK(root->children.contains(30));
+        CHECK(root->children.at(30)->label == 3);
     }
 
     // Order-independent equality.
@@ -652,35 +650,35 @@ TEST(HashMapTest, AliasingAndSelfContainedAssignment) {
     loia::HashMap<int, int> rev;
     for (int i = 0; i < 100; ++i) fwd.emplace(i, i * 7);
     for (int i = 99; i >= 0; --i) rev.emplace(i, i * 7);
-    EXPECT_EQ(fwd, rev);
+    CHECK(fwd == rev);
     rev.at(50) = -1;
-    EXPECT_NE(fwd, rev);
+    CHECK(fwd != rev);
 }
 
-TEST(HashSetTest, BasicTransparentAndErase) {
+TEST("HashSetTest/BasicTransparentAndErase") {
     loia::HashSet<loia::String> s;
-    EXPECT_TRUE(s.empty());
-    EXPECT_TRUE(s.insert("alpha").second);
-    EXPECT_FALSE(s.insert(loia::StrView("alpha")).second);
-    EXPECT_TRUE(s.emplace("beta_long_string_past_sso_limit").second);
-    EXPECT_TRUE(s.contains(std::string_view("beta_long_string_past_sso_limit")));
-    EXPECT_EQ(s.count("alpha"), 1U);
-    EXPECT_EQ(s.values().size(), 2U);
+    CHECK(s.empty());
+    CHECK(s.insert("alpha").second);
+    CHECK(!s.insert(loia::StrView("alpha")).second);
+    CHECK(s.emplace("beta_long_string_past_sso_limit").second);
+    CHECK(s.contains(std::string_view("beta_long_string_past_sso_limit")));
+    CHECK(s.count("alpha") == 1U);
+    CHECK(s.values().size() == 2U);
 
     const loia::String arr[] = {loia::String("beta_long_string_past_sso_limit"), loia::String("alpha")};
     loia::HashSet<loia::String> s2(arr);
-    EXPECT_EQ(s, s2);
-    EXPECT_EQ(std::distance(s.cbegin(), s.cend()), 2);
+    CHECK(s == s2);
+    CHECK(std::distance(s.cbegin(), s.cend()) == 2);
 
     auto it = s.insert(s.cbegin(), loia::String("gamma"));
-    EXPECT_EQ(*it, "gamma");
-    EXPECT_EQ(s.erase(loia::StrView("alpha")), 1U);
-    EXPECT_EQ(s.erase_if([](const loia::String &k) { return k == "gamma"; }), 1U);
-    EXPECT_EQ(s.size(), 1U);
-    EXPECT_TRUE(s.contains("beta_long_string_past_sso_limit"));
+    CHECK(*it == "gamma");
+    CHECK(s.erase(loia::StrView("alpha")) == 1U);
+    CHECK(s.erase_if([](const loia::String &k) { return k == "gamma"; }) == 1U);
+    CHECK(s.size() == 1U);
+    CHECK(s.contains("beta_long_string_past_sso_limit"));
 }
 
-TEST(HashMapTest, RandomizedDifferentialFuzz20k) {
+TEST("HashMapTest/RandomizedDifferentialFuzz20k") {
     loia::Xoshiro256 rng(0x5eed123456789abcULL);
     loia::HashMap<int, int> got;
     std::unordered_map<int, int> ref;
@@ -696,28 +694,28 @@ TEST(HashMapTest, RandomizedDifferentialFuzz20k) {
         if (op < 3) {
             auto [it_g, ok_g] = got.try_emplace(k, v);
             auto [it_r, ok_r] = ref.try_emplace(k, v);
-            ASSERT_EQ(ok_g, ok_r);
-            ASSERT_EQ(it_g->second, it_r->second);
-            ASSERT_EQ(got_set.insert(k).second, ref_set.insert(k).second);
+            REQUIRE(ok_g == ok_r);
+            REQUIRE(it_g->second == it_r->second);
+            REQUIRE(got_set.insert(k).second == ref_set.insert(k).second);
         } else if (op < 5) {
             auto [it_g, ok_g] = got.insert_or_assign(k, v);
             auto [it_r, ok_r] = ref.insert_or_assign(k, v);
-            ASSERT_EQ(ok_g, ok_r);
-            ASSERT_EQ(it_g->second, it_r->second);
+            REQUIRE(ok_g == ok_r);
+            REQUIRE(it_g->second == it_r->second);
         } else if (op == 5) {
             got[k] = v;
             ref[k] = v;
         } else if (op < 8) {
-            ASSERT_EQ(got.erase(k), ref.erase(k));
-            ASSERT_EQ(got_set.erase(k), ref_set.erase(k));
+            REQUIRE(got.erase(k) == ref.erase(k));
+            REQUIRE(got_set.erase(k) == ref_set.erase(k));
         } else if (op == 8) {
             auto it_g = got.find(k);
             auto it_r = ref.find(k);
-            ASSERT_EQ(it_g == got.end(), it_r == ref.end());
+            REQUIRE((it_g == got.end()) == (it_r == ref.end()));
             if (it_g != got.end()) {
-                ASSERT_EQ(it_g->second, it_r->second);
+                REQUIRE(it_g->second == it_r->second);
             }
-            ASSERT_EQ(got_set.contains(k), ref_set.contains(k));
+            REQUIRE(got_set.contains(k) == ref_set.contains(k));
         } else {
             if (step % 2000 == 0) {
                 got.rehash(static_cast<loia::usize>(rng.uniform_u64(64)));
@@ -732,21 +730,21 @@ TEST(HashMapTest, RandomizedDifferentialFuzz20k) {
                 ref.erase(target_k);
             }
         }
-        ASSERT_EQ(got.size(), ref.size());
-        ASSERT_EQ(got_set.size(), ref_set.size());
+        REQUIRE(got.size() == ref.size());
+        REQUIRE(got_set.size() == ref_set.size());
     }
 
-    ASSERT_EQ(got.size(), ref.size());
+    REQUIRE(got.size() == ref.size());
     for (const auto &[k, v] : ref) {
-        ASSERT_TRUE(got.contains(k));
-        ASSERT_EQ(got.at(k), v);
+        REQUIRE(got.contains(k));
+        REQUIRE(got.at(k) == v);
     }
     for (const auto &k : ref_set) {
-        ASSERT_TRUE(got_set.contains(k));
+        REQUIRE(got_set.contains(k));
     }
 }
 
-TEST(SegmentedHashMapTest, PointerAndReferenceStabilityAcross10kOps) {
+TEST("SegmentedHashMapTest/PointerAndReferenceStabilityAcross10kOps") {
     loia::SegmentedHashMap<int, loia::String> m;
     std::unordered_map<int, const loia::String *> val_ptrs;
     std::unordered_map<int, const loia::Pair<int, loia::String> *> entry_ptrs;
@@ -757,48 +755,48 @@ TEST(SegmentedHashMapTest, PointerAndReferenceStabilityAcross10kOps) {
         val.push_back(static_cast<char>('a' + (i % 26)));
         val.push_back(static_cast<char>('0' + ((i / 26) % 10)));
         auto [it, inserted] = m.emplace(i, loia::move(val));
-        ASSERT_TRUE(inserted);
+        REQUIRE(inserted);
         val_ptrs[i] = &it->second;
         entry_ptrs[i] = &(*it);
     }
-    EXPECT_EQ(m.size(), 12000U);
+    CHECK(m.size() == 12000U);
 
     // Erase half of them (all even keys) — surviving odd keys MUST NOT MOVE.
     for (int i = 0; i < 12000; i += 2) {
-        ASSERT_EQ(m.erase(i), 1U);
+        REQUIRE(m.erase(i) == 1U);
         val_ptrs.erase(i);
         entry_ptrs.erase(i);
     }
-    EXPECT_EQ(m.size(), 6000U);
+    CHECK(m.size() == 6000U);
 
     // Insert 6,000 more entries (reusing freelist slots AND allocating new segments).
     for (int i = 20000; i < 26000; ++i) {
         auto [it, inserted] = m.try_emplace(i, "new_entry_after_erase");
-        ASSERT_TRUE(inserted);
+        REQUIRE(inserted);
         val_ptrs[i] = &it->second;
         entry_ptrs[i] = &(*it);
     }
-    EXPECT_EQ(m.size(), 12000U);
+    CHECK(m.size() == 12000U);
 
     // Verify EVERY surviving pointer & entry address is identical!
     for (const auto &[k, expected_ptr] : val_ptrs) {
         auto it = m.find(k);
-        ASSERT_NE(it, m.end());
-        EXPECT_EQ(&it->second, expected_ptr) << "Value address moved for key=" << k;
-        EXPECT_EQ(&(*it), entry_ptrs.at(k)) << "Entry address moved for key=" << k;
+        REQUIRE(it != m.end());
+        CHECK(&it->second == expected_ptr, "Value address moved for key={}", k);
+        CHECK(&(*it) == entry_ptrs.at(k), "Entry address moved for key={}", k);
     }
 }
 
-TEST(SegmentedHashMapTest, SparseSegmentIterationNonMovableCopyMoveAndClear) {
+TEST("SegmentedHashMapTest/SparseSegmentIterationNonMovableCopyMoveAndClear", loia::test::Serial) {
     // Non-movable values constructed directly in place inside segments.
     loia::SegmentedHashMap<int, NonMovableVal> nm;
     for (int i = 0; i < 200; ++i) {
         auto [it, ok] = nm.try_emplace(i, i, i * 10);
-        ASSERT_TRUE(ok);
-        EXPECT_EQ(it->second.a, i);
-        EXPECT_EQ(it->second.b, i * 10);
+        REQUIRE(ok);
+        CHECK(it->second.a == i);
+        CHECK(it->second.b == i * 10);
     }
-    EXPECT_EQ(nm.size(), 200U);
+    CHECK(nm.size() == 200U);
 
     // Sparse segment traversal: create 5 segments (320 entries), empty segments 0, 2, 4 completely,
     // leave 2 entries in segment 1 and 1 entry in segment 3.
@@ -808,29 +806,29 @@ TEST(SegmentedHashMapTest, SparseSegmentIterationNonMovableCopyMoveAndClear) {
     }
     for (int i = 0; i < 320; ++i) {
         if (i != 70 && i != 127 && i != 200) {
-            ASSERT_EQ(sparse.erase(i), 1U);
+            REQUIRE(sparse.erase(i) == 1U);
         }
     }
-    EXPECT_EQ(sparse.size(), 3U);
-    EXPECT_EQ(std::distance(sparse.cbegin(), sparse.cend()), 3);
+    CHECK(sparse.size() == 3U);
+    CHECK(std::distance(sparse.cbegin(), sparse.cend()) == 3);
 
     int seen_count = 0;
     int seen_sum = 0;
     for (auto it = sparse.begin(); it != sparse.end(); ++it) {
-        EXPECT_TRUE(it != sparse.cend());
+        CHECK((it != sparse.cend()));
         seen_sum += it->first;
         ++seen_count;
     }
-    EXPECT_EQ(seen_count, 3);
-    EXPECT_EQ(seen_sum, 70 + 127 + 200);
+    CHECK(seen_count == 3);
+    CHECK(seen_sum == 70 + 127 + 200);
 
     // Postfix increment & erase(it) advancing through sparse segments.
     auto it = sparse.begin();
     auto old_it = it++;
-    EXPECT_NE(old_it, it);
+    CHECK(old_it != it);
     sparse.erase(sparse.cbegin(), sparse.cend());
-    EXPECT_TRUE(sparse.empty());
-    EXPECT_EQ(sparse.begin(), sparse.end());
+    CHECK(sparse.empty());
+    CHECK(sparse.begin() == sparse.end());
 
     // Move-only Box<int> + lifecycle tracking + copy/move/clear/reuse.
     TrackedObj::reset();
@@ -843,39 +841,39 @@ TEST(SegmentedHashMapTest, SparseSegmentIterationNonMovableCopyMoveAndClear) {
             k.push_back(static_cast<char>('0' + (i % 10)));
             sm.try_emplace(loia::move(k), i, loia::StrView("tracked_payload_past_sso_limit"));
         }
-        EXPECT_EQ(TrackedObj::live, 150);
+        CHECK(TrackedObj::live == 150);
 
         // Transparent lookup.
-        EXPECT_TRUE(sm.contains(loia::StrView("seg_key_042")));
-        EXPECT_EQ(sm.at("seg_key_042").id, 42);
+        CHECK(sm.contains(loia::StrView("seg_key_042")));
+        CHECK(sm.at("seg_key_042").id == 42);
 
         // Copy & order-independent equality.
         loia::SegmentedHashMap<loia::String, TrackedObj> copy_sm(sm);
-        EXPECT_EQ(copy_sm, sm);
-        EXPECT_EQ(TrackedObj::live, 300);
+        CHECK(copy_sm == sm);
+        CHECK(TrackedObj::live == 300);
 
         // Copy assignment & self-assignment.
         const auto &copy_ref = copy_sm;
         copy_sm = copy_ref;
-        EXPECT_EQ(copy_sm.size(), 150U);
+        CHECK(copy_sm.size() == 150U);
 
         // Clear & reuse.
         sm.clear();
-        EXPECT_TRUE(sm.empty());
-        EXPECT_EQ(sm.begin(), sm.end());
-        EXPECT_EQ(TrackedObj::live, 150);
+        CHECK(sm.empty());
+        CHECK(sm.begin() == sm.end());
+        CHECK(TrackedObj::live == 150);
 
         sm.try_emplace(loia::StrView("reused"), 999, loia::StrView("fresh"));
-        EXPECT_EQ(sm.size(), 1U);
-        EXPECT_EQ(sm.at("reused").id, 999);
+        CHECK(sm.size() == 1U);
+        CHECK(sm.at("reused").id == 999);
 
         // Move constructor & move assignment.
         loia::SegmentedHashMap<loia::String, TrackedObj> moved(loia::move(sm));
-        EXPECT_TRUE(sm.empty());
-        EXPECT_EQ(moved.size(), 1U);
-        EXPECT_EQ(moved.at("reused").id, 999);
+        CHECK(sm.empty());
+        CHECK(moved.size() == 1U);
+        CHECK(moved.at("reused").id == 999);
     }
-    EXPECT_EQ(TrackedObj::live, 0);
+    CHECK(TrackedObj::live == 0);
 
     // Self-contained move assignment on SegmentedHashMap.
     {
@@ -888,43 +886,43 @@ TEST(SegmentedHashMapTest, SparseSegmentIterationNonMovableCopyMoveAndClear) {
         child->children.emplace(30, loia::move(grand));
         root->children.emplace(20, loia::move(child));
         root->children = loia::move(root->children.at(20)->children);
-        EXPECT_EQ(root->children.size(), 1U);
-        EXPECT_EQ(root->children.at(30)->label, 3);
+        CHECK(root->children.size() == 1U);
+        CHECK(root->children.at(30)->label == 3);
     }
 }
 
-TEST(SegmentedHashSetTest, PointerStabilityTransparentAndErase) {
+TEST("SegmentedHashSetTest/PointerStabilityTransparentAndErase") {
     loia::SegmentedHashSet<loia::String> s;
     std::unordered_map<std::string, const loia::String *> ptrs;
 
     for (int i = 0; i < 500; ++i) {
         std::string key = "seg_set_key_" + std::to_string(i);
         auto [it, ok] = s.emplace(loia::StrView(key));
-        ASSERT_TRUE(ok);
+        REQUIRE(ok);
         ptrs[key] = &(*it);
     }
-    EXPECT_EQ(s.size(), 500U);
+    CHECK(s.size() == 500U);
 
     // Erase evens via erase_if.
     const loia::usize erased = s.erase_if([](const loia::String &k) {
         const char last = k.back();
         return (last - '0') % 2 == 0;
     });
-    EXPECT_EQ(erased, 250U);
+    CHECK(erased == 250U);
 
     for (int i = 1; i < 500; i += 2) {
         std::string key = "seg_set_key_" + std::to_string(i);
         auto it = s.find(std::string_view(key));
-        ASSERT_NE(it, s.end());
-        EXPECT_EQ(&(*it), ptrs.at(key));
+        REQUIRE(it != s.end());
+        CHECK(&(*it) == ptrs.at(key));
     }
 
     loia::SegmentedHashSet<loia::String> s_copy(s);
-    EXPECT_EQ(s, s_copy);
-    EXPECT_EQ(std::distance(s.cbegin(), s.cend()), 250);
+    CHECK(s == s_copy);
+    CHECK(std::distance(s.cbegin(), s.cend()) == 250);
 }
 
-TEST(SegmentedHashMapTest, RandomizedDifferentialFuzz20kWithStability) {
+TEST("SegmentedHashMapTest/RandomizedDifferentialFuzz20kWithStability") {
     loia::Xoshiro256 rng(0x9876543210fedcbaULL);
     loia::SegmentedHashMap<int, int> got;
     std::unordered_map<int, int> ref;
@@ -941,23 +939,23 @@ TEST(SegmentedHashMapTest, RandomizedDifferentialFuzz20kWithStability) {
         if (op < 3) {
             auto [it_g, ok_g] = got.try_emplace(k, v);
             auto [it_r, ok_r] = ref.try_emplace(k, v);
-            ASSERT_EQ(ok_g, ok_r);
-            ASSERT_EQ(it_g->second, it_r->second);
+            REQUIRE(ok_g == ok_r);
+            REQUIRE(it_g->second == it_r->second);
             if (ok_g) {
                 ptrs[k] = &it_g->second;
             } else {
-                ASSERT_EQ(&it_g->second, ptrs.at(k));
+                REQUIRE(&it_g->second == ptrs.at(k));
             }
-            ASSERT_EQ(got_set.insert(k).second, ref_set.insert(k).second);
+            REQUIRE(got_set.insert(k).second == ref_set.insert(k).second);
         } else if (op < 5) {
             auto [it_g, ok_g] = got.insert_or_assign(k, v);
             auto [it_r, ok_r] = ref.insert_or_assign(k, v);
-            ASSERT_EQ(ok_g, ok_r);
-            ASSERT_EQ(it_g->second, it_r->second);
+            REQUIRE(ok_g == ok_r);
+            REQUIRE(it_g->second == it_r->second);
             if (ok_g) {
                 ptrs[k] = &it_g->second;
             } else {
-                ASSERT_EQ(&it_g->second, ptrs.at(k));
+                REQUIRE(&it_g->second == ptrs.at(k));
             }
         } else if (op == 5) {
             const bool existed = ref.contains(k);
@@ -966,21 +964,21 @@ TEST(SegmentedHashMapTest, RandomizedDifferentialFuzz20kWithStability) {
             if (!existed) {
                 ptrs[k] = &got.at(k);
             } else {
-                ASSERT_EQ(&got.at(k), ptrs.at(k));
+                REQUIRE(&got.at(k) == ptrs.at(k));
             }
         } else if (op < 8) {
-            ASSERT_EQ(got.erase(k), ref.erase(k));
+            REQUIRE(got.erase(k) == ref.erase(k));
             ptrs.erase(k);
-            ASSERT_EQ(got_set.erase(k), ref_set.erase(k));
+            REQUIRE(got_set.erase(k) == ref_set.erase(k));
         } else if (op == 8) {
             auto it_g = got.find(k);
             auto it_r = ref.find(k);
-            ASSERT_EQ(it_g == got.end(), it_r == ref.end());
+            REQUIRE((it_g == got.end()) == (it_r == ref.end()));
             if (it_g != got.end()) {
-                ASSERT_EQ(it_g->second, it_r->second);
-                ASSERT_EQ(&it_g->second, ptrs.at(k));
+                REQUIRE(it_g->second == it_r->second);
+                REQUIRE(&it_g->second == ptrs.at(k));
             }
-            ASSERT_EQ(got_set.contains(k), ref_set.contains(k));
+            REQUIRE(got_set.contains(k) == ref_set.contains(k));
         } else {
             if (step % 2500 == 0) {
                 got.rehash(static_cast<loia::usize>(rng.uniform_u64(128)));
@@ -997,32 +995,32 @@ TEST(SegmentedHashMapTest, RandomizedDifferentialFuzz20kWithStability) {
                 ptrs.erase(target_k);
             }
         }
-        ASSERT_EQ(got.size(), ref.size());
-        ASSERT_EQ(got_set.size(), ref_set.size());
+        REQUIRE(got.size() == ref.size());
+        REQUIRE(got_set.size() == ref_set.size());
     }
 
-    ASSERT_EQ(got.size(), ref.size());
+    REQUIRE(got.size() == ref.size());
     for (const auto &[k, v] : ref) {
-        ASSERT_TRUE(got.contains(k));
-        ASSERT_EQ(got.at(k), v);
-        ASSERT_EQ(&got.at(k), ptrs.at(k));
+        REQUIRE(got.contains(k));
+        REQUIRE(got.at(k) == v);
+        REQUIRE(&got.at(k) == ptrs.at(k));
     }
     for (const auto &k : ref_set) {
-        ASSERT_TRUE(got_set.contains(k));
+        REQUIRE(got_set.contains(k));
     }
 }
 
-TEST(HashMapTest, NanLoadFactorAndBareSubscript) {
+TEST("HashMapTest/NanLoadFactorAndBareSubscript") {
     // Bare operator[] without using return value must not warn under -Werror.
     loia::HashMap<int, int> m;
     m[42];
-    EXPECT_TRUE(m.contains(42));
-    EXPECT_EQ(m.at(42), 0);
+    CHECK(m.contains(42));
+    CHECK(m.at(42) == 0);
 
     loia::SegmentedHashMap<int, int> sm;
     sm[42];
-    EXPECT_TRUE(sm.contains(42));
-    EXPECT_EQ(sm.at(42), 0);
+    CHECK(sm.contains(42));
+    CHECK(sm.at(42) == 0);
 
     // Stateless lambda hasher move-assignment compiles and is noexcept.
     auto lambda_hash = [](int v) noexcept { return loia::hash_u64(static_cast<loia::u64>(v) ^ 0x55ULL); };
@@ -1033,46 +1031,46 @@ TEST(HashMapTest, NanLoadFactorAndBareSubscript) {
     LambdaMap lm2;
     lm1.emplace(1, 10);
     lm2 = loia::move(lm1);
-    EXPECT_EQ(lm2.at(1), 10);
+    CHECK(lm2.at(1) == 10);
 
     // NaN and out-of-range load factors must never invoke float-to-int UB.
     const loia::f32 nan_f = loia::quiet_nan<loia::f32>();
     const loia::f32 inf_f = loia::infinity<loia::f32>();
     m.max_load_factor(nan_f);
-    EXPECT_FLOAT_EQ(m.max_load_factor(), 0.8f);
+    CHECK_NEAR(m.max_load_factor(), 0.8f, 1e-5f);
     m.max_load_factor(-nan_f);
-    EXPECT_FLOAT_EQ(m.max_load_factor(), 0.8f);
+    CHECK_NEAR(m.max_load_factor(), 0.8f, 1e-5f);
     m.max_load_factor(-inf_f);
-    EXPECT_FLOAT_EQ(m.max_load_factor(), 0.05f);
+    CHECK_NEAR(m.max_load_factor(), 0.05f, 1e-5f);
     m.max_load_factor(inf_f);
-    EXPECT_FLOAT_EQ(m.max_load_factor(), 0.95f);
+    CHECK_NEAR(m.max_load_factor(), 0.95f, 1e-5f);
     m.max_load_factor(nan_f);
-    EXPECT_FLOAT_EQ(m.max_load_factor(), 0.8f);
+    CHECK_NEAR(m.max_load_factor(), 0.8f, 1e-5f);
     for (int i = 0; i < 64; ++i) {
         m.insert_or_assign(i, i * 2);
     }
-    EXPECT_EQ(m.size(), 64U);
-    EXPECT_EQ(m.at(63), 126);
+    CHECK(m.size() == 64U);
+    CHECK(m.at(63) == 126);
 
     sm.max_load_factor(nan_f);
-    EXPECT_FLOAT_EQ(sm.max_load_factor(), 0.8f);
+    CHECK_NEAR(sm.max_load_factor(), 0.8f, 1e-5f);
     sm.max_load_factor(-1.0f);
-    EXPECT_FLOAT_EQ(sm.max_load_factor(), 0.05f);
+    CHECK_NEAR(sm.max_load_factor(), 0.05f, 1e-5f);
     sm.max_load_factor(2.0f);
-    EXPECT_FLOAT_EQ(sm.max_load_factor(), 0.95f);
+    CHECK_NEAR(sm.max_load_factor(), 0.95f, 1e-5f);
     sm.max_load_factor(nan_f);
-    EXPECT_FLOAT_EQ(sm.max_load_factor(), 0.8f);
+    CHECK_NEAR(sm.max_load_factor(), 0.8f, 1e-5f);
     for (int i = 0; i < 64; ++i) {
         sm.insert_or_assign(i, i * 3);
     }
-    EXPECT_EQ(sm.size(), 64U);
-    EXPECT_EQ(sm.at(63), 189);
+    CHECK(sm.size() == 64U);
+    CHECK(sm.at(63) == 189);
 
     loia::HashMap<int, int> empty_m;
     empty_m.max_load_factor(nan_f);
-    EXPECT_FLOAT_EQ(empty_m.max_load_factor(), 0.8f);
+    CHECK_NEAR(empty_m.max_load_factor(), 0.8f, 1e-5f);
     empty_m.emplace(1, 2);
-    EXPECT_EQ(empty_m.at(1), 2);
+    CHECK(empty_m.at(1) == 2);
 }
 
 namespace {
@@ -1146,7 +1144,7 @@ struct ThrowingSwapKeyEq {
     friend void swap(ThrowingSwapKeyEq &, ThrowingSwapKeyEq &) { throw 31; }
 };
 
-TEST(HashMapTest, ThrowingKeyEqSwapRestoresHasherAndPreservesLookups) {
+TEST("HashMapTest/ThrowingKeyEqSwapRestoresHasherAndPreservesLookups") {
     {
         loia::HashSet<int, SeededThrowingSwapHash, ThrowingSwapKeyEq> a(0, SeededThrowingSwapHash{0x1111ULL}, ThrowingSwapKeyEq{1});
         loia::HashSet<int, SeededThrowingSwapHash, ThrowingSwapKeyEq> b(0, SeededThrowingSwapHash{0x9999ULL}, ThrowingSwapKeyEq{2});
@@ -1154,14 +1152,14 @@ TEST(HashMapTest, ThrowingKeyEqSwapRestoresHasherAndPreservesLookups) {
             a.insert(i);
             b.insert(i + 100);
         }
-        EXPECT_THROW(a.swap(b), int);
-        EXPECT_EQ(a.hash_function().seed, 0x1111ULL);
-        EXPECT_EQ(b.hash_function().seed, 0x9999ULL);
+        CHECK_THROWS(a.swap(b), int);
+        CHECK(a.hash_function().seed == 0x1111ULL);
+        CHECK(b.hash_function().seed == 0x9999ULL);
         for (int i = 0; i < 32; ++i) {
-            EXPECT_TRUE(a.contains(i));
-            EXPECT_FALSE(a.contains(i + 100));
-            EXPECT_TRUE(b.contains(i + 100));
-            EXPECT_FALSE(b.contains(i));
+            CHECK(a.contains(i));
+            CHECK(!a.contains(i + 100));
+            CHECK(b.contains(i + 100));
+            CHECK(!b.contains(i));
         }
     }
     {
@@ -1173,14 +1171,14 @@ TEST(HashMapTest, ThrowingKeyEqSwapRestoresHasherAndPreservesLookups) {
             a.insert(i);
             b.insert(i + 100);
         }
-        EXPECT_THROW(a.swap(b), int);
-        EXPECT_EQ(a.hash_function().seed, 0x2222ULL);
-        EXPECT_EQ(b.hash_function().seed, 0x8888ULL);
+        CHECK_THROWS(a.swap(b), int);
+        CHECK(a.hash_function().seed == 0x2222ULL);
+        CHECK(b.hash_function().seed == 0x8888ULL);
         for (int i = 0; i < 32; ++i) {
-            EXPECT_TRUE(a.contains(i));
-            EXPECT_FALSE(a.contains(i + 100));
-            EXPECT_TRUE(b.contains(i + 100));
-            EXPECT_FALSE(b.contains(i));
+            CHECK(a.contains(i));
+            CHECK(!a.contains(i + 100));
+            CHECK(b.contains(i + 100));
+            CHECK(!b.contains(i));
         }
     }
 }

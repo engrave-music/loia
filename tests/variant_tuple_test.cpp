@@ -1,8 +1,8 @@
-#include <gtest/gtest.h>
 #include <loia/box.h>
 #include <loia/error_set.h>
 #include <loia/expected.h>
 #include <loia/string.h>
+#include <loia/test.h>
 #include <loia/tuple.h>
 #include <loia/variant.h>
 #include <loia/vec.h>
@@ -448,134 +448,134 @@ static_assert(test_constexpr_tuple() == 100);
 // Variant Tests
 // ============================================================================
 
-TEST(VariantTest, MonostateAndDefaultConstruction) {
+TEST("VariantTest/MonostateAndDefaultConstruction") {
     loia::Monostate m1{};
     loia::Monostate m2{};
-    EXPECT_TRUE(m1 == m2);
-    EXPECT_FALSE(m1 != m2);
-    EXPECT_FALSE(m1 < m2);
-    EXPECT_TRUE(m1 <= m2);
-    EXPECT_FALSE(m1 > m2);
-    EXPECT_TRUE(m1 >= m2);
+    CHECK((m1 == m2));
+    CHECK(!(m1 != m2));
+    CHECK(!(m1 < m2));
+    CHECK((m1 <= m2));
+    CHECK(!(m1 > m2));
+    CHECK((m1 >= m2));
 
     loia::Variant<loia::Monostate, NoDefault> v;
-    EXPECT_EQ(v.index(), 0u);
-    EXPECT_TRUE(v.is<loia::Monostate>());
-    EXPECT_TRUE(loia::holds_alternative<loia::Monostate>(v));
-    EXPECT_FALSE(v.is<NoDefault>());
-    EXPECT_EQ(v.get_if<NoDefault>(), nullptr);
-    EXPECT_NE(v.get_if<loia::Monostate>(), nullptr);
+    CHECK(v.index() == 0u);
+    CHECK(v.is<loia::Monostate>());
+    CHECK(loia::holds_alternative<loia::Monostate>(v));
+    CHECK(!v.is<NoDefault>());
+    CHECK(v.get_if<NoDefault>() == nullptr);
+    CHECK(v.get_if<loia::Monostate>() != nullptr);
 
     v.emplace<NoDefault>(77);
-    EXPECT_EQ(v.index(), 1u);
-    EXPECT_TRUE(v.is<NoDefault>());
-    EXPECT_EQ(v.as<NoDefault>().v, 77);
-    EXPECT_EQ(loia::get<NoDefault>(v).v, 77);
-    EXPECT_EQ(loia::get<1>(v).v, 77);
+    CHECK(v.index() == 1u);
+    CHECK(v.is<NoDefault>());
+    CHECK(v.as<NoDefault>().v == 77);
+    CHECK(loia::get<NoDefault>(v).v == 77);
+    CHECK(loia::get<1>(v).v == 77);
 
     loia::Variant<loia::Monostate, NoDefault> v_other(loia::in_place_type<NoDefault>, 88);
-    EXPECT_TRUE(v < v_other);
-    EXPECT_FALSE(v == v_other);
+    CHECK((v < v_other));
+    CHECK(!(v == v_other));
 }
 
-TEST(VariantTest, ConvertingConstructionAndAssignment) {
+TEST("VariantTest/ConvertingConstructionAndAssignment") {
     loia::Variant<bool, loia::String, int> v1("hello");
-    EXPECT_EQ(v1.index(), 1u);
-    EXPECT_TRUE(v1.is<loia::String>());
-    EXPECT_EQ(v1.as<loia::String>().view(), "hello");
+    CHECK(v1.index() == 1u);
+    CHECK(v1.is<loia::String>());
+    CHECK(v1.as<loia::String>().view() == "hello");
 
     loia::Variant<bool, loia::String, int> v2(true);
-    EXPECT_EQ(v2.index(), 0u);
-    EXPECT_TRUE(v2.as<bool>());
+    CHECK(v2.index() == 0u);
+    CHECK(v2.as<bool>());
 
     loia::Variant<bool, loia::String, int> v3(123);
-    EXPECT_EQ(v3.index(), 2u);
-    EXPECT_EQ(v3.as<int>(), 123);
+    CHECK(v3.index() == 2u);
+    CHECK(v3.as<int>() == 123);
 
     v3 = "world";
-    EXPECT_EQ(v3.index(), 1u);
-    EXPECT_EQ(v3.as<loia::String>().view(), "world");
+    CHECK(v3.index() == 1u);
+    CHECK(v3.as<loia::String>().view() == "world");
 
     v3 = "updated";
-    EXPECT_EQ(v3.index(), 1u);
-    EXPECT_EQ(v3.as<loia::String>().view(), "updated");
+    CHECK(v3.index() == 1u);
+    CHECK(v3.as<loia::String>().view() == "updated");
 
     v3 = false;
-    EXPECT_EQ(v3.index(), 0u);
-    EXPECT_FALSE(v3.as<bool>());
+    CHECK(v3.index() == 0u);
+    CHECK(!v3.as<bool>());
 }
 
-TEST(VariantTest, InPlaceConstructorsAndEmplace) {
+TEST("VariantTest/InPlaceConstructorsAndEmplace") {
     loia::Variant<Immovable, loia::String, int> v(loia::in_place_type<Immovable>, 3, 4);
-    EXPECT_EQ(v.index(), 0u);
-    EXPECT_EQ(v.as<Immovable>().a, 3);
-    EXPECT_EQ(v.as<Immovable>().b, 4);
+    CHECK(v.index() == 0u);
+    CHECK(v.as<Immovable>().a == 3);
+    CHECK(v.as<Immovable>().b == 4);
 
     loia::String &s = v.emplace<loia::String>("abc", 3);
-    EXPECT_EQ(s.view(), "abc");
-    EXPECT_EQ(v.index(), 1u);
+    CHECK(s.view() == "abc");
+    CHECK(v.index() == 1u);
 
     Immovable &imm = v.emplace<0>(10, 20);
-    EXPECT_EQ(imm.a, 10);
-    EXPECT_EQ(imm.b, 20);
-    EXPECT_EQ(v.index(), 0u);
+    CHECK(imm.a == 10);
+    CHECK(imm.b == 20);
+    CHECK(v.index() == 0u);
 
     // Duplicate types via index APIs.
     loia::Variant<int, int> dup(loia::in_place_index<1>, 55);
-    EXPECT_EQ(dup.index(), 1u);
-    EXPECT_EQ(loia::get<1>(dup), 55);
-    EXPECT_EQ(loia::get_if<0>(&dup), nullptr);
-    ASSERT_NE(loia::get_if<1>(&dup), nullptr);
-    EXPECT_EQ(*loia::get_if<1>(&dup), 55);
+    CHECK(dup.index() == 1u);
+    CHECK(loia::get<1>(dup) == 55);
+    CHECK(loia::get_if<0>(&dup) == nullptr);
+    REQUIRE(loia::get_if<1>(&dup) != nullptr);
+    CHECK(*loia::get_if<1>(&dup) == 55);
 
     dup.emplace<0>(99);
-    EXPECT_EQ(dup.index(), 0u);
-    EXPECT_EQ(loia::get<0>(dup), 99);
+    CHECK(dup.index() == 0u);
+    CHECK(loia::get<0>(dup) == 99);
 }
 
-TEST(VariantTest, NonTrivialAndMoveOnlyTypes) {
+TEST("VariantTest/NonTrivialAndMoveOnlyTypes") {
     loia::Variant<int, loia::Box<int>, loia::String, loia::Vec<int>> v(loia::make_box<int>(42));
-    EXPECT_EQ(v.index(), 1u);
-    EXPECT_TRUE(v.is<loia::Box<int>>());
-    EXPECT_EQ(*v.as<loia::Box<int>>(), 42);
+    CHECK(v.index() == 1u);
+    CHECK(v.is<loia::Box<int>>());
+    CHECK(*v.as<loia::Box<int>>() == 42);
 
     auto v2 = loia::move(v);
-    EXPECT_EQ(v2.index(), 1u);
-    EXPECT_EQ(*v2.as<loia::Box<int>>(), 42);
+    CHECK(v2.index() == 1u);
+    CHECK(*v2.as<loia::Box<int>>() == 42);
 
     loia::Vec<int> vec;
     vec.push_back(1);
     vec.push_back(2);
     vec.push_back(3);
     v2 = loia::move(vec);
-    EXPECT_EQ(v2.index(), 3u);
-    EXPECT_EQ(v2.as<loia::Vec<int>>().size(), 3u);
-    EXPECT_EQ(v2.as<loia::Vec<int>>()[2], 3);
+    CHECK(v2.index() == 3u);
+    CHECK(v2.as<loia::Vec<int>>().size() == 3u);
+    CHECK(v2.as<loia::Vec<int>>()[2] == 3);
 
     // Move value out via rvalue as<T>() and get<T>().
     v2 = loia::make_box<int>(999);
     loia::Box<int> extracted = loia::move(v2).as<loia::Box<int>>();
-    EXPECT_EQ(*extracted, 999);
+    CHECK(*extracted == 999);
 
     v2 = loia::make_box<int>(777);
     loia::Box<int> extracted2 = loia::get<loia::Box<int>>(loia::move(v2));
-    EXPECT_EQ(*extracted2, 777);
+    CHECK(*extracted2 == 777);
 }
 
-TEST(VariantTest, GetAndGetIfRefQualifiersAndNullptr) {
+TEST("VariantTest/GetAndGetIfRefQualifiersAndNullptr") {
     loia::Variant<int, loia::String> v(loia::in_place_type<loia::String>, "hello");
     const auto &cv = v;
 
-    EXPECT_EQ(loia::get_if<int>(static_cast<loia::Variant<int, loia::String> *>(nullptr)), nullptr);
-    EXPECT_EQ(loia::get_if<0>(static_cast<const loia::Variant<int, loia::String> *>(nullptr)), nullptr);
-    EXPECT_EQ(loia::get_if<int>(&v), nullptr);
-    EXPECT_EQ(loia::get_if<0>(&cv), nullptr);
-    ASSERT_NE(loia::get_if<loia::String>(&v), nullptr);
-    ASSERT_NE(loia::get_if<1>(&cv), nullptr);
-    EXPECT_EQ(loia::get_if<loia::String>(&v)->view(), "hello");
-    EXPECT_EQ(v.get_if<loia::String>()->view(), "hello");
-    EXPECT_EQ(cv.get_if<loia::String>()->view(), "hello");
-    EXPECT_EQ(cv.get_if<int>(), nullptr);
+    CHECK(loia::get_if<int>(static_cast<loia::Variant<int, loia::String> *>(nullptr)) == nullptr);
+    CHECK(loia::get_if<0>(static_cast<const loia::Variant<int, loia::String> *>(nullptr)) == nullptr);
+    CHECK(loia::get_if<int>(&v) == nullptr);
+    CHECK(loia::get_if<0>(&cv) == nullptr);
+    REQUIRE(loia::get_if<loia::String>(&v) != nullptr);
+    REQUIRE(loia::get_if<1>(&cv) != nullptr);
+    CHECK(loia::get_if<loia::String>(&v)->view() == "hello");
+    CHECK(v.get_if<loia::String>()->view() == "hello");
+    CHECK(cv.get_if<loia::String>()->view() == "hello");
+    CHECK(cv.get_if<int>() == nullptr);
 
     static_assert(loia::SameAs<decltype(loia::get<1>(v)), loia::String &>);
     static_assert(loia::SameAs<decltype(loia::get<1>(cv)), const loia::String &>);
@@ -586,72 +586,72 @@ TEST(VariantTest, GetAndGetIfRefQualifiersAndNullptr) {
     static_assert(loia::SameAs<decltype(loia::move(v).as<loia::String>()), loia::String &&>);
     static_assert(loia::SameAs<decltype(loia::move(cv).as<loia::String>()), const loia::String &&>);
 
-    EXPECT_EQ(loia::get<loia::String>(cv).view(), "hello");
-    EXPECT_EQ(cv.as<loia::String>().view(), "hello");
+    CHECK(loia::get<loia::String>(cv).view() == "hello");
+    CHECK(cv.as<loia::String>().view() == "hello");
 }
 
-TEST(VariantTest, DestructorCountsAndSelfAssignment) {
+TEST("VariantTest/DestructorCountsAndSelfAssignment", loia::test::Serial) {
     Tracked::reset();
     {
         loia::Variant<Tracked, loia::String, int> v(loia::in_place_type<Tracked>, 10);
-        EXPECT_EQ(Tracked::alive, 1);
+        CHECK(Tracked::alive == 1);
 
         // Copy self-assignment.
         const auto &self_ref = v;
         v = self_ref;
-        EXPECT_EQ(Tracked::alive, 1);
-        EXPECT_EQ(Tracked::copies, 0);
-        EXPECT_EQ(v.as<Tracked>().value, 10);
+        CHECK(Tracked::alive == 1);
+        CHECK(Tracked::copies == 0);
+        CHECK(v.as<Tracked>().value == 10);
 
         // Move self-assignment.
         auto &mut_ref = v;
         v = loia::move(mut_ref);
-        EXPECT_EQ(Tracked::alive, 1);
-        EXPECT_EQ(Tracked::moves, 0);
-        EXPECT_EQ(v.as<Tracked>().value, 10);
+        CHECK(Tracked::alive == 1);
+        CHECK(Tracked::moves == 0);
+        CHECK(v.as<Tracked>().value == 10);
 
         // Switch away destroys Tracked.
         v = loia::String("switch");
-        EXPECT_EQ(Tracked::alive, 0);
-        EXPECT_EQ(Tracked::dtors, 1);
+        CHECK(Tracked::alive == 0);
+        CHECK(Tracked::dtors == 1);
 
         // Emplace Tracked again.
         v.emplace<Tracked>(20);
-        EXPECT_EQ(Tracked::alive, 1);
+        CHECK(Tracked::alive == 1);
 
         // Copy-assign from another variant holding same alternative.
         loia::Variant<Tracked, loia::String, int> v2(loia::in_place_type<Tracked>, 30);
-        EXPECT_EQ(Tracked::alive, 2);
+        CHECK(Tracked::alive == 2);
         v = v2;
-        EXPECT_EQ(Tracked::alive, 2);
-        EXPECT_EQ(Tracked::copies, 1);
-        EXPECT_EQ(v.as<Tracked>().value, 30);
+        CHECK(Tracked::alive == 2);
+        CHECK(Tracked::copies == 1);
+        CHECK(v.as<Tracked>().value == 30);
 
         // Copy-assign from different alternative.
         loia::Variant<Tracked, loia::String, int> v3(42);
         v = v3;
-        EXPECT_EQ(Tracked::alive, 1);
-        EXPECT_EQ(v.as<int>(), 42);
+        CHECK(Tracked::alive == 1);
+        CHECK(v.as<int>() == 42);
 
         // Move-assign from different alternative (stages temporary before destroying old alternative).
         const int moves_before = Tracked::moves;
         v = loia::move(v2);
-        EXPECT_EQ(Tracked::alive, 2);
-        EXPECT_EQ(Tracked::moves, moves_before + 2);
-        EXPECT_EQ(v.as<Tracked>().value, 30);
-        EXPECT_TRUE(v == v);
-        EXPECT_FALSE(v < v);
+        CHECK(Tracked::alive == 2);
+        CHECK(Tracked::moves == moves_before + 2);
+        CHECK(v.as<Tracked>().value == 30);
+        CHECK((v == v));
+        CHECK(!(v < v));
     }
-    EXPECT_EQ(Tracked::alive, 0);
+    CHECK(Tracked::alive == 0);
 }
 
-TEST(VariantTest, AliasingSafeAlternativeReplacement) {
+TEST("VariantTest/AliasingSafeAlternativeReplacement") {
     // 1. Converting assignment from a reference owned by the active Box alternative.
     {
         loia::Variant<int, loia::Box<int>> v(loia::make_box<int>(42));
         v = *v.as<loia::Box<int>>();
-        EXPECT_TRUE(v.is<int>());
-        EXPECT_EQ(v.as<int>(), 42);
+        CHECK(v.is<int>());
+        CHECK(v.as<int>() == 42);
     }
 
     // 2. Converting move-assignment and emplace from a member inside the active alternative.
@@ -670,31 +670,31 @@ TEST(VariantTest, AliasingSafeAlternativeReplacement) {
             loia::in_place_type<Outer>,
             Outer{loia::String("outer-tag-heap-buffer-padding"), Inner{loia::String("inner-payload-long-heap-allocated-string"), 77}});
         v1 = loia::move(v1.as<Outer>().in);
-        EXPECT_TRUE(v1.is<Inner>());
-        EXPECT_EQ(v1.as<Inner>().id, 77);
-        EXPECT_EQ(v1.as<Inner>().payload.view(), "inner-payload-long-heap-allocated-string");
+        CHECK(v1.is<Inner>());
+        CHECK(v1.as<Inner>().id == 77);
+        CHECK(v1.as<Inner>().payload.view() == "inner-payload-long-heap-allocated-string");
 
         loia::Variant<Outer, Inner> v2(
             loia::in_place_type<Outer>,
             Outer{loia::String("outer-tag-heap-buffer-padding"), Inner{loia::String("emplaced-inner-long-heap-allocated-string"), 88}});
         v2.emplace<Inner>(loia::move(v2.as<Outer>().in));
-        EXPECT_TRUE(v2.is<Inner>());
-        EXPECT_EQ(v2.as<Inner>().id, 88);
-        EXPECT_EQ(v2.as<Inner>().payload.view(), "emplaced-inner-long-heap-allocated-string");
+        CHECK(v2.is<Inner>());
+        CHECK(v2.as<Inner>().id == 88);
+        CHECK(v2.as<Inner>().payload.view() == "emplaced-inner-long-heap-allocated-string");
     }
 
     // 3. Self-contained cross-index and same-index copy variant assignment.
     {
         CopyVar v(make_copy_box(CopyVar(loia::String("copied-from-owned-child-heap-string"))));
         v = v.as<CopyBox>().ptr->child;
-        EXPECT_TRUE(v.is<loia::String>());
-        EXPECT_EQ(v.as<loia::String>().view(), "copied-from-owned-child-heap-string");
+        CHECK(v.is<loia::String>());
+        CHECK(v.as<loia::String>().view() == "copied-from-owned-child-heap-string");
 
         CopyVar nested(make_copy_box(CopyVar(make_copy_box(CopyVar(loia::String("nested-same-index-copy-heap-string"))))));
         nested = nested.as<CopyBox>().ptr->child;
-        EXPECT_TRUE(nested.is<CopyBox>());
-        EXPECT_TRUE(nested.as<CopyBox>().ptr->child.is<loia::String>());
-        EXPECT_EQ(nested.as<CopyBox>().ptr->child.as<loia::String>().view(), "nested-same-index-copy-heap-string");
+        CHECK(nested.is<CopyBox>());
+        CHECK(nested.as<CopyBox>().ptr->child.is<loia::String>());
+        CHECK(nested.as<CopyBox>().ptr->child.as<loia::String>().view() == "nested-same-index-copy-heap-string");
     }
 
     // 4. Self-contained cross-index and same-index move variant assignment.
@@ -708,72 +708,72 @@ TEST(VariantTest, AliasingSafeAlternativeReplacement) {
 
         MoveVar v(loia::make_box<MoveNode>(MoveNode{MoveVar(loia::String("moved-from-owned-box-heap-string"))}));
         v = loia::move(v.as<loia::Box<MoveNode>>()->child);
-        EXPECT_TRUE(v.is<loia::String>());
-        EXPECT_EQ(v.as<loia::String>().view(), "moved-from-owned-box-heap-string");
+        CHECK(v.is<loia::String>());
+        CHECK(v.as<loia::String>().view() == "moved-from-owned-box-heap-string");
 
         MoveVar nested(loia::make_box<MoveNode>(
             MoveNode{MoveVar(loia::make_box<MoveNode>(MoveNode{MoveVar(loia::String("nested-same-index-move-heap-string"))}))}));
         nested = loia::move(nested.as<loia::Box<MoveNode>>()->child);
-        EXPECT_TRUE(nested.is<loia::Box<MoveNode>>());
-        EXPECT_TRUE(nested.as<loia::Box<MoveNode>>()->child.is<loia::String>());
-        EXPECT_EQ(nested.as<loia::Box<MoveNode>>()->child.as<loia::String>().view(), "nested-same-index-move-heap-string");
+        CHECK(nested.is<loia::Box<MoveNode>>());
+        CHECK(nested.as<loia::Box<MoveNode>>()->child.is<loia::String>());
+        CHECK(nested.as<loia::Box<MoveNode>>()->child.as<loia::String>().view() == "nested-same-index-move-heap-string");
     }
 }
 
-TEST(VariantTest, Swap) {
+TEST("VariantTest/Swap", loia::test::Serial) {
     Tracked::reset();
     {
         loia::Variant<Tracked, loia::String> a(loia::in_place_type<Tracked>, 1);
         loia::Variant<Tracked, loia::String> b(loia::in_place_type<Tracked>, 2);
         a.swap(b);
-        EXPECT_EQ(a.as<Tracked>().value, 2);
-        EXPECT_EQ(b.as<Tracked>().value, 1);
+        CHECK(a.as<Tracked>().value == 2);
+        CHECK(b.as<Tracked>().value == 1);
 
         loia::Variant<Tracked, loia::String> c(loia::String("swap-me"));
         loia::swap(a, c);
-        EXPECT_TRUE(a.is<loia::String>());
-        EXPECT_EQ(a.as<loia::String>().view(), "swap-me");
-        EXPECT_TRUE(c.is<Tracked>());
-        EXPECT_EQ(c.as<Tracked>().value, 2);
+        CHECK(a.is<loia::String>());
+        CHECK(a.as<loia::String>().view() == "swap-me");
+        CHECK(c.is<Tracked>());
+        CHECK(c.as<Tracked>().value == 2);
 
         // Self-swap.
         a.swap(a);
-        EXPECT_EQ(a.as<loia::String>().view(), "swap-me");
+        CHECK(a.as<loia::String>().view() == "swap-me");
     }
-    EXPECT_EQ(Tracked::alive, 0);
+    CHECK(Tracked::alive == 0);
 
     // Move-only swap.
     loia::Variant<int, loia::Box<int>> m1(loia::make_box<int>(10));
     loia::Variant<int, loia::Box<int>> m2(20);
     loia::swap(m1, m2);
-    EXPECT_TRUE(m1.is<int>());
-    EXPECT_EQ(m1.as<int>(), 20);
-    EXPECT_TRUE(m2.is<loia::Box<int>>());
-    EXPECT_EQ(*m2.as<loia::Box<int>>(), 10);
+    CHECK(m1.is<int>());
+    CHECK(m1.as<int>() == 20);
+    CHECK(m2.is<loia::Box<int>>());
+    CHECK(*m2.as<loia::Box<int>>() == 10);
 }
 
-TEST(VariantTest, Comparisons) {
+TEST("VariantTest/Comparisons") {
     loia::Variant<int, loia::String> a(10);
     loia::Variant<int, loia::String> b(20);
     loia::Variant<int, loia::String> c(loia::String("aaa"));
     loia::Variant<int, loia::String> d(loia::String("bbb"));
 
-    EXPECT_TRUE(a == a);
-    EXPECT_TRUE(a != b);
-    EXPECT_TRUE(a < b);
-    EXPECT_TRUE(a <= b);
-    EXPECT_TRUE(b > a);
-    EXPECT_TRUE(b >= a);
+    CHECK((a == a));
+    CHECK((a != b));
+    CHECK((a < b));
+    CHECK((a <= b));
+    CHECK((b > a));
+    CHECK((b >= a));
 
     // Index ordering: index 0 < index 1.
-    EXPECT_TRUE(b < c);
-    EXPECT_TRUE(c > b);
-    EXPECT_TRUE(b != c);
-    EXPECT_TRUE(c < d);
-    EXPECT_TRUE(d > c);
+    CHECK((b < c));
+    CHECK((c > b));
+    CHECK((b != c));
+    CHECK((c < d));
+    CHECK((d > c));
 }
 
-TEST(VariantTest, SingleAndMultiVisitWithOverloaded) {
+TEST("VariantTest/SingleAndMultiVisitWithOverloaded") {
     loia::Variant<int, double, loia::String> v(loia::String("hi"));
     const int r1 = loia::visit(loia::Overloaded{
                                    [](int x) { return x; },
@@ -781,7 +781,7 @@ TEST(VariantTest, SingleAndMultiVisitWithOverloaded) {
                                    [](const loia::String &s) { return static_cast<int>(s.size()) * 10; },
                                },
                                v);
-    EXPECT_EQ(r1, 20);
+    CHECK(r1 == 20);
 
     // Void visitor mutating variant in-place.
     v = 5;
@@ -791,7 +791,7 @@ TEST(VariantTest, SingleAndMultiVisitWithOverloaded) {
                     [](loia::String &s) { s.append("!"); },
                 },
                 v);
-    EXPECT_EQ(v.as<int>(), 12);
+    CHECK(v.as<int>() == 12);
 
     // Explicit return type visit<R>.
     const double r_conv = loia::visit<double>(
@@ -803,7 +803,7 @@ TEST(VariantTest, SingleAndMultiVisitWithOverloaded) {
             }
         },
         v);
-    EXPECT_DOUBLE_EQ(r_conv, 12.0);
+    CHECK_NEAR(r_conv, 12.0, 1e-12);
 
     // Multi-variant visit (2 variants).
     loia::Variant<int, loia::String> lhs(10);
@@ -815,7 +815,7 @@ TEST(VariantTest, SingleAndMultiVisitWithOverloaded) {
                                    [](const loia::String &a, const loia::String &b) { return static_cast<int>(a.size() + b.size()); },
                                },
                                lhs, rhs);
-    EXPECT_EQ(r2, 30);
+    CHECK(r2 == 30);
 
     // Multi-variant visit (3 variants, including rvalue Box<int>).
     loia::Variant<int, loia::Box<int>> mv1(loia::make_box<int>(7));
@@ -833,49 +833,49 @@ TEST(VariantTest, SingleAndMultiVisitWithOverloaded) {
             return va + static_cast<int>(b) + static_cast<int>(c);
         },
         loia::move(mv1), mv2, mv3);
-    EXPECT_EQ(r3, 7 + 3 + static_cast<int>('A'));
+    CHECK(r3 == 7 + 3 + static_cast<int>('A'));
 
     // Zero-variant visit.
-    EXPECT_EQ(loia::visit([]() { return 99; }), 99);
+    CHECK(loia::visit([]() { return 99; }) == 99);
 }
 
-TEST(VariantTest, LargeVariant48And64Alternatives) {
+TEST("VariantTest/LargeVariant48And64Alternatives", loia::test::Serial) {
     Variant48 v48(loia::in_place_index<47>, 470);
-    EXPECT_EQ(v48.index(), 47u);
-    EXPECT_TRUE(v48.is<TagAlt<47>>());
-    EXPECT_EQ(v48.as<TagAlt<47>>().payload, 470);
+    CHECK(v48.index() == 47u);
+    CHECK(v48.is<TagAlt<47>>());
+    CHECK(v48.as<TagAlt<47>>().payload == 470);
 
     const int visited48 = loia::visit([](const auto &alt) { return alt.payload; }, v48);
-    EXPECT_EQ(visited48, 470);
+    CHECK(visited48 == 470);
 
     v48.emplace<32>(320);
-    EXPECT_EQ(v48.index(), 32u);
-    EXPECT_EQ(loia::visit([](const auto &alt) { return alt.payload; }, v48), 320);
+    CHECK(v48.index() == 32u);
+    CHECK(loia::visit([](const auto &alt) { return alt.payload; }, v48) == 320);
 
     v48.emplace<0>(11);
-    EXPECT_EQ(v48.index(), 0u);
-    EXPECT_EQ(loia::visit([](const auto &alt) { return alt.payload; }, v48), 11);
+    CHECK(v48.index() == 0u);
+    CHECK(loia::visit([](const auto &alt) { return alt.payload; }, v48) == 11);
 
     // Test 64-alternative variant across every chunk boundary (0, 31, 32, 63).
     Variant64 v64;
-    EXPECT_EQ(v64.index(), 0u);
-    EXPECT_EQ(loia::visit([](const auto &alt) { return alt.payload; }, v64), 0);
+    CHECK(v64.index() == 0u);
+    CHECK(loia::visit([](const auto &alt) { return alt.payload; }, v64) == 0);
 
     v64.emplace<31>(311);
-    EXPECT_EQ(loia::visit([](const auto &alt) { return alt.payload; }, v64), 311);
+    CHECK(loia::visit([](const auto &alt) { return alt.payload; }, v64) == 311);
 
     v64.emplace<32>(322);
-    EXPECT_EQ(loia::visit([](const auto &alt) { return alt.payload; }, v64), 322);
+    CHECK(loia::visit([](const auto &alt) { return alt.payload; }, v64) == 322);
 
     v64.emplace<63>(633);
-    EXPECT_EQ(v64.index(), 63u);
-    EXPECT_EQ(loia::get<TagAlt<63>>(v64).payload, 633);
-    EXPECT_EQ(loia::visit([](const auto &alt) { return alt.payload; }, v64), 633);
+    CHECK(v64.index() == 63u);
+    CHECK(loia::get<TagAlt<63>>(v64).payload == 633);
+    CHECK(loia::visit([](const auto &alt) { return alt.payload; }, v64) == 633);
 
     Variant64 copy64 = v64;
-    EXPECT_TRUE(copy64 == v64);
+    CHECK((copy64 == v64));
     copy64.emplace<15>(155);
-    EXPECT_TRUE(copy64 < v64);
+    CHECK((copy64 < v64));
 }
 
 #if defined(__cpp_exceptions)
@@ -918,33 +918,33 @@ struct ThrowOnCtorNothrowMove {
     }
 };
 
-TEST(VariantTest, StrongExceptionSafetyNeverValueless) {
+TEST("VariantTest/StrongExceptionSafetyNeverValueless", loia::test::Serial) {
     ThrowOnCtorNothrowMove::reset();
     {
         loia::Variant<int, ThrowOnCtorNothrowMove> v(123);
         // Throwing constructor before move-in preserves previous alternative (strong guarantee).
         ThrowOnCtorNothrowMove::should_throw_ctor = true;
-        EXPECT_THROW(v.emplace<ThrowOnCtorNothrowMove>(99), int);
-        EXPECT_EQ(v.index(), 0u);
-        EXPECT_EQ(v.as<int>(), 123);
-        EXPECT_EQ(ThrowOnCtorNothrowMove::alive, 0);
+        CHECK_THROWS(v.emplace<ThrowOnCtorNothrowMove>(99), int);
+        CHECK(v.index() == 0u);
+        CHECK(v.as<int>() == 123);
+        CHECK(ThrowOnCtorNothrowMove::alive == 0);
 
         // Throwing copy assignment across alternatives preserves previous alternative.
         ThrowOnCtorNothrowMove::should_throw_ctor = false;
         loia::Variant<int, ThrowOnCtorNothrowMove> rhs(loia::in_place_type<ThrowOnCtorNothrowMove>, 77);
         ThrowOnCtorNothrowMove::should_throw_copy = true;
-        EXPECT_THROW(v = rhs, int);
-        EXPECT_EQ(v.index(), 0u);
-        EXPECT_EQ(v.as<int>(), 123);
-        EXPECT_EQ(ThrowOnCtorNothrowMove::alive, 1);
+        CHECK_THROWS(v = rhs, int);
+        CHECK(v.index() == 0u);
+        CHECK(v.as<int>() == 123);
+        CHECK(ThrowOnCtorNothrowMove::alive == 1);
 
         // Successful move-assignment is unconditionally noexcept.
         static_assert(noexcept(v = loia::move(rhs)));
         v = loia::move(rhs);
-        EXPECT_EQ(v.index(), 1u);
-        EXPECT_EQ(v.as<ThrowOnCtorNothrowMove>().value, 77);
+        CHECK(v.index() == 1u);
+        CHECK(v.as<ThrowOnCtorNothrowMove>().value == 77);
     }
-    EXPECT_EQ(ThrowOnCtorNothrowMove::alive, 0);
+    CHECK(ThrowOnCtorNothrowMove::alive == 0);
 }
 #endif
 
@@ -952,104 +952,104 @@ TEST(VariantTest, StrongExceptionSafetyNeverValueless) {
 // Tuple Tests
 // ============================================================================
 
-TEST(TupleTest, EmptyTuple) {
+TEST("TupleTest/EmptyTuple") {
     loia::Tuple<> a;
     loia::Tuple<> b;
-    EXPECT_EQ(sizeof(a), 1u);
-    EXPECT_TRUE(a == b);
-    EXPECT_FALSE(a != b);
-    EXPECT_FALSE(a < b);
-    EXPECT_TRUE(a <= b);
-    EXPECT_FALSE(a > b);
-    EXPECT_TRUE(a >= b);
+    CHECK(sizeof(a) == 1u);
+    CHECK((a == b));
+    CHECK(!(a != b));
+    CHECK(!(a < b));
+    CHECK((a <= b));
+    CHECK(!(a > b));
+    CHECK((a >= b));
     a.swap(b);
     loia::swap(a, b);
 }
 
-TEST(TupleTest, ConstructionDuplicateTypesAndGet) {
+TEST("TupleTest/ConstructionDuplicateTypesAndGet") {
     loia::Tuple<int, int, double> t(10, 20, 3.5);
-    EXPECT_EQ(loia::get<0>(t), 10);
-    EXPECT_EQ(loia::get<1>(t), 20);
-    EXPECT_DOUBLE_EQ(loia::get<2>(t), 3.5);
-    EXPECT_DOUBLE_EQ(loia::get<double>(t), 3.5);
+    CHECK(loia::get<0>(t) == 10);
+    CHECK(loia::get<1>(t) == 20);
+    CHECK_NEAR(loia::get<2>(t), 3.5, 1e-12);
+    CHECK_NEAR(loia::get<double>(t), 3.5, 1e-12);
 
     loia::get<0>(t) = 11;
     loia::get<double>(t) = 7.25;
-    EXPECT_EQ(loia::get<0>(t), 11);
-    EXPECT_DOUBLE_EQ(loia::get<2>(t), 7.25);
+    CHECK(loia::get<0>(t) == 11);
+    CHECK_NEAR(loia::get<2>(t), 7.25, 1e-12);
 
     const auto &ct = t;
     static_assert(loia::SameAs<decltype(loia::get<0>(t)), int &>);
     static_assert(loia::SameAs<decltype(loia::get<0>(ct)), const int &>);
     static_assert(loia::SameAs<decltype(loia::get<0>(loia::move(t))), int &&>);
     static_assert(loia::SameAs<decltype(loia::get<0>(loia::move(ct))), const int &&>);
-    EXPECT_EQ(loia::get<1>(ct), 20);
+    CHECK(loia::get<1>(ct) == 20);
 
     // Converting constructor & assignment.
     loia::Tuple<long long, double, double> conv(t);
-    EXPECT_EQ(loia::get<0>(conv), 11LL);
-    EXPECT_DOUBLE_EQ(loia::get<1>(conv), 20.0);
-    EXPECT_DOUBLE_EQ(loia::get<2>(conv), 7.25);
+    CHECK(loia::get<0>(conv) == 11LL);
+    CHECK_NEAR(loia::get<1>(conv), 20.0, 1e-12);
+    CHECK_NEAR(loia::get<2>(conv), 7.25, 1e-12);
 
     loia::Tuple<short, short, float> small(1, 2, 0.5f);
     conv = small;
-    EXPECT_EQ(loia::get<0>(conv), 1LL);
-    EXPECT_DOUBLE_EQ(loia::get<1>(conv), 2.0);
-    EXPECT_DOUBLE_EQ(loia::get<2>(conv), 0.5);
+    CHECK(loia::get<0>(conv) == 1LL);
+    CHECK_NEAR(loia::get<1>(conv), 2.0, 1e-12);
+    CHECK_NEAR(loia::get<2>(conv), 0.5, 1e-12);
 }
 
-TEST(TupleTest, EmptyCompressionAndMoveOnlyAndDestructors) {
+TEST("TupleTest/EmptyCompressionAndMoveOnlyAndDestructors", loia::test::Serial) {
     Tracked::reset();
     {
         loia::Tuple<EmptyA, loia::Box<int>, Tracked, loia::String> t(EmptyA{}, loia::make_box<int>(88), Tracked(5), loia::String("ok"));
-        EXPECT_EQ(Tracked::alive, 1);
-        EXPECT_EQ(*loia::get<loia::Box<int>>(t), 88);
-        EXPECT_EQ(loia::get<Tracked>(t).value, 5);
-        EXPECT_EQ(loia::get<loia::String>(t).view(), "ok");
+        CHECK(Tracked::alive == 1);
+        CHECK(*loia::get<loia::Box<int>>(t) == 88);
+        CHECK(loia::get<Tracked>(t).value == 5);
+        CHECK(loia::get<loia::String>(t).view() == "ok");
 
         auto t2 = loia::move(t);
-        EXPECT_EQ(*loia::get<1>(t2), 88);
-        EXPECT_EQ(loia::get<2>(t2).value, 5);
-        EXPECT_EQ(loia::get<3>(t2).view(), "ok");
+        CHECK(*loia::get<1>(t2) == 88);
+        CHECK(loia::get<2>(t2).value == 5);
+        CHECK(loia::get<3>(t2).view() == "ok");
 
         loia::Box<int> moved_box = loia::get<loia::Box<int>>(loia::move(t2));
-        EXPECT_EQ(*moved_box, 88);
+        CHECK(*moved_box == 88);
     }
-    EXPECT_EQ(Tracked::alive, 0);
+    CHECK(Tracked::alive == 0);
 }
 
-TEST(TupleTest, MakeTupleTieAndForwardAsTuple) {
+TEST("TupleTest/MakeTupleTieAndForwardAsTuple") {
     auto t = loia::make_tuple(1, 2.5, loia::String("abc"));
     static_assert(loia::SameAs<decltype(t), loia::Tuple<int, double, loia::String>>);
-    EXPECT_EQ(loia::get<0>(t), 1);
-    EXPECT_DOUBLE_EQ(loia::get<1>(t), 2.5);
-    EXPECT_EQ(loia::get<2>(t).view(), "abc");
+    CHECK(loia::get<0>(t) == 1);
+    CHECK_NEAR(loia::get<1>(t), 2.5, 1e-12);
+    CHECK(loia::get<2>(t).view() == "abc");
 
     int a = 0;
     loia::String s;
     loia::tie(a, loia::ignore, s) = t;
-    EXPECT_EQ(a, 1);
-    EXPECT_EQ(s.view(), "abc");
+    CHECK(a == 1);
+    CHECK(s.view() == "abc");
 
     int x = 10;
     int y = 20;
     int u = 1;
     int v = 2;
     loia::tie(u, v) = loia::tie(x, y);
-    EXPECT_EQ(u, 10);
-    EXPECT_EQ(v, 20);
+    CHECK(u == 10);
+    CHECK(v == 20);
 
     // forward_as_tuple preserves lvalue & rvalue references.
     int lv = 7;
     auto box_src = loia::make_box<int>(99);
     auto fwd = loia::forward_as_tuple(lv, loia::move(box_src));
     static_assert(loia::SameAs<decltype(fwd), loia::Tuple<int &, loia::Box<int> &&>>);
-    EXPECT_EQ(&loia::get<0>(fwd), &lv);
+    CHECK(&loia::get<0>(fwd) == &lv);
     loia::Box<int> b = loia::get<1>(loia::move(fwd));
-    EXPECT_EQ(*b, 99);
+    CHECK(*b == 99);
 }
 
-TEST(TupleTest, TupleCat) {
+TEST("TupleTest/TupleCat") {
     auto empty = loia::tuple_cat();
     static_assert(loia::SameAs<decltype(empty), loia::Tuple<>>);
 
@@ -1060,15 +1060,15 @@ TEST(TupleTest, TupleCat) {
 
     auto joined = loia::tuple_cat(loia::Tuple<>{}, t1, loia::Tuple<>{}, loia::move(t2), t3, loia::Tuple<>{});
     static_assert(loia::SameAs<decltype(joined), loia::Tuple<int, loia::String, loia::Box<int>, int &>>);
-    EXPECT_EQ(loia::get<0>(joined), 1);
-    EXPECT_EQ(loia::get<1>(joined).view(), "one");
-    EXPECT_EQ(*loia::get<2>(joined), 42);
-    EXPECT_EQ(&loia::get<3>(joined), &ref_val);
+    CHECK(loia::get<0>(joined) == 1);
+    CHECK(loia::get<1>(joined).view() == "one");
+    CHECK(*loia::get<2>(joined) == 42);
+    CHECK(&loia::get<3>(joined) == &ref_val);
     loia::get<3>(joined) = 99;
-    EXPECT_EQ(ref_val, 99);
+    CHECK(ref_val == 99);
 }
 
-TEST(TupleTest, ApplyMakeFromTupleSwapAndComparisons) {
+TEST("TupleTest/ApplyMakeFromTupleSwapAndComparisons") {
     struct Adder {
         int base;
 
@@ -1076,10 +1076,10 @@ TEST(TupleTest, ApplyMakeFromTupleSwapAndComparisons) {
     };
 
     Adder adder{100};
-    EXPECT_EQ(loia::apply(&Adder::sum, loia::make_tuple(&adder, 20, 3)), 123);
+    CHECK(loia::apply(&Adder::sum, loia::make_tuple(&adder, 20, 3)) == 123);
 
     auto box_tuple = loia::Tuple<loia::Box<int>, int>(loia::make_box<int>(30), 12);
-    EXPECT_EQ(loia::apply([](loia::Box<int> b, int x) { return *b + x; }, loia::move(box_tuple)), 42);
+    CHECK(loia::apply([](loia::Box<int> b, int x) { return *b + x; }, loia::move(box_tuple)) == 42);
 
     struct Point {
         int x;
@@ -1089,35 +1089,35 @@ TEST(TupleTest, ApplyMakeFromTupleSwapAndComparisons) {
     };
 
     const Point p = loia::make_from_tuple<Point>(loia::make_tuple(3, 4));
-    EXPECT_EQ(p.x, 3);
-    EXPECT_EQ(p.y, 4);
+    CHECK(p.x == 3);
+    CHECK(p.y == 4);
 
     auto s1 = loia::make_tuple(1, loia::String("alpha"));
     auto s2 = loia::make_tuple(2, loia::String("beta"));
     loia::swap(s1, s2);
-    EXPECT_EQ(loia::get<0>(s1), 2);
-    EXPECT_EQ(loia::get<1>(s1).view(), "beta");
-    EXPECT_EQ(loia::get<0>(s2), 1);
-    EXPECT_EQ(loia::get<1>(s2).view(), "alpha");
+    CHECK(loia::get<0>(s1) == 2);
+    CHECK(loia::get<1>(s1).view() == "beta");
+    CHECK(loia::get<0>(s2) == 1);
+    CHECK(loia::get<1>(s2).view() == "alpha");
 
-    EXPECT_TRUE(s2 < s1);
-    EXPECT_TRUE(s2 <= s1);
-    EXPECT_TRUE(s1 > s2);
-    EXPECT_TRUE(s1 >= s2);
-    EXPECT_TRUE(s1 != s2);
+    CHECK((s2 < s1));
+    CHECK((s2 <= s1));
+    CHECK((s1 > s2));
+    CHECK((s1 >= s2));
+    CHECK((s1 != s2));
 
     // Heterogeneous comparison.
     auto h1 = loia::make_tuple(1, 2.0);
     auto h2 = loia::make_tuple(1L, 3.0f);
-    EXPECT_TRUE(h1 < h2);
-    EXPECT_TRUE(h1 != h2);
+    CHECK((h1 < h2));
+    CHECK((h1 != h2));
     loia::get<1>(h1) = 3.0;
-    EXPECT_TRUE(h1 == h2);
+    CHECK((h1 == h2));
 
     auto e1 = loia::make_tuple(EmptyA{}, 1);
     auto e2 = loia::make_tuple(EmptyA{}, 2);
-    EXPECT_TRUE(e1 < e2);
-    EXPECT_FALSE(e1 == e2);
+    CHECK((e1 < e2));
+    CHECK(!(e1 == e2));
 }
 
 namespace {
@@ -1210,54 +1210,54 @@ static_assert(loia::SameAs<loia::ErrorSetUnion<loia::ErrorSet<ErrNotFound, ErrTi
 
 } // namespace
 
-TEST(VariantImprovementsTest, ReferenceVoidNeverAndNiches) {
+TEST("VariantImprovementsTest/ReferenceVoidNeverAndNiches") {
     // Pointer-niche Variant<int &, Monostate> and Variant<void, int &>.
     int a = 10;
     int b = 25;
     loia::Variant<loia::Monostate, int &> vref;
-    EXPECT_EQ(vref.index(), 0u);
-    EXPECT_TRUE(vref.holds<loia::Monostate>());
-    EXPECT_EQ(vref.get_if<int &>(), nullptr);
+    CHECK(vref.index() == 0u);
+    CHECK(vref.holds<loia::Monostate>());
+    CHECK(vref.get_if<int &>() == nullptr);
 
     vref = a;
-    EXPECT_EQ(vref.index(), 1u);
-    EXPECT_TRUE(vref.holds<int &>());
-    ASSERT_NE(vref.get_if<int &>(), nullptr);
-    EXPECT_EQ(vref.get_if<int &>(), &a);
-    EXPECT_EQ(&vref.get<int &>(), &a);
+    CHECK(vref.index() == 1u);
+    CHECK(vref.holds<int &>());
+    REQUIRE(vref.get_if<int &>() != nullptr);
+    CHECK(vref.get_if<int &>() == &a);
+    CHECK(&vref.get<int &>() == &a);
     vref.get<1>() = 15;
-    EXPECT_EQ(a, 15);
+    CHECK(a == 15);
 
     // Rebinding reference alternative does not mutate old referent.
     vref = b;
-    EXPECT_EQ(a, 15);
-    EXPECT_EQ(&loia::unsafe_get<1>(vref), &b);
+    CHECK(a == 15);
+    CHECK(&loia::unsafe_get<1>(vref) == &b);
     loia::unsafe_get<int &>(vref) = 30;
-    EXPECT_EQ(b, 30);
+    CHECK(b == 30);
 
     // Const Variant<..., int &> still yields mutable int & (reference semantics).
     const auto &cvref = vref;
     cvref.get<int &>() = 35;
-    EXPECT_EQ(b, 35);
+    CHECK(b == 35);
 
     // Swap pointer-niche variants.
     loia::Variant<loia::Monostate, int &> vempty;
     loia::swap(vref, vempty);
-    EXPECT_TRUE(vref.is<0>());
-    EXPECT_TRUE(vempty.is<1>());
-    EXPECT_EQ(&vempty.as<1>(), &b);
+    CHECK(vref.is<0>());
+    CHECK(vempty.is<1>());
+    CHECK(&vempty.as<1>() == &b);
 
     // Non-niche mixed reference + non-trivial object Variant.
     loia::Variant<int &, loia::String, void> mixed(loia::in_place_type<void>);
-    EXPECT_EQ(mixed.index(), 2u);
-    EXPECT_TRUE(mixed.holds<void>());
+    CHECK(mixed.index() == 2u);
+    CHECK(mixed.holds<void>());
     mixed.get<void>();
     mixed.emplace<loia::String>("hello");
-    EXPECT_EQ(mixed.get<loia::String>().view(), "hello");
+    CHECK(mixed.get<loia::String>().view() == "hello");
     mixed.emplace<int &>(a);
-    EXPECT_EQ(&mixed.get<0>(), &a);
+    CHECK(&mixed.get<0>() == &a);
     mixed.emplace<void>();
-    EXPECT_EQ(mixed.index(), 2u);
+    CHECK(mixed.index() == 2u);
 
     // Visiting void passes loia::Void.
     const int visited = mixed.visit(loia::Overloaded{
@@ -1265,21 +1265,20 @@ TEST(VariantImprovementsTest, ReferenceVoidNeverAndNiches) {
         [](const loia::String &s) { return static_cast<int>(s.size()); },
         [](loia::Void) { return -7; },
     });
-    EXPECT_EQ(visited, -7);
+    CHECK(visited == -7);
 
     // Variant<Never, int> never requires a Never branch in visitors.
     loia::Variant<loia::Never, int> infallible(loia::in_place_index<1>, 42);
-    EXPECT_EQ(infallible.index(), 1u);
-    EXPECT_EQ(infallible.visit([](int x) { return x * 2; }), 84);
-    EXPECT_EQ(infallible.visit_with_index([](int x, auto info) {
+    CHECK(infallible.index() == 1u);
+    CHECK(infallible.visit([](int x) { return x * 2; }) == 84);
+    CHECK(infallible.visit_with_index([](int x, auto info) {
         static_assert(info.index == 1);
         static_assert(loia::SameAs<typename decltype(info)::alternative_type, int>);
         return x + static_cast<int>(info);
-    }),
-              43);
+    }) == 43);
 }
 
-TEST(VariantImprovementsTest, VisitWithIndexAndLargeBinaryTree) {
+TEST("VariantImprovementsTest/VisitWithIndexAndLargeBinaryTree") {
     // Member & free visit_with_index with both deduced and explicit return types.
     loia::Variant<int, double, loia::String> v(loia::String("abc"));
     const loia::usize seen = loia::visit_with_index(
@@ -1293,10 +1292,10 @@ TEST(VariantImprovementsTest, VisitWithIndexAndLargeBinaryTree) {
             }
         },
         v);
-    EXPECT_EQ(seen, 203u);
+    CHECK(seen == 203u);
 
     const long explicit_r = v.visit_with_index<long>([](const auto &, auto info) { return static_cast<int>(info.index + 10); });
-    EXPECT_EQ(explicit_r, 12L);
+    CHECK(explicit_r == 12L);
 
     // Lockstep same-index check using visit_with_index + unsafe_get.
     loia::Variant<int, double, loia::String> v2(loia::String("xyz"));
@@ -1304,29 +1303,29 @@ TEST(VariantImprovementsTest, VisitWithIndexAndLargeBinaryTree) {
         if (v2.index() != info.index) return false;
         return lhs == loia::unsafe_get<info.index>(v2);
     });
-    EXPECT_FALSE(same_and_eq);
+    CHECK(!same_and_eq);
     v2 = loia::String("abc");
     const bool same_and_eq2 = v.visit_with_index([&](const auto &lhs, auto info) -> bool {
         if (v2.index() != info.index) return false;
         return lhs == loia::unsafe_get<info.index>(v2);
     });
-    EXPECT_TRUE(same_and_eq2);
+    CHECK(same_and_eq2);
 
     // 128-alternative payload variant (binary-tree union depth 7) and 256-alternative 1-byte empty variant.
     Variant128 big(loia::in_place_index<127>, 999);
-    EXPECT_EQ(big.index(), 127u);
-    EXPECT_EQ(big.get<127>().payload, 999);
+    CHECK(big.index() == 127u);
+    CHECK(big.get<127>().payload == 999);
     const int big_sum = big.visit_with_index([](const auto &alt, auto info) { return alt.payload + static_cast<int>(info.index); });
-    EXPECT_EQ(big_sum, 1126);
+    CHECK(big_sum == 1126);
     big.emplace<63>(500);
-    EXPECT_EQ(big.index(), 63u);
-    EXPECT_EQ(loia::unsafe_get<63>(big).payload, 500);
+    CHECK(big.index() == 63u);
+    CHECK(loia::unsafe_get<63>(big).payload == 500);
 
     EmptyVariant256 ev(loia::in_place_index<255>);
-    EXPECT_EQ(ev.index(), 255u);
-    EXPECT_EQ(ev.visit_with_index([](const auto &, auto info) { return info.index; }), 255u);
+    CHECK(ev.index() == 255u);
+    CHECK(ev.visit_with_index([](const auto &, auto info) { return info.index; }) == 255u);
     ev.emplace<0>();
-    EXPECT_EQ(ev.index(), 0u);
+    CHECK(ev.index() == 0u);
 
     // Constexpr evaluation of empty-mode, ptr-niche, void, Never, and visit_with_index.
     constexpr int kConstRes = []() constexpr {
@@ -1339,32 +1338,32 @@ TEST(VariantImprovementsTest, VisitWithIndexAndLargeBinaryTree) {
         return static_cast<int>(e.index()) + vi.get<1>() + local;
     }();
     static_assert(kConstRes == 32);
-    EXPECT_EQ(kConstRes, 32);
+    CHECK(kConstRes == 32);
 }
 
-TEST(ErrorSetTest, SubsetWideningAndExpectedIntegration) {
+TEST("ErrorSetTest/SubsetWideningAndExpectedIntegration", loia::test::Serial) {
     using AllErr = loia::ErrorSet<ErrNotFound, ErrTimeout, ErrDenied, ErrWithCode>;
     using SubErr = loia::ErrorSet<ErrDenied, ErrNotFound>;
 
     // Single error -> ErrorSet, and subset/reordered ErrorSet -> superset ErrorSet.
     AllErr e1 = ErrTimeout{};
-    EXPECT_TRUE(e1.holds<ErrTimeout>());
-    EXPECT_EQ(e1, ErrTimeout{});
-    EXPECT_NE(e1, ErrDenied{});
-    EXPECT_TRUE(AllErr(ErrNotFound{}) < e1);
-    EXPECT_TRUE(AllErr(ErrWithCode{1}) < AllErr(ErrWithCode{2}));
-    EXPECT_TRUE(AllErr(ErrWithCode{2}) == AllErr(ErrWithCode{2}));
-    EXPECT_TRUE(AllErr(ErrNotFound{}) == AllErr(ErrNotFound{}));
+    CHECK(e1.holds<ErrTimeout>());
+    CHECK(e1 == ErrTimeout{});
+    CHECK(e1 != ErrDenied{});
+    CHECK((AllErr(ErrNotFound{}) < e1));
+    CHECK((AllErr(ErrWithCode{1}) < AllErr(ErrWithCode{2})));
+    CHECK((AllErr(ErrWithCode{2}) == AllErr(ErrWithCode{2})));
+    CHECK((AllErr(ErrNotFound{}) == AllErr(ErrNotFound{})));
 
     SubErr sub = ErrDenied{};
     AllErr widened = sub;
-    EXPECT_TRUE(widened.holds<ErrDenied>());
-    EXPECT_EQ(widened.index(), 2u);
+    CHECK(widened.holds<ErrDenied>());
+    CHECK(widened.index() == 2u);
 
     sub = ErrNotFound{};
     widened = sub;
-    EXPECT_TRUE(widened.holds<ErrNotFound>());
-    EXPECT_EQ(widened.index(), 0u);
+    CHECK(widened.holds<ErrNotFound>());
+    CHECK(widened.index() == 0u);
 
     // Payload error propagation inside Expected<int, ErrorSet<...>>.
     auto step_parse = [](bool fail) -> loia::Expected<int, ErrWithCode> {
@@ -1384,23 +1383,23 @@ TEST(ErrorSetTest, SubsetWideningAndExpectedIntegration) {
     };
 
     auto ok_res = pipeline(false, false);
-    ASSERT_TRUE(ok_res.is_ok());
-    EXPECT_EQ(*ok_res, 20);
+    REQUIRE(ok_res.is_ok());
+    CHECK(*ok_res == 20);
 
     auto parse_err = pipeline(true, false);
-    ASSERT_TRUE(parse_err.is_err());
-    ASSERT_TRUE(parse_err.error().holds<ErrWithCode>());
-    EXPECT_EQ(parse_err.error().get<ErrWithCode>().code, 42);
+    REQUIRE(parse_err.is_err());
+    REQUIRE(parse_err.error().holds<ErrWithCode>());
+    CHECK(parse_err.error().get<ErrWithCode>().code == 42);
 
     auto auth_err = pipeline(false, true);
-    ASSERT_TRUE(auth_err.is_err());
-    EXPECT_TRUE(auth_err.error().holds<ErrDenied>());
+    REQUIRE(auth_err.is_err());
+    CHECK(auth_err.error().holds<ErrDenied>());
 
     // Move-only error payloads widen cleanly by move.
     loia::ErrorSet<ErrMoveOnly> small_mo(ErrMoveOnly(77));
     loia::ErrorSet<ErrNotFound, ErrMoveOnly> wide_mo = loia::move(small_mo);
-    ASSERT_TRUE(wide_mo.holds<ErrMoveOnly>());
-    EXPECT_EQ(*wide_mo.get<ErrMoveOnly>().payload, 77);
+    REQUIRE(wide_mo.holds<ErrMoveOnly>());
+    CHECK(*wide_mo.get<ErrMoveOnly>().payload == 77);
 }
 
 namespace {
@@ -1483,39 +1482,39 @@ static_assert(!CanMemberVisit<loia::ErrorSet<ErrNotFound, ErrTimeout> &, decltyp
 
 } // namespace
 
-TEST(VariantReviewRegressionsTest, VoidRefVisitObservableEmptyAndErrorSetSafety) {
+TEST("VariantReviewRegressionsTest/VoidRefVisitObservableEmptyAndErrorSetSafety", loia::test::Serial) {
     // Visiting Variant<void> returns lvalue const Void & bound to loia::void_v (never a dangling temporary).
     static constexpr loia::Variant<void> vv(loia::in_place_index<0>);
     const loia::Void &vr1 = vv.visit([](const loia::Void &x) noexcept -> const loia::Void & { return x; });
     const loia::Void &vr2 = vv.visit_with_index([](const loia::Void &x, auto) noexcept -> const loia::Void & { return x; });
-    EXPECT_EQ(&vr1, &loia::void_v);
-    EXPECT_EQ(&vr2, &loia::void_v);
+    CHECK(&vr1 == &loia::void_v);
+    CHECK(&vr2 == &loia::void_v);
 
     // Observable empty: active assignment invokes operator=(int) (not throwing ctor), and swap invokes ADL swap.
     ObservableEmpty::reset();
     {
         loia::Variant<ObservableEmpty, void> v1(loia::in_place_index<0>, 1);
-        EXPECT_EQ(ObservableEmpty::last_ctor_this, &v1.get<0>());
+        CHECK(ObservableEmpty::last_ctor_this == &v1.get<0>());
 
 #if defined(__cpp_exceptions)
         ObservableEmpty::throw_on_int_ctor = true;
 #endif
         loia::Variant<ObservableEmpty, void> v2(loia::in_place_index<0>);
         v2.as<0>() = 5;
-        EXPECT_EQ(ObservableEmpty::assign_calls, 1);
+        CHECK(ObservableEmpty::assign_calls == 1);
 
         // Assigning to Variant<ObservableEmpty, int> when ObservableEmpty is active uses operator=.
         loia::Variant<ObservableEmpty, void> v3(loia::in_place_index<0>);
         loia::swap(v1, v3);
-        EXPECT_EQ(ObservableEmpty::swap_calls, 1);
+        CHECK(ObservableEmpty::swap_calls == 1);
     }
 
     // ErrorSet<const int> -> ErrorSet<const int, int> preserves exact index 0.
     {
         loia::ErrorSet<const int> src(loia::in_place_index<0>, 7);
         loia::ErrorSet<const int, int> dst = src;
-        EXPECT_EQ(dst.index(), 0u);
-        EXPECT_EQ(dst.get<0>(), 7);
+        CHECK(dst.index() == 0u);
+        CHECK(dst.get<0>() == 7);
     }
 
     // ErrorSet::operator= propagates throwing copy in noexcept and throws instead of terminating.
@@ -1525,14 +1524,14 @@ TEST(VariantReviewRegressionsTest, VoidRefVisitObservableEmptyAndErrorSetSafety)
         static_assert(!noexcept(es = src));
 #if defined(__cpp_exceptions)
         ThrowingCopyOnFlag::throw_copy = true;
-        EXPECT_THROW(es = src, int);
-        EXPECT_TRUE(es.holds<int>());
-        EXPECT_EQ(es.get<int>(), 1);
+        CHECK_THROWS(es = src, int);
+        CHECK(es.holds<int>());
+        CHECK(es.get<int>() == 1);
         ThrowingCopyOnFlag::throw_copy = false;
 #endif
         es = src;
-        ASSERT_TRUE(es.holds<ThrowingCopyOnFlag>());
-        EXPECT_EQ(es.get<ThrowingCopyOnFlag>().v, 5);
+        REQUIRE(es.holds<ThrowingCopyOnFlag>());
+        CHECK(es.get<ThrowingCopyOnFlag>().v == 5);
     }
 
     // Nothrow comparison contract: vocabulary/sum types require noexcept == and < and are unconditionally noexcept.
@@ -1589,7 +1588,7 @@ TEST(VariantReviewRegressionsTest, VoidRefVisitObservableEmptyAndErrorSetSafety)
 #if defined(__cpp_exceptions)
                 throw 101;
 #else
-                ADD_FAILURE() << "non-const operator== should not be selected";
+                CHECK(false, "non-const operator== should not be selected");
                 return false;
 #endif
             }
@@ -1598,7 +1597,7 @@ TEST(VariantReviewRegressionsTest, VoidRefVisitObservableEmptyAndErrorSetSafety)
 #if defined(__cpp_exceptions)
                 throw 102;
 #else
-                ADD_FAILURE() << "non-const operator< should not be selected";
+                CHECK(false, "non-const operator< should not be selected");
                 return false;
 #endif
             }
@@ -1612,17 +1611,17 @@ TEST(VariantReviewRegressionsTest, VoidRefVisitObservableEmptyAndErrorSetSafety)
         MutableThrowRef m2{2};
         loia::Variant<MutableThrowRef &> vr1(m1);
         loia::Variant<MutableThrowRef &> vr2(m2);
-        EXPECT_FALSE(vr1 == vr2);
-        EXPECT_TRUE(vr1 < vr2);
+        CHECK(!(vr1 == vr2));
+        CHECK((vr1 < vr2));
 
         loia::Pair<MutableThrowRef &, int> pr1{m1, 10};
         loia::Pair<MutableThrowRef &, int> pr2{m2, 10};
-        EXPECT_FALSE(pr1 == pr2);
-        EXPECT_TRUE(pr1 < pr2);
+        CHECK(!(pr1 == pr2));
+        CHECK((pr1 < pr2));
 
         loia::Tuple<MutableThrowRef &, int> tr1(m1, 10);
         loia::Tuple<MutableThrowRef &, int> tr2(m2, 10);
-        EXPECT_FALSE(tr1 == tr2);
-        EXPECT_TRUE(tr1 < tr2);
+        CHECK(!(tr1 == tr2));
+        CHECK((tr1 < tr2));
     }
 }

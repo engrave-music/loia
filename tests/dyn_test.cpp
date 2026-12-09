@@ -1,6 +1,6 @@
 #include "loia/dyn.h"
 
-#include <gtest/gtest.h>
+#include <loia/test.h>
 
 #include "loia/expected.h"
 #include "loia/string.h"
@@ -273,63 +273,63 @@ static_assert(ValidUniqueFnSig<void() && noexcept>);
 static_assert(!ValidUniqueFnSig<const int &() &&>);
 static_assert(!ValidUniqueFnSig < int &() && noexcept >);
 
-TEST(DynTest, RefConstAndSupertraitUpcast) {
+TEST("DynTest/RefConstAndSupertraitUpcast") {
     SimpleCounter c(10);
     loia::DynRef<ResettableCounterTrait> sub_ref(c);
-    EXPECT_EQ(sub_ref.get(), 10);
+    CHECK(sub_ref.get() == 10);
     sub_ref.add(5);
-    EXPECT_EQ(sub_ref.get(), 15);
+    CHECK(sub_ref.get() == 15);
 
     loia::DynRef<CounterTrait> base_ref = sub_ref;
     base_ref.add(7);
-    EXPECT_EQ(c.value, 22);
+    CHECK(c.value == 22);
 
     loia::DynRef<const CounterTrait> const_base_ref = sub_ref;
-    EXPECT_EQ(const_base_ref.get(), 22);
+    CHECK(const_base_ref.get() == 22);
 
     sub_ref.reset_count();
-    EXPECT_EQ(const_base_ref.get(), 0);
+    CHECK(const_base_ref.get() == 0);
 }
 
-TEST(DynTest, OptionalDynRefNicheAndMonadics) {
+TEST("DynTest/OptionalDynRefNicheAndMonadics") {
     loia::Optional<loia::DynRef<CounterTrait>> empty;
-    EXPECT_FALSE(empty.has_value());
-    EXPECT_EQ(empty.transform([](loia::DynRef<CounterTrait> r) { return r.get(); }), loia::nullopt);
+    CHECK(!empty.has_value());
+    CHECK(empty.transform([](loia::DynRef<CounterTrait> r) { return r.get(); }) == loia::nullopt);
 
     SimpleCounter c(4);
     empty = c;
-    ASSERT_TRUE(empty.has_value());
+    REQUIRE(empty.has_value());
     empty->add(6);
-    EXPECT_EQ(empty->get(), 10);
+    CHECK(empty->get() == 10);
 
     loia::Optional<loia::DynRef<const CounterTrait>> const_opt = empty;
-    ASSERT_TRUE(const_opt.has_value());
-    EXPECT_EQ(const_opt->get(), 10);
+    REQUIRE(const_opt.has_value());
+    CHECK(const_opt->get() == 10);
 
     auto taken = empty.take();
-    EXPECT_FALSE(empty.has_value());
-    ASSERT_TRUE(taken.has_value());
-    EXPECT_EQ(taken->get(), 10);
+    CHECK(!empty.has_value());
+    REQUIRE(taken.has_value());
+    CHECK(taken->get() == 10);
 }
 
-TEST(DynTest, BoxDynMakeAdoptImmovableAndDeepConst) {
+TEST("DynTest/BoxDynMakeAdoptImmovableAndDeepConst") {
     int dtors = 0;
     {
         auto b1 = loia::make_box<loia::Dyn<CounterTrait>, ImmovableCounter>(3, &dtors);
-        EXPECT_EQ(b1->get(), 3);
+        CHECK(b1->get() == 3);
         b1->add(4); // ImmovableCounter doubles delta
-        EXPECT_EQ(b1->get(), 11);
+        CHECK(b1->get() == 11);
 
         // Zero-reallocation adoption from loia::Box<SimpleCounter>.
         auto concrete = loia::make_box<SimpleCounter>(20, &dtors);
         const void *raw_addr = concrete.get();
         loia::Box<loia::Dyn<CounterTrait>> b2 = loia::move(concrete);
-        EXPECT_EQ(b2.as_ref().data(), raw_addr);
-        EXPECT_EQ(b2->get(), 20);
+        CHECK(b2.as_ref().data() == raw_addr);
+        CHECK(b2->get() == 20);
 
         const auto &cb2 = b2;
-        EXPECT_EQ(cb2->get(), 20);
-        EXPECT_EQ((*cb2).get(), 20);
+        CHECK(cb2->get() == 20);
+        CHECK((*cb2).get() == 20);
 
         // Store heterogeneous dyn boxes in Vec (exercises TrivialRelocatable fast path).
         loia::Vec<loia::Box<loia::Dyn<CounterTrait>>> vec;
@@ -338,52 +338,52 @@ TEST(DynTest, BoxDynMakeAdoptImmovableAndDeepConst) {
         for (int i = 0; i < 8; ++i) {
             vec.push_back(loia::make_box<loia::Dyn<CounterTrait>, SimpleCounter>(i, &dtors));
         }
-        EXPECT_EQ(vec[0]->get(), 11);
-        EXPECT_EQ(vec[1]->get(), 20);
-        EXPECT_EQ(vec[9]->get(), 7);
+        CHECK(vec[0]->get() == 11);
+        CHECK(vec[1]->get() == 20);
+        CHECK(vec[9]->get() == 7);
     }
-    EXPECT_EQ(dtors, 10);
+    CHECK(dtors == 10);
 }
 
-TEST(DynTest, OptionalBoxDynAndTryMake) {
+TEST("DynTest/OptionalBoxDynAndTryMake") {
     int dtors = 0;
     {
         loia::Optional<loia::Box<loia::Dyn<CounterTrait>>> opt = loia::try_make_box<loia::Dyn<CounterTrait>, SimpleCounter>(9, &dtors);
-        ASSERT_TRUE(opt.has_value());
+        REQUIRE(opt.has_value());
         (*opt)->add(3);
-        EXPECT_EQ((*opt)->get(), 12);
+        CHECK((*opt)->get() == 12);
 
         // Adopt Optional<Box<Concrete>> directly.
         loia::Optional<loia::Box<SimpleCounter>> empty_concrete;
         loia::Optional<loia::Box<loia::Dyn<CounterTrait>>> from_empty = loia::move(empty_concrete);
-        EXPECT_FALSE(from_empty.has_value());
+        CHECK(!from_empty.has_value());
 
         loia::Optional<loia::Box<SimpleCounter>> full_concrete = loia::try_make_box<SimpleCounter>(77, &dtors);
         loia::Optional<loia::Box<loia::Dyn<CounterTrait>>> from_full = loia::move(full_concrete);
-        ASSERT_TRUE(from_full.has_value());
-        EXPECT_EQ((*from_full)->get(), 77);
+        REQUIRE(from_full.has_value());
+        CHECK((*from_full)->get() == 77);
 
         opt.reset();
-        EXPECT_FALSE(opt.has_value());
-        EXPECT_EQ(dtors, 1);
+        CHECK(!opt.has_value());
+        CHECK(dtors == 1);
 
         opt.emplace<ImmovableCounter>(5, &dtors);
-        ASSERT_TRUE(opt.has_value());
+        REQUIRE(opt.has_value());
         (*opt)->add(2);
-        EXPECT_EQ((*opt)->get(), 9);
+        CHECK((*opt)->get() == 9);
     }
-    EXPECT_EQ(dtors, 3);
+    CHECK(dtors == 3);
 }
 
 #if defined(__cpp_exceptions)
-TEST(DynTest, ThrowingConstructorUnwindsCleanly) {
+TEST("DynTest/ThrowingConstructorUnwindsCleanly") {
     bool caught = false;
     try {
         loia::ignore = loia::make_box<loia::Dyn<CounterTrait>, ThrowingCtorCounter>(true);
     } catch (int code) {
         caught = (code == 42);
     }
-    EXPECT_TRUE(caught);
+    CHECK(caught);
 }
 #endif
 
@@ -405,7 +405,7 @@ struct NodeTrait {
     };
 };
 
-TEST(DynTest, ReentrantMoveAssignNestedOwner) {
+TEST("DynTest/ReentrantMoveAssignNestedOwner") {
     struct Node {
         int val = 0;
         loia::Optional<loia::Box<loia::Dyn<NodeTrait>>> child;
@@ -428,13 +428,13 @@ TEST(DynTest, ReentrantMoveAssignNestedOwner) {
         loia::Box<loia::Dyn<NodeTrait>> owner = loia::move(root);
         // Move-assign an inner Box<Dyn<NodeTrait>> over its own ancestor owner.
         owner = loia::move(*child_ptr);
-        EXPECT_EQ(dtors, 1);
-        EXPECT_EQ(owner->id(), 2);
+        CHECK(dtors == 1);
+        CHECK(owner->id() == 2);
     }
-    EXPECT_EQ(dtors, 2);
+    CHECK(dtors == 2);
 }
 
-TEST(UniqueFnOnceTest, RvalueOnlyCallableAndCustomSbo) {
+TEST("UniqueFnOnceTest/RvalueOnlyCallableAndCustomSbo") {
     struct MoveOnlyOnce {
         loia::Box<int> payload;
         u8 pad[24]{};
@@ -445,21 +445,21 @@ TEST(UniqueFnOnceTest, RvalueOnlyCallableAndCustomSbo) {
     static_assert(sizeof(MoveOnlyOnce) == 32);
 
     loia::UniqueFn<int() && noexcept, 32> inline_once = MoveOnlyOnce{loia::make_box<int>(32)};
-    EXPECT_TRUE(static_cast<bool>(inline_once));
-    EXPECT_TRUE(inline_once.is_inline());
+    CHECK(static_cast<bool>(inline_once));
+    CHECK(inline_once.is_inline());
     const int result = loia::move(inline_once)();
-    EXPECT_EQ(result, 42);
-    EXPECT_FALSE(static_cast<bool>(inline_once));
+    CHECK(result == 42);
+    CHECK(!(static_cast<bool>(inline_once)));
 
     // Same 32-byte target falls back to heap in default 24-byte UniqueFn.
     loia::UniqueFn<int() && noexcept> heap_once = MoveOnlyOnce{loia::make_box<int>(7)};
-    EXPECT_TRUE(static_cast<bool>(heap_once));
-    EXPECT_FALSE(heap_once.is_inline());
-    EXPECT_EQ(loia::move(heap_once)(), 17);
-    EXPECT_FALSE(static_cast<bool>(heap_once));
+    CHECK(static_cast<bool>(heap_once));
+    CHECK(!heap_once.is_inline());
+    CHECK(loia::move(heap_once)() == 17);
+    CHECK(!(static_cast<bool>(heap_once)));
 }
 
-TEST(UniqueFnOnceTest, ReentrantAndThrowingOnceUnwind) {
+TEST("UniqueFnOnceTest/ReentrantAndThrowingOnceUnwind") {
     int dtors = 0;
 
     struct Tracked {
@@ -473,7 +473,7 @@ TEST(UniqueFnOnceTest, ReentrantAndThrowingOnceUnwind) {
 
         void operator()() && {
             // Original slot must already be empty during invocation.
-            EXPECT_FALSE(static_cast<bool>(*slot));
+            CHECK(!(static_cast<bool>(*slot)));
 #if defined(__cpp_exceptions)
             if (should_throw) throw 99;
 #endif
@@ -489,16 +489,16 @@ TEST(UniqueFnOnceTest, ReentrantAndThrowingOnceUnwind) {
     } catch (int code) {
         caught = (code == 99);
     }
-    EXPECT_TRUE(caught);
+    CHECK(caught);
 #else
     fn = Tracked{&dtors, &fn, false};
     loia::move(fn)();
 #endif
-    EXPECT_FALSE(static_cast<bool>(fn));
-    EXPECT_GE(dtors, 1);
+    CHECK(!(static_cast<bool>(fn)));
+    CHECK(dtors >= 1);
 }
 
-TEST(DynTest, OptionalDynRefThrowingConversionPropagates) {
+TEST("DynTest/OptionalDynRefThrowingConversionPropagates") {
     struct ThrowingDynProxy {
         SimpleCounter *target;
         bool should_throw;
@@ -519,27 +519,27 @@ TEST(DynTest, OptionalDynRefThrowingConversionPropagates) {
     const ThrowingDynProxy ok_proxy{&c2, false};
 
 #if defined(__cpp_exceptions)
-    EXPECT_THROW((void) loia::Optional<loia::DynRef<CounterTrait>>(throwing_proxy), int);
-    EXPECT_THROW((void) loia::Optional<loia::DynRef<CounterTrait>>(loia::in_place, throwing_proxy), int);
+    CHECK_THROWS((void) loia::Optional<loia::DynRef<CounterTrait>>(throwing_proxy), int);
+    CHECK_THROWS((void) loia::Optional<loia::DynRef<CounterTrait>>(loia::in_place, throwing_proxy), int);
 #endif
 
     loia::Optional<loia::DynRef<CounterTrait>> opt(c1);
 #if defined(__cpp_exceptions)
-    EXPECT_THROW(opt = throwing_proxy, int);
-    ASSERT_TRUE(opt.has_value());
-    EXPECT_EQ(opt->get(), 10);
+    CHECK_THROWS(opt = throwing_proxy, int);
+    REQUIRE(opt.has_value());
+    CHECK(opt->get() == 10);
 
-    EXPECT_THROW(opt.emplace(throwing_proxy), int);
-    ASSERT_TRUE(opt.has_value());
-    EXPECT_EQ(opt->get(), 10);
+    CHECK_THROWS(opt.emplace(throwing_proxy), int);
+    REQUIRE(opt.has_value());
+    CHECK(opt->get() == 10);
 #endif
 
     opt = ok_proxy;
-    ASSERT_TRUE(opt.has_value());
-    EXPECT_EQ(opt->get(), 20);
+    REQUIRE(opt.has_value());
+    CHECK(opt->get() == 20);
 }
 
-TEST(UniqueFnOnceTest, InlineRelocationUsesTypedMoveForNonTriviallyCopyableTarget) {
+TEST("UniqueFnOnceTest/InlineRelocationUsesTypedMoveForNonTriviallyCopyableTarget") {
     int moves = 0;
     int dtors = 0;
 
@@ -571,13 +571,13 @@ TEST(UniqueFnOnceTest, InlineRelocationUsesTypedMoveForNonTriviallyCopyableTarge
 
     {
         loia::UniqueFn<int() && noexcept, 32> a = RelocWitness(123, &moves, &dtors);
-        ASSERT_TRUE(a.is_inline());
+        REQUIRE(a.is_inline());
         const int moves_before = moves;
         loia::UniqueFn<int() && noexcept, 32> b = loia::move(a);
-        EXPECT_GT(moves, moves_before);
-        EXPECT_EQ(loia::move(b)(), 123);
+        CHECK(moves > moves_before);
+        CHECK(loia::move(b)() == 123);
     }
-    EXPECT_EQ(dtors, 1);
+    CHECK(dtors == 1);
 }
 
 } // namespace

@@ -6,8 +6,8 @@
 #include <variant>
 #include <vector>
 
-#include <gtest/gtest.h>
 #include <loia/reflect.h>
+#include <loia/test.h>
 
 namespace reflect_link_test {
 
@@ -797,12 +797,12 @@ static_assert(loia::detail::verify_by_kind_disjoint<jrt::StrOrDouble>());
 static_assert(loia::detail::verify_by_kind_disjoint<jrt::FractionOrInt>());
 static_assert(loia::detail::verify_by_kind_disjoint<jrt::MultiKind>());
 
-TEST(ReflectTest, FixedStrAndFieldEnumeration) {
+TEST("ReflectTest/FixedStrAndFieldEnumeration") {
     constexpr loia::FixedStr s("hello");
     static_assert(s.size() == 5);
     static_assert(!s.empty());
     static_assert(s.view() == "hello");
-    EXPECT_EQ(s.view(), "hello");
+    CHECK(s.view() == "hello");
 
     jrt::NestedStruct ns{"box", jrt::Point{3, 4}, {10, 20, 30}};
     loia::Vec<loia::String> seen_names;
@@ -814,53 +814,53 @@ TEST(ReflectTest, FixedStrAndFieldEnumeration) {
             field.x += 7;
         }
     });
-    ASSERT_EQ(seen_names.size(), 3u);
-    EXPECT_EQ(seen_names[0].view(), "name");
-    EXPECT_EQ(seen_names[1].view(), "origin");
-    EXPECT_EQ(seen_names[2].view(), "rgb");
-    EXPECT_EQ(idx_sum, 3u);
-    EXPECT_EQ(ns.origin.x, 10);
+    REQUIRE(seen_names.size() == 3u);
+    CHECK(seen_names[0].view() == "name");
+    CHECK(seen_names[1].view() == "origin");
+    CHECK(seen_names[2].view() == "rgb");
+    CHECK(idx_sum == 3u);
+    CHECK(ns.origin.x == 10);
 
     const int visited = loia::reflect::visit_fields(ns.origin, [](int x, int y) { return x * 10 + y; });
-    EXPECT_EQ(visited, 104);
+    CHECK(visited == 104);
 
     jrt::EmptyStruct empty{};
     int calls = 0;
     loia::reflect::for_each_field(empty, [&](auto, loia::StrView, auto &) { ++calls; });
-    EXPECT_EQ(calls, 0);
-    EXPECT_EQ(loia::reflect::visit_fields(empty, []() { return 99; }), 99);
+    CHECK(calls == 0);
+    CHECK(loia::reflect::visit_fields(empty, []() { return 99; }) == 99);
 }
 
-TEST(ReflectTest, TwoTranslationUnitLinkage) {
-    EXPECT_EQ(reflect_link_test::tu2_field_name_0(), (loia::reflect::field_name<reflect_link_test::SharedLinkRecord, 0>()));
-    EXPECT_EQ(reflect_link_test::tu2_field_name_1(), (loia::reflect::field_name<reflect_link_test::SharedLinkRecord, 1>()));
-    EXPECT_EQ(reflect_link_test::tu2_field_names_ptr(), &loia::reflect::field_names<reflect_link_test::SharedLinkRecord>());
+TEST("ReflectTest/TwoTranslationUnitLinkage") {
+    CHECK(reflect_link_test::tu2_field_name_0() == (loia::reflect::field_name<reflect_link_test::SharedLinkRecord, 0>()));
+    CHECK(reflect_link_test::tu2_field_name_1() == (loia::reflect::field_name<reflect_link_test::SharedLinkRecord, 1>()));
+    CHECK(reflect_link_test::tu2_field_names_ptr() == &loia::reflect::field_names<reflect_link_test::SharedLinkRecord>());
 
     reflect_link_test::SharedLinkRecord orig{loia::String("cross-tu"), 77, loia::Optional<loia::f64>(1.25)};
     const loia::String wire_tu1 = loia::to_json(orig);
     const loia::String wire_tu2 = reflect_link_test::tu2_encode_shared(orig);
-    EXPECT_EQ(wire_tu1.view(), wire_tu2.view());
+    CHECK(wire_tu1.view() == wire_tu2.view());
 
     auto from_tu2 = reflect_link_test::tu2_decode_shared(wire_tu1.view());
-    ASSERT_TRUE(from_tu2.has_value());
-    EXPECT_EQ(*from_tu2, orig);
+    REQUIRE(from_tu2.has_value());
+    CHECK(*from_tu2 == orig);
 
     auto from_tu1 = loia::from_json<reflect_link_test::SharedLinkRecord>(wire_tu2.view());
-    ASSERT_TRUE(from_tu1.has_value());
-    EXPECT_EQ(*from_tu1, orig);
+    REQUIRE(from_tu1.has_value());
+    CHECK(*from_tu1 == orig);
 
     const loia::Json dom_tu2 = reflect_link_test::tu2_encode_shared_dom(orig);
     auto dom_back = loia::from_json_dom<reflect_link_test::SharedLinkRecord>(dom_tu2);
-    ASSERT_TRUE(dom_back.has_value());
-    EXPECT_EQ(*dom_back, orig);
+    REQUIRE(dom_back.has_value());
+    CHECK(*dom_back == orig);
 
     const loia::Json dom_tu1 = loia::to_json_dom(orig);
     auto dom_back_tu2 = reflect_link_test::tu2_decode_shared_dom(dom_tu1);
-    ASSERT_TRUE(dom_back_tu2.has_value());
-    EXPECT_EQ(*dom_back_tu2, orig);
+    REQUIRE(dom_back_tu2.has_value());
+    CHECK(*dom_back_tu2 == orig);
 }
 
-TEST(JsonReflectTest, BaseContainersRoundTripTextAndDom) {
+TEST("JsonReflectTest/BaseContainersRoundTripTextAndDom") {
     jrt::BaseContainersDoc doc;
     doc.active = true;
     doc.tiny_s = -42;
@@ -888,21 +888,21 @@ TEST(JsonReflectTest, BaseContainersRoundTripTextAndDom) {
 
     const loia::String text = loia::to_json(doc);
     auto decoded = loia::from_json<jrt::BaseContainersDoc>(text.view());
-    ASSERT_TRUE(decoded.has_value()) << decoded.error().detail.c_str() << " at " << decoded.error().path.c_str();
-    EXPECT_EQ(*decoded, doc);
+    REQUIRE(decoded.has_value(), "{} at {}", decoded.error().detail.c_str(), decoded.error().path.c_str());
+    CHECK(*decoded == doc);
 
     // Verify ordered KV map preserved exact insertion order.
-    EXPECT_TRUE(text.view().find("\"ordered_scores\":{\"z\":1,\"a\":2,\"m\":3}").has_value());
+    CHECK(text.view().find("\"ordered_scores\":{\"z\":1,\"a\":2,\"m\":3}").has_value());
 
     // DOM parity.
     const loia::Json dom = loia::to_json_dom(doc);
     auto from_dom = loia::from_json_dom<jrt::BaseContainersDoc>(dom);
-    ASSERT_TRUE(from_dom.has_value()) << from_dom.error().detail.c_str();
-    EXPECT_EQ(*from_dom, doc);
-    EXPECT_EQ(loia::dump_json(dom).view(), text.view());
+    REQUIRE(from_dom.has_value(), "{}", from_dom.error().detail.c_str());
+    CHECK(*from_dom == doc);
+    CHECK(loia::dump_json(dom).view() == text.view());
 }
 
-TEST(JsonReflectTest, StdContainersDuckTypingRoundTrip) {
+TEST("JsonReflectTest/StdContainersDuckTypingRoundTrip") {
     jrt::StdContainersDoc doc;
     doc.name = "std-duck";
     doc.values = {1, 2, 3, 4};
@@ -910,34 +910,34 @@ TEST(JsonReflectTest, StdContainersDuckTypingRoundTrip) {
     doc.meta = {{"zeta", 9}, {"alpha", 1}, {"beta", 2}};
 
     const loia::String wire = loia::to_json(doc);
-    EXPECT_EQ(wire.view(), "{\"name\":\"std-duck\",\"values\":[1,2,3,4],\"tag\":\"hello\",\"meta\":{\"zeta\":9,\"alpha\":1,\"beta\":2}}");
+    CHECK(wire.view() == "{\"name\":\"std-duck\",\"values\":[1,2,3,4],\"tag\":\"hello\",\"meta\":{\"zeta\":9,\"alpha\":1,\"beta\":2}}");
 
     auto parsed = loia::from_json<jrt::StdContainersDoc>(wire.view());
-    ASSERT_TRUE(parsed.has_value());
-    EXPECT_EQ(*parsed, doc);
+    REQUIRE(parsed.has_value());
+    CHECK(*parsed == doc);
 
     const loia::Json dom = loia::to_json_dom(doc);
     auto parsed_dom = loia::from_json_dom<jrt::StdContainersDoc>(dom);
-    ASSERT_TRUE(parsed_dom.has_value());
-    EXPECT_EQ(*parsed_dom, doc);
+    REQUIRE(parsed_dom.has_value());
+    CHECK(*parsed_dom == doc);
 
     // Absent std::optional and explicit null.
     auto absent_tag = loia::from_json<jrt::StdContainersDoc>("{\"name\":\"x\",\"values\":[],\"meta\":{}}");
-    ASSERT_TRUE(absent_tag.has_value());
-    EXPECT_FALSE(absent_tag->tag.has_value());
+    REQUIRE(absent_tag.has_value());
+    CHECK(!absent_tag->tag.has_value());
 
     auto null_tag = loia::from_json<jrt::StdContainersDoc>("{\"name\":\"x\",\"values\":[],\"tag\":null,\"meta\":{}}");
-    ASSERT_TRUE(null_tag.has_value());
-    EXPECT_FALSE(null_tag->tag.has_value());
+    REQUIRE(null_tag.has_value());
+    CHECK(!null_tag->tag.has_value());
 }
 
-TEST(JsonReflectTest, EmptyRecursiveAndNonAggregateStructs) {
+TEST("JsonReflectTest/EmptyRecursiveAndNonAggregateStructs") {
     auto e_ok = loia::from_json<jrt::EmptyStruct>("{}");
-    ASSERT_TRUE(e_ok.has_value());
-    EXPECT_EQ(loia::to_json(jrt::EmptyStruct{}).view(), "{}");
+    REQUIRE(e_ok.has_value());
+    CHECK(loia::to_json(jrt::EmptyStruct{}).view() == "{}");
     auto e_bad = loia::from_json<jrt::EmptyStruct>("{\"a\":1}");
-    ASSERT_FALSE(e_bad.has_value());
-    EXPECT_EQ(e_bad.error().code, loia::JsonErrorCode::UnknownKey);
+    REQUIRE(!e_bad.has_value());
+    CHECK(e_bad.error().code == loia::JsonErrorCode::UnknownKey);
 
     jrt::TreeNode root{loia::String("root"), {}};
     root.children.push_back(jrt::TreeNode{loia::String("c1"), {}});
@@ -947,22 +947,22 @@ TEST(JsonReflectTest, EmptyRecursiveAndNonAggregateStructs) {
 
     const loia::String tree_wire = loia::to_json(root);
     auto tree_back = loia::from_json<jrt::TreeNode>(tree_wire.view());
-    ASSERT_TRUE(tree_back.has_value());
-    EXPECT_EQ(*tree_back, root);
+    REQUIRE(tree_back.has_value());
+    CHECK(*tree_back == root);
 
     // Non-aggregate private class using explicit json_fields.
     auto priv_def = loia::from_json<jrt::PrivateRecord>("{\"id\":7}");
-    ASSERT_TRUE(priv_def.has_value());
-    EXPECT_EQ(priv_def->id(), 7);
-    EXPECT_EQ(priv_def->label(), "default-label");
-    EXPECT_EQ(loia::to_json(*priv_def).view(), "{\"id\":7,\"label\":\"default-label\"}");
+    REQUIRE(priv_def.has_value());
+    CHECK(priv_def->id() == 7);
+    CHECK(priv_def->label() == "default-label");
+    CHECK(loia::to_json(*priv_def).view() == "{\"id\":7,\"label\":\"default-label\"}");
 
     auto priv_dom = loia::from_json_dom<jrt::PrivateRecord>(loia::to_json_dom(*priv_def));
-    ASSERT_TRUE(priv_dom.has_value());
-    EXPECT_EQ(*priv_dom, *priv_def);
+    REQUIRE(priv_dom.has_value());
+    CHECK(*priv_dom == *priv_def);
 }
 
-TEST(JsonReflectTest, CamelCaseKeyOverrideDefaultSkipEmitNullAndWriteOnlySpan) {
+TEST("JsonReflectTest/CamelCaseKeyOverrideDefaultSkipEmitNullAndWriteOnlySpan") {
     jrt::CamelAndMods v;
     v.line_order = 3;
     v.default_ = true;
@@ -972,127 +972,127 @@ TEST(JsonReflectTest, CamelCaseKeyOverrideDefaultSkipEmitNullAndWriteOnlySpan) {
     v.skipped_cache = 777;
 
     const loia::String wire = loia::to_json(v);
-    EXPECT_EQ(wire.view(), "{\"lineOrder\":3,\"default\":true,\"class\":\"hero\",\"wireName\":11,\"withDefault\":42,\"optNull\":null}");
+    CHECK(wire.view() == "{\"lineOrder\":3,\"default\":true,\"class\":\"hero\",\"wireName\":11,\"withDefault\":42,\"optNull\":null}");
 
     const loia::Json dom = loia::to_json_dom(v);
-    EXPECT_EQ(loia::dump_json(dom).view(), wire.view());
+    CHECK(loia::dump_json(dom).view() == wire.view());
 
     auto back = loia::from_json<jrt::CamelAndMods>("{\"lineOrder\":5,\"default\":false,\"class\":\"a\",\"wireName\":9}");
-    ASSERT_TRUE(back.has_value()) << back.error().detail.c_str() << " " << back.error().path.c_str();
-    EXPECT_EQ(back->line_order, 5);
-    EXPECT_FALSE(back->default_);
-    EXPECT_EQ(back->class_.view(), "a");
-    EXPECT_EQ(back->renamed_field, 9);
-    EXPECT_EQ(back->with_default, 42);
-    EXPECT_FALSE(back->opt_omit.has_value());
-    EXPECT_FALSE(back->opt_null.has_value());
-    EXPECT_EQ(back->skipped_cache, 99);
+    REQUIRE(back.has_value(), "{} {}", back.error().detail.c_str(), back.error().path.c_str());
+    CHECK(back->line_order == 5);
+    CHECK(!back->default_);
+    CHECK(back->class_.view() == "a");
+    CHECK(back->renamed_field == 9);
+    CHECK(back->with_default == 42);
+    CHECK(!back->opt_omit.has_value());
+    CHECK(!back->opt_null.has_value());
+    CHECK(back->skipped_cache == 99);
 
     auto bad_skip =
         loia::from_json<jrt::CamelAndMods>("{\"lineOrder\":5,\"default\":false,\"class\":\"a\",\"wireName\":9,\"skippedCache\":1}");
-    ASSERT_FALSE(bad_skip.has_value());
-    EXPECT_EQ(bad_skip.error().code, loia::JsonErrorCode::UnknownKey);
-    EXPECT_EQ(bad_skip.error().path.view(), "skippedCache");
+    REQUIRE(!bad_skip.has_value());
+    CHECK(bad_skip.error().code == loia::JsonErrorCode::UnknownKey);
+    CHECK(bad_skip.error().path.view() == "skippedCache");
 
     auto bad_opt =
         loia::from_json<jrt::CamelAndMods>("{\"lineOrder\":5,\"default\":false,\"class\":\"a\",\"wireName\":9,\"optOmit\":\"nope\"}");
-    ASSERT_FALSE(bad_opt.has_value());
-    EXPECT_EQ(bad_opt.error().code, loia::JsonErrorCode::ExpectedInt);
-    EXPECT_EQ(bad_opt.error().path.view(), "optOmit");
+    REQUIRE(!bad_opt.has_value());
+    CHECK(bad_opt.error().code == loia::JsonErrorCode::ExpectedInt);
+    CHECK(bad_opt.error().path.view() == "optOmit");
 
     // Write-only StrView and Span<const i32> fields.
     const loia::i32 raw_nums[3] = {10, 20, 30};
     jrt::WriteOnlyViewDoc wo{"hello", loia::Span<const loia::i32>(raw_nums, 3), 42};
-    EXPECT_EQ(loia::to_json(wo).view(), "{\"key\":\"hello\",\"vals\":[10,20,30],\"tail\":42}");
-    EXPECT_EQ(loia::dump_json(loia::to_json_dom(wo)).view(), "{\"key\":\"hello\",\"vals\":[10,20,30],\"tail\":42}");
+    CHECK(loia::to_json(wo).view() == "{\"key\":\"hello\",\"vals\":[10,20,30],\"tail\":42}");
+    CHECK(loia::dump_json(loia::to_json_dom(wo)).view() == "{\"key\":\"hello\",\"vals\":[10,20,30],\"tail\":42}");
 }
 
-TEST(JsonReflectTest, PoliciesMissingUnknownIgnoreDuplicateSortedEmitNullConstTag) {
+TEST("JsonReflectTest/PoliciesMissingUnknownIgnoreDuplicateSortedEmitNullConstTag") {
     // missing = Keep, unknown = Skip.
     auto ks = loia::from_json<jrt::PolicyKeepAndSkip>("{\"extra\":[1,2,3],\"a\":99}");
-    ASSERT_TRUE(ks.has_value());
-    EXPECT_EQ(ks->a, 99);
-    EXPECT_EQ(ks->b, 25);
+    REQUIRE(ks.has_value());
+    CHECK(ks->a == 99);
+    CHECK(ks->b == 25);
 
     auto ks_dom = loia::from_json_dom<jrt::PolicyKeepAndSkip>(*loia::parse_json("{\"extra\":true,\"b\":77}"));
-    ASSERT_TRUE(ks_dom.has_value());
-    EXPECT_EQ(ks_dom->a, 10);
-    EXPECT_EQ(ks_dom->b, 77);
+    REQUIRE(ks_dom.has_value());
+    CHECK(ks_dom->a == 10);
+    CHECK(ks_dom->b == 77);
 
     // ignore = {"_c", "_x"}.
     auto ig_ok = loia::from_json<jrt::PolicyIgnoreKeys>("{\"_c\":\"comment\",\"value\":7,\"_x\":{\"nested\":true}}");
-    ASSERT_TRUE(ig_ok.has_value());
-    EXPECT_EQ(ig_ok->value, 7);
+    REQUIRE(ig_ok.has_value());
+    CHECK(ig_ok->value == 7);
 
     auto ig_bad = loia::from_json<jrt::PolicyIgnoreKeys>("{\"value\":7,\"other\":1}");
-    ASSERT_FALSE(ig_bad.has_value());
-    EXPECT_EQ(ig_bad.error().code, loia::JsonErrorCode::UnknownKey);
-    EXPECT_EQ(ig_bad.error().path.view(), "other");
-    EXPECT_EQ(ig_bad.error().offset, 12u);
+    REQUIRE(!ig_bad.has_value());
+    CHECK(ig_bad.error().code == loia::JsonErrorCode::UnknownKey);
+    CHECK(ig_bad.error().path.view() == "other");
+    CHECK(ig_bad.error().offset == 12u);
 
     // duplicate = Error (default) vs LastWins (including fresh nested struct replacement + LastWins KV map).
     const loia::StrView dup_input = "{\"x\":1,\"x\":2,\"y\":3}";
     auto dup_err = loia::from_json<jrt::Point>(dup_input);
-    ASSERT_FALSE(dup_err.has_value());
-    EXPECT_EQ(dup_err.error().code, loia::JsonErrorCode::DuplicateKey);
-    EXPECT_EQ(dup_err.error().path.view(), "x");
-    EXPECT_EQ(dup_err.error().offset, 8u);
+    REQUIRE(!dup_err.has_value());
+    CHECK(dup_err.error().code == loia::JsonErrorCode::DuplicateKey);
+    CHECK(dup_err.error().path.view() == "x");
+    CHECK(dup_err.error().offset == 8u);
 
     auto dup_ok = loia::from_json<jrt::PolicyDupLastWins>(
         "{\"x\":1,\"list\":[1,2],\"nested\":{\"first\":10},\"nested\":{\"second\":20},\"x\":9,\"list\":[3],\"kv\":{\"a\":1,\"a\":2}}");
-    ASSERT_TRUE(dup_ok.has_value());
-    EXPECT_EQ(dup_ok->x, 9);
-    ASSERT_EQ(dup_ok->list.size(), 1u);
-    EXPECT_EQ(dup_ok->list[0], 3);
+    REQUIRE(dup_ok.has_value());
+    CHECK(dup_ok->x == 9);
+    REQUIRE(dup_ok->list.size() == 1u);
+    CHECK(dup_ok->list[0] == 3);
     // Fresh local tmp ensures second nested object replaces (does not merge) first!
-    EXPECT_FALSE(dup_ok->nested.first.has_value());
-    ASSERT_TRUE(dup_ok->nested.second.has_value());
-    EXPECT_EQ(*dup_ok->nested.second, 20);
-    ASSERT_EQ(dup_ok->kv.size(), 1u);
-    EXPECT_EQ(dup_ok->kv[0].first.view(), "a");
-    EXPECT_EQ(dup_ok->kv[0].second, 2);
+    CHECK(!dup_ok->nested.first.has_value());
+    REQUIRE(dup_ok->nested.second.has_value());
+    CHECK(*dup_ok->nested.second == 20);
+    REQUIRE(dup_ok->kv.size() == 1u);
+    CHECK(dup_ok->kv[0].first.view() == "a");
+    CHECK(dup_ok->kv[0].second == 2);
 
     // order = Sorted, and JsonWriteOptions{.sort_keys = true} on unsorted struct.
     jrt::PolicySorted ps{1, 2, 3};
-    EXPECT_EQ(loia::to_json(ps).view(), "{\"alpha\":2,\"middle\":3,\"zebra\":1}");
-    EXPECT_EQ(loia::dump_json(loia::to_json_dom(ps)).view(), "{\"alpha\":2,\"middle\":3,\"zebra\":1}");
+    CHECK(loia::to_json(ps).view() == "{\"alpha\":2,\"middle\":3,\"zebra\":1}");
+    CHECK(loia::dump_json(loia::to_json_dom(ps)).view() == "{\"alpha\":2,\"middle\":3,\"zebra\":1}");
 
     jrt::PolicyUnsorted pu{1, 2, 3};
-    EXPECT_EQ(loia::to_json(pu).view(), "{\"zebra\":1,\"alpha\":2,\"middle\":3}");
-    EXPECT_EQ(loia::to_json(pu, {.sort_keys = true}).view(), "{\"alpha\":2,\"middle\":3,\"zebra\":1}");
+    CHECK(loia::to_json(pu).view() == "{\"zebra\":1,\"alpha\":2,\"middle\":3}");
+    CHECK(loia::to_json(pu, {.sort_keys = true}).view() == "{\"alpha\":2,\"middle\":3,\"zebra\":1}");
 
     // emit_null_optionals = true.
     jrt::PolicyEmitNullAll en{};
-    EXPECT_EQ(loia::to_json(en).view(), "{\"a\":null,\"b\":null}");
-    EXPECT_EQ(loia::dump_json(loia::to_json_dom(en)).view(), "{\"a\":null,\"b\":null}");
+    CHECK(loia::to_json(en).view() == "{\"a\":null,\"b\":null}");
+    CHECK(loia::dump_json(loia::to_json_dom(en)).view() == "{\"a\":null,\"b\":null}");
 
     // const_tag.
     jrt::ConstTagEvent ev{120, loia::String("cue")};
     const loia::String ev_wire = loia::to_json(ev);
-    EXPECT_EQ(ev_wire.view(), "{\"type\":\"event\",\"tick\":120,\"label\":\"cue\"}");
-    EXPECT_EQ(loia::dump_json(loia::to_json_dom(ev)).view(), ev_wire.view());
+    CHECK(ev_wire.view() == "{\"type\":\"event\",\"tick\":120,\"label\":\"cue\"}");
+    CHECK(loia::dump_json(loia::to_json_dom(ev)).view() == ev_wire.view());
 
     auto ev_ok = loia::from_json<jrt::ConstTagEvent>(ev_wire.view());
-    ASSERT_TRUE(ev_ok.has_value());
-    EXPECT_EQ(*ev_ok, ev);
+    REQUIRE(ev_ok.has_value());
+    CHECK(*ev_ok == ev);
 
     auto ev_missing = loia::from_json<jrt::ConstTagEvent>("{\"tick\":1,\"label\":\"a\"}");
-    ASSERT_FALSE(ev_missing.has_value());
-    EXPECT_EQ(ev_missing.error().code, loia::JsonErrorCode::MissingKey);
-    EXPECT_EQ(ev_missing.error().path.view(), "type");
+    REQUIRE(!ev_missing.has_value());
+    CHECK(ev_missing.error().code == loia::JsonErrorCode::MissingKey);
+    CHECK(ev_missing.error().path.view() == "type");
 
     auto ev_wrong = loia::from_json<jrt::ConstTagEvent>("{\"type\":\"other\",\"tick\":1,\"label\":\"a\"}");
-    ASSERT_FALSE(ev_wrong.has_value());
-    EXPECT_EQ(ev_wrong.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(ev_wrong.error().path.view(), "type");
+    REQUIRE(!ev_wrong.has_value());
+    CHECK(ev_wrong.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(ev_wrong.error().path.view() == "type");
 
     auto ev_wrong_dom = loia::from_json_dom<jrt::ConstTagEvent>(*loia::parse_json("{\"type\":\"other\",\"tick\":1,\"label\":\"a\"}"));
-    ASSERT_FALSE(ev_wrong_dom.has_value());
-    EXPECT_EQ(ev_wrong_dom.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(ev_wrong_dom.error().path.view(), "type");
+    REQUIRE(!ev_wrong_dom.has_value());
+    CHECK(ev_wrong_dom.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(ev_wrong_dom.error().path.view() == "type");
 }
 
-TEST(JsonReflectTest, JsonNullableThreeStatesAndEncapsulation) {
+TEST("JsonReflectTest/JsonNullableThreeStatesAndEncapsulation") {
     struct Patch {
         loia::JsonNullable<loia::i32> a{};
         loia::JsonNullable<loia::String> b{};
@@ -1105,170 +1105,170 @@ TEST(JsonReflectTest, JsonNullableThreeStatesAndEncapsulation) {
     p.b = loia::JsonNullable<loia::String>::null();
     p.c = loia::JsonNullable<loia::i32>::of(42);
 
-    EXPECT_EQ(p.a.state(), loia::JsonNullable<loia::i32>::State::Absent);
-    EXPECT_EQ(p.a.try_value(), nullptr);
-    EXPECT_EQ(p.b.state(), loia::JsonNullable<loia::String>::State::Null);
-    EXPECT_EQ(p.b.try_value(), nullptr);
-    ASSERT_NE(p.c.try_value(), nullptr);
-    EXPECT_EQ(*p.c.try_value(), 42);
+    CHECK(p.a.state() == loia::JsonNullable<loia::i32>::State::Absent);
+    CHECK(p.a.try_value() == nullptr);
+    CHECK(p.b.state() == loia::JsonNullable<loia::String>::State::Null);
+    CHECK(p.b.try_value() == nullptr);
+    REQUIRE(p.c.try_value() != nullptr);
+    CHECK(*p.c.try_value() == 42);
 
     const loia::String wire = loia::to_json(p);
-    EXPECT_EQ(wire.view(), "{\"b\":null,\"c\":42}");
-    EXPECT_EQ(loia::dump_json(loia::to_json_dom(p)).view(), wire.view());
+    CHECK(wire.view() == "{\"b\":null,\"c\":42}");
+    CHECK(loia::dump_json(loia::to_json_dom(p)).view() == wire.view());
 
     auto back = loia::from_json<Patch>(wire.view());
-    ASSERT_TRUE(back.has_value());
-    EXPECT_TRUE(back->a.is_absent());
-    EXPECT_TRUE(back->b.is_null());
-    EXPECT_TRUE(back->c.has_value());
-    EXPECT_EQ(back->c.value(), 42);
-    EXPECT_EQ(*back, p);
+    REQUIRE(back.has_value());
+    CHECK(back->a.is_absent());
+    CHECK(back->b.is_null());
+    CHECK(back->c.has_value());
+    CHECK(back->c.value() == 42);
+    CHECK(*back == p);
 
     back->c.set_null();
-    EXPECT_TRUE(back->c.is_null());
-    EXPECT_EQ(back->c.try_value(), nullptr);
+    CHECK(back->c.is_null());
+    CHECK(back->c.try_value() == nullptr);
     back->c.emplace(99);
-    EXPECT_TRUE(back->c.has_value());
-    EXPECT_EQ(back->c.value(), 99);
+    CHECK(back->c.has_value());
+    CHECK(back->c.value() == 99);
     back->c.reset();
-    EXPECT_TRUE(back->c.is_absent());
+    CHECK(back->c.is_absent());
 
     auto back_dom = loia::from_json_dom<Patch>(loia::to_json_dom(p));
-    ASSERT_TRUE(back_dom.has_value());
-    EXPECT_EQ(*back_dom, p);
+    REQUIRE(back_dom.has_value());
+    CHECK(*back_dom == p);
 
     auto bad = loia::from_json<Patch>("{\"c\":\"not-an-int\"}");
-    ASSERT_FALSE(bad.has_value());
-    EXPECT_EQ(bad.error().code, loia::JsonErrorCode::ExpectedInt);
-    EXPECT_EQ(bad.error().path.view(), "c");
+    REQUIRE(!bad.has_value());
+    CHECK(bad.error().code == loia::JsonErrorCode::ExpectedInt);
+    CHECK(bad.error().path.view() == "c");
 }
 
-TEST(JsonReflectTest, StrictNumericsErrorPathsAndExactOffsets) {
+TEST("JsonReflectTest/StrictNumericsErrorPathsAndExactOffsets") {
     auto f_text = loia::from_json<loia::i32>("1.0");
-    ASSERT_FALSE(f_text.has_value());
-    EXPECT_EQ(f_text.error().code, loia::JsonErrorCode::ExpectedInt);
+    REQUIRE(!f_text.has_value());
+    CHECK(f_text.error().code == loia::JsonErrorCode::ExpectedInt);
 
     auto f_exp = loia::from_json<loia::i32>("1e2");
-    ASSERT_FALSE(f_exp.has_value());
-    EXPECT_EQ(f_exp.error().code, loia::JsonErrorCode::ExpectedInt);
+    REQUIRE(!f_exp.has_value());
+    CHECK(f_exp.error().code == loia::JsonErrorCode::ExpectedInt);
 
     auto f_dom = loia::from_json_dom<loia::i32>(loia::Json(1.0));
-    ASSERT_FALSE(f_dom.has_value());
-    EXPECT_EQ(f_dom.error().code, loia::JsonErrorCode::ExpectedInt);
+    REQUIRE(!f_dom.has_value());
+    CHECK(f_dom.error().code == loia::JsonErrorCode::ExpectedInt);
 
-    EXPECT_EQ(loia::from_json<loia::u8>("256").error().code, loia::JsonErrorCode::NumberOutOfRange);
-    EXPECT_EQ(loia::from_json<loia::u8>("-1").error().code, loia::JsonErrorCode::NumberOutOfRange);
-    EXPECT_EQ(loia::from_json<loia::i8>("128").error().code, loia::JsonErrorCode::NumberOutOfRange);
-    EXPECT_EQ(loia::from_json<loia::i8>("-129").error().code, loia::JsonErrorCode::NumberOutOfRange);
-    EXPECT_EQ(loia::from_json<loia::i32>("2147483648").error().code, loia::JsonErrorCode::NumberOutOfRange);
-    EXPECT_EQ(loia::from_json<loia::i32>("-2147483649").error().code, loia::JsonErrorCode::NumberOutOfRange);
-    EXPECT_EQ(loia::from_json<loia::f32>("1e300").error().code, loia::JsonErrorCode::NumberOutOfRange);
+    CHECK(loia::from_json<loia::u8>("256").error().code == loia::JsonErrorCode::NumberOutOfRange);
+    CHECK(loia::from_json<loia::u8>("-1").error().code == loia::JsonErrorCode::NumberOutOfRange);
+    CHECK(loia::from_json<loia::i8>("128").error().code == loia::JsonErrorCode::NumberOutOfRange);
+    CHECK(loia::from_json<loia::i8>("-129").error().code == loia::JsonErrorCode::NumberOutOfRange);
+    CHECK(loia::from_json<loia::i32>("2147483648").error().code == loia::JsonErrorCode::NumberOutOfRange);
+    CHECK(loia::from_json<loia::i32>("-2147483649").error().code == loia::JsonErrorCode::NumberOutOfRange);
+    CHECK(loia::from_json<loia::f32>("1e300").error().code == loia::JsonErrorCode::NumberOutOfRange);
 
-    EXPECT_EQ(loia::from_json_dom<loia::u8>(loia::Json(256)).error().code, loia::JsonErrorCode::NumberOutOfRange);
-    EXPECT_EQ(loia::from_json_dom<loia::u8>(loia::Json(-1)).error().code, loia::JsonErrorCode::NumberOutOfRange);
-    EXPECT_EQ(loia::from_json_dom<loia::i32>(loia::Json(loia::i64{2147483648LL})).error().code, loia::JsonErrorCode::NumberOutOfRange);
+    CHECK(loia::from_json_dom<loia::u8>(loia::Json(256)).error().code == loia::JsonErrorCode::NumberOutOfRange);
+    CHECK(loia::from_json_dom<loia::u8>(loia::Json(-1)).error().code == loia::JsonErrorCode::NumberOutOfRange);
+    CHECK(loia::from_json_dom<loia::i32>(loia::Json(loia::i64{2147483648LL})).error().code == loia::JsonErrorCode::NumberOutOfRange);
 
     const loia::StrView nested_json = "{\"items\":[{\"count\":1},{\"count\":2},{\"count\":1.5}]}";
     const loia::usize expected_offset = *nested_json.find("1.5");
     auto bad_nested = loia::from_json<jrt::OuterItems>(nested_json);
-    ASSERT_FALSE(bad_nested.has_value());
-    EXPECT_EQ(bad_nested.error().code, loia::JsonErrorCode::ExpectedInt);
-    EXPECT_EQ(bad_nested.error().path.view(), "items[2].count");
-    EXPECT_EQ(bad_nested.error().offset, expected_offset);
+    REQUIRE(!bad_nested.has_value());
+    CHECK(bad_nested.error().code == loia::JsonErrorCode::ExpectedInt);
+    CHECK(bad_nested.error().path.view() == "items[2].count");
+    CHECK(bad_nested.error().offset == expected_offset);
 
     auto bad_nested_dom = loia::from_json_dom<jrt::OuterItems>(*loia::parse_json(nested_json));
-    ASSERT_FALSE(bad_nested_dom.has_value());
-    EXPECT_EQ(bad_nested_dom.error().code, loia::JsonErrorCode::ExpectedInt);
-    EXPECT_EQ(bad_nested_dom.error().path.view(), "items[2].count");
+    REQUIRE(!bad_nested_dom.has_value());
+    CHECK(bad_nested_dom.error().code == loia::JsonErrorCode::ExpectedInt);
+    CHECK(bad_nested_dom.error().path.view() == "items[2].count");
 
     auto arr_ok = loia::from_json<loia::Array<loia::i32, 3>>("[1,2,3]");
-    ASSERT_TRUE(arr_ok.has_value());
-    EXPECT_EQ((*arr_ok)[2], 3);
+    REQUIRE(arr_ok.has_value());
+    CHECK((*arr_ok)[2] == 3);
 
     auto arr_short = loia::from_json<loia::Array<loia::i32, 3>>("[1,2]");
-    ASSERT_FALSE(arr_short.has_value());
-    EXPECT_EQ(arr_short.error().code, loia::JsonErrorCode::ConstraintViolated);
+    REQUIRE(!arr_short.has_value());
+    CHECK(arr_short.error().code == loia::JsonErrorCode::ConstraintViolated);
 
     auto arr_long = loia::from_json<loia::Array<loia::i32, 3>>("[1,2,3,4]");
-    ASSERT_FALSE(arr_long.has_value());
-    EXPECT_EQ(arr_long.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(arr_long.error().path.view(), "[3]");
+    REQUIRE(!arr_long.has_value());
+    CHECK(arr_long.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(arr_long.error().path.view() == "[3]");
 
     auto arr_dom_short = loia::from_json_dom<loia::Array<loia::i32, 3>>(*loia::parse_json("[1,2]"));
-    ASSERT_FALSE(arr_dom_short.has_value());
-    EXPECT_EQ(arr_dom_short.error().code, loia::JsonErrorCode::ConstraintViolated);
+    REQUIRE(!arr_dom_short.has_value());
+    CHECK(arr_dom_short.error().code == loia::JsonErrorCode::ConstraintViolated);
 }
 
-TEST(JsonReflectTest, EnumStringSignedAndUnsignedU64Max) {
+TEST("JsonReflectTest/EnumStringSignedAndUnsignedU64Max") {
     jrt::EnumHolder h{jrt::Color::Blue, jrt::NoteDur::Eighth, jrt::BigMask::AllBits};
     const loia::String wire = loia::to_json(h);
-    EXPECT_EQ(wire.view(), "{\"color\":\"blue\",\"dur\":8,\"mask\":18446744073709551615}");
-    EXPECT_EQ(loia::dump_json(loia::to_json_dom(h)).view(), wire.view());
+    CHECK(wire.view() == "{\"color\":\"blue\",\"dur\":8,\"mask\":18446744073709551615}");
+    CHECK(loia::dump_json(loia::to_json_dom(h)).view() == wire.view());
 
     auto back = loia::from_json<jrt::EnumHolder>(wire.view());
-    ASSERT_TRUE(back.has_value());
-    EXPECT_EQ(*back, h);
+    REQUIRE(back.has_value());
+    CHECK(*back == h);
 
     auto back_dom = loia::from_json_dom<jrt::EnumHolder>(loia::to_json_dom(h));
-    ASSERT_TRUE(back_dom.has_value());
-    EXPECT_EQ(*back_dom, h);
+    REQUIRE(back_dom.has_value());
+    CHECK(*back_dom == h);
 
     auto bad_str = loia::from_json<jrt::EnumHolder>("{\"color\":\"purple\",\"dur\":4,\"mask\":0}");
-    ASSERT_FALSE(bad_str.has_value());
-    EXPECT_EQ(bad_str.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(bad_str.error().path.view(), "color");
+    REQUIRE(!bad_str.has_value());
+    CHECK(bad_str.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(bad_str.error().path.view() == "color");
 
     auto bad_int = loia::from_json<jrt::EnumHolder>("{\"color\":\"red\",\"dur\":3,\"mask\":0}");
-    ASSERT_FALSE(bad_int.has_value());
-    EXPECT_EQ(bad_int.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(bad_int.error().path.view(), "dur");
+    REQUIRE(!bad_int.has_value());
+    CHECK(bad_int.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(bad_int.error().path.view() == "dur");
 
     auto bad_u64 = loia::from_json<jrt::EnumHolder>("{\"color\":\"red\",\"dur\":4,\"mask\":-1}");
-    ASSERT_FALSE(bad_u64.has_value());
-    EXPECT_EQ(bad_u64.error().code, loia::JsonErrorCode::NumberOutOfRange);
-    EXPECT_EQ(bad_u64.error().path.view(), "mask");
+    REQUIRE(!bad_u64.has_value());
+    CHECK(bad_u64.error().code == loia::JsonErrorCode::NumberOutOfRange);
+    CHECK(bad_u64.error().path.view() == "mask");
 
     auto bad_dom_int = loia::from_json_dom<jrt::EnumHolder>(*loia::parse_json("{\"color\":\"red\",\"dur\":4.0,\"mask\":0}"));
-    ASSERT_FALSE(bad_dom_int.has_value());
-    EXPECT_EQ(bad_dom_int.error().code, loia::JsonErrorCode::ExpectedInt);
-    EXPECT_EQ(bad_dom_int.error().path.view(), "dur");
+    REQUIRE(!bad_dom_int.has_value());
+    CHECK(bad_dom_int.error().code == loia::JsonErrorCode::ExpectedInt);
+    CHECK(bad_dom_int.error().path.view() == "dur");
 }
 
-TEST(JsonReflectTest, TaggedVariantsDefaultsAndDuplicateTagPolicy) {
+TEST("JsonReflectTest/TaggedVariantsDefaultsAndDuplicateTagPolicy") {
     // Auto-injected tag (no const_tag on Cat/Dog).
     jrt::Pet cat = jrt::Cat{loia::String("Mimi")};
     const loia::String cat_wire = loia::to_json(cat);
-    EXPECT_EQ(cat_wire.view(), "{\"kind\":\"cat\",\"name\":\"Mimi\"}");
-    EXPECT_EQ(loia::dump_json(loia::to_json_dom(cat)).view(), cat_wire.view());
+    CHECK(cat_wire.view() == "{\"kind\":\"cat\",\"name\":\"Mimi\"}");
+    CHECK(loia::dump_json(loia::to_json_dom(cat)).view() == cat_wire.view());
 
     auto cat_back = loia::from_json<jrt::Pet>(cat_wire.view());
-    ASSERT_TRUE(cat_back.has_value());
-    EXPECT_EQ(cat_back->index(), 0u);
-    EXPECT_EQ(std::get<jrt::Cat>(*cat_back).name.view(), "Mimi");
+    REQUIRE(cat_back.has_value());
+    CHECK(cat_back->index() == 0u);
+    CHECK(std::get<jrt::Cat>(*cat_back).name.view() == "Mimi");
 
     auto dog_dom = loia::from_json_dom<jrt::Pet>(*loia::parse_json("{\"kind\":\"dog\",\"age\":6}"));
-    ASSERT_TRUE(dog_dom.has_value());
-    EXPECT_EQ(dog_dom->index(), 1u);
-    EXPECT_EQ(std::get<jrt::Dog>(*dog_dom).age, 6);
+    REQUIRE(dog_dom.has_value());
+    CHECK(dog_dom->index() == 1u);
+    CHECK(std::get<jrt::Dog>(*dog_dom).age == 6);
 
     // Duplicate tag with default Error policy fails with DuplicateKey at second tag offset.
     const loia::StrView dup_tag_json = "{\"kind\":\"cat\",\"kind\":\"dog\",\"age\":5}";
     auto dup_tag_err = loia::from_json<jrt::Pet>(dup_tag_json);
-    ASSERT_FALSE(dup_tag_err.has_value());
-    EXPECT_EQ(dup_tag_err.error().code, loia::JsonErrorCode::DuplicateKey);
-    EXPECT_EQ(dup_tag_err.error().path.view(), "kind");
-    EXPECT_EQ(dup_tag_err.error().offset, *dup_tag_json.rfind("\"kind\"") + 1);
+    REQUIRE(!dup_tag_err.has_value());
+    CHECK(dup_tag_err.error().code == loia::JsonErrorCode::DuplicateKey);
+    CHECK(dup_tag_err.error().path.view() == "kind");
+    CHECK(dup_tag_err.error().offset == *dup_tag_json.rfind("\"kind\"") + 1);
 
     // Duplicate tag with LastWins policy selects the last tag (plain struct alts + const_tag alts).
     auto lw_pet = loia::from_json<jrt::LastWinsPet>(dup_tag_json);
-    ASSERT_TRUE(lw_pet.has_value()) << lw_pet.error().detail.c_str() << " " << lw_pet.error().path.c_str();
-    EXPECT_EQ(lw_pet->index(), 1u);
-    EXPECT_EQ(std::get<jrt::LastWinsDog>(*lw_pet).age, 5);
+    REQUIRE(lw_pet.has_value(), "{} {}", lw_pet.error().detail.c_str(), lw_pet.error().path.c_str());
+    CHECK(lw_pet->index() == 1u);
+    CHECK(std::get<jrt::LastWinsDog>(*lw_pet).age == 5);
 
     auto lw_score = loia::from_json<jrt::LastWinsScoreEvent>("{\"type\":\"note\",\"type\":\"rest\",\"duration\":8}");
-    ASSERT_TRUE(lw_score.has_value()) << lw_score.error().detail.c_str();
-    EXPECT_EQ(lw_score->index(), 1u);
-    EXPECT_EQ(std::get<jrt::LastWinsRestEvent>(*lw_score).duration, 8);
+    REQUIRE(lw_score.has_value(), "{}", lw_score.error().detail.c_str());
+    CHECK(lw_score->index() == 1u);
+    CHECK(std::get<jrt::LastWinsRestEvent>(*lw_score).duration == 8);
 
     // Duplicate tag in DOM (unsorted JsonObject with two "kind" entries).
     loia::JsonObject dup_dom_obj;
@@ -1278,151 +1278,151 @@ TEST(JsonReflectTest, TaggedVariantsDefaultsAndDuplicateTagPolicy) {
     loia::Json dup_dom(loia::move(dup_dom_obj));
 
     auto dup_dom_err = loia::from_json_dom<jrt::Pet>(dup_dom);
-    ASSERT_FALSE(dup_dom_err.has_value());
-    EXPECT_EQ(dup_dom_err.error().code, loia::JsonErrorCode::DuplicateKey);
+    REQUIRE(!dup_dom_err.has_value());
+    CHECK(dup_dom_err.error().code == loia::JsonErrorCode::DuplicateKey);
 
     auto dup_dom_lw = loia::from_json_dom<jrt::LastWinsPet>(dup_dom);
-    ASSERT_TRUE(dup_dom_lw.has_value());
-    EXPECT_EQ(dup_dom_lw->index(), 1u);
-    EXPECT_EQ(std::get<jrt::LastWinsDog>(*dup_dom_lw).age, 4);
+    REQUIRE(dup_dom_lw.has_value());
+    CHECK(dup_dom_lw->index() == 1u);
+    CHECK(std::get<jrt::LastWinsDog>(*dup_dom_lw).age == 4);
 
     // Const-tag alternatives (no duplicate "type" key).
     jrt::ScoreEvent note = jrt::NoteEvent{64};
-    EXPECT_EQ(loia::to_json(note).view(), "{\"type\":\"note\",\"pitch\":64}");
-    EXPECT_EQ(loia::dump_json(loia::to_json_dom(note)).view(), "{\"type\":\"note\",\"pitch\":64}");
+    CHECK(loia::to_json(note).view() == "{\"type\":\"note\",\"pitch\":64}");
+    CHECK(loia::dump_json(loia::to_json_dom(note)).view() == "{\"type\":\"note\",\"pitch\":64}");
     auto note_back = loia::from_json<jrt::ScoreEvent>("{\"type\":\"note\",\"pitch\":64}");
-    ASSERT_TRUE(note_back.has_value());
-    EXPECT_EQ(std::get<jrt::NoteEvent>(*note_back).pitch, 64);
+    REQUIRE(note_back.has_value());
+    CHECK(std::get<jrt::NoteEvent>(*note_back).pitch == 64);
 
     // Untagged default alternative: absent tag, null tag, and explicit tagged alt.
     jrt::OpEnvelope env;
     env.ops.push_back(jrt::SpecialOp{loia::String("X")});
     env.ops.push_back(jrt::PlainOp{5});
     const loia::String env_wire = loia::to_json(env);
-    EXPECT_EQ(env_wire.view(), "{\"ops\":[{\"type\":\"special\",\"code\":\"X\"},{\"count\":5}]}");
-    EXPECT_EQ(loia::dump_json(loia::to_json_dom(env)).view(), env_wire.view());
+    CHECK(env_wire.view() == "{\"ops\":[{\"type\":\"special\",\"code\":\"X\"},{\"count\":5}]}");
+    CHECK(loia::dump_json(loia::to_json_dom(env)).view() == env_wire.view());
 
     auto env_back = loia::from_json<jrt::OpEnvelope>(env_wire.view());
-    ASSERT_TRUE(env_back.has_value());
-    EXPECT_EQ(*env_back, env);
+    REQUIRE(env_back.has_value());
+    CHECK(*env_back == env);
 
     auto env_null_tag = loia::from_json<jrt::OpEnvelope>("{\"ops\":[{\"type\":null,\"count\":9}]}");
-    ASSERT_TRUE(env_null_tag.has_value());
-    ASSERT_EQ(env_null_tag->ops.size(), 1u);
-    EXPECT_EQ(env_null_tag->ops[0].index(), 1u);
-    EXPECT_EQ(std::get<jrt::PlainOp>(env_null_tag->ops[0]).count, 9);
+    REQUIRE(env_null_tag.has_value());
+    REQUIRE(env_null_tag->ops.size() == 1u);
+    CHECK(env_null_tag->ops[0].index() == 1u);
+    CHECK(std::get<jrt::PlainOp>(env_null_tag->ops[0]).count == 9);
 
     auto env_null_dom = loia::from_json_dom<jrt::OpEnvelope>(*loia::parse_json("{\"ops\":[{\"type\":null,\"count\":9}]}"));
-    ASSERT_TRUE(env_null_dom.has_value());
-    EXPECT_EQ(std::get<jrt::PlainOp>(env_null_dom->ops[0]).count, 9);
+    REQUIRE(env_null_dom.has_value());
+    CHECK(std::get<jrt::PlainOp>(env_null_dom->ops[0]).count == 9);
 
     // Inner error inside tagged variant must report outer byte offset + full path.
     const loia::StrView bad_env_wire = "{\"ops\":[{\"type\":\"special\",\"code\":\"ok\"},{\"count\":\"bad\"}]}";
     const loia::usize bad_offset = *bad_env_wire.find("\"bad\"");
     auto bad_env = loia::from_json<jrt::OpEnvelope>(bad_env_wire);
-    ASSERT_FALSE(bad_env.has_value());
-    EXPECT_EQ(bad_env.error().code, loia::JsonErrorCode::ExpectedInt);
-    EXPECT_EQ(bad_env.error().path.view(), "ops[1].count");
-    EXPECT_EQ(bad_env.error().offset, bad_offset);
+    REQUIRE(!bad_env.has_value());
+    CHECK(bad_env.error().code == loia::JsonErrorCode::ExpectedInt);
+    CHECK(bad_env.error().path.view() == "ops[1].count");
+    CHECK(bad_env.error().offset == bad_offset);
 
     auto bad_tag = loia::from_json<jrt::Pet>("{\"kind\":\"bird\",\"name\":\"Tweety\"}");
-    ASSERT_FALSE(bad_tag.has_value());
-    EXPECT_EQ(bad_tag.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(bad_tag.error().path.view(), "kind");
+    REQUIRE(!bad_tag.has_value());
+    CHECK(bad_tag.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(bad_tag.error().path.view() == "kind");
 
     // 3-arg json_tag with non-empty default tag.
     auto def_absent = loia::from_json<jrt::DefaultTaggedUnion>("{\"name\":\"x\"}");
-    ASSERT_TRUE(def_absent.has_value());
-    EXPECT_EQ(def_absent->index(), 0u);
-    EXPECT_EQ(std::get<jrt::DefaultAltA>(*def_absent).name.view(), "x");
-    EXPECT_EQ(loia::to_json(*def_absent).view(), "{\"type\":\"a\",\"name\":\"x\"}");
+    REQUIRE(def_absent.has_value());
+    CHECK(def_absent->index() == 0u);
+    CHECK(std::get<jrt::DefaultAltA>(*def_absent).name.view() == "x");
+    CHECK(loia::to_json(*def_absent).view() == "{\"type\":\"a\",\"name\":\"x\"}");
 
     auto def_null = loia::from_json<jrt::DefaultTaggedUnion>("{\"type\":null,\"name\":\"y\"}");
-    ASSERT_TRUE(def_null.has_value());
-    EXPECT_EQ(std::get<jrt::DefaultAltA>(*def_null).name.view(), "y");
+    REQUIRE(def_null.has_value());
+    CHECK(std::get<jrt::DefaultAltA>(*def_null).name.view() == "y");
 
     auto def_explicit = loia::from_json<jrt::DefaultTaggedUnion>("{\"type\":\"a\",\"name\":\"z\"}");
-    ASSERT_TRUE(def_explicit.has_value());
-    EXPECT_EQ(std::get<jrt::DefaultAltA>(*def_explicit).name.view(), "z");
+    REQUIRE(def_explicit.has_value());
+    CHECK(std::get<jrt::DefaultAltA>(*def_explicit).name.view() == "z");
 
     // 3-arg json_tag with tags.size() == N - 1 and default_idx == N - 1.
     auto short_def = loia::from_json<jrt::ShortTagUnion>("{\"val\":12}");
-    ASSERT_TRUE(short_def.has_value());
-    EXPECT_EQ(short_def->index(), 1u);
-    EXPECT_EQ(std::get<jrt::ShortAltB>(*short_def).val, 12);
-    EXPECT_EQ(loia::to_json(*short_def).view(), "{\"val\":12}");
+    REQUIRE(short_def.has_value());
+    CHECK(short_def->index() == 1u);
+    CHECK(std::get<jrt::ShortAltB>(*short_def).val == 12);
+    CHECK(loia::to_json(*short_def).view() == "{\"val\":12}");
 }
 
-TEST(JsonReflectTest, UntaggedByKindVariantsTextAndDom) {
+TEST("JsonReflectTest/UntaggedByKindVariantsTextAndDom") {
     jrt::StrOrInt s_val = loia::String("hello");
     jrt::StrOrInt i_val = loia::i32{42};
-    EXPECT_EQ(loia::to_json(s_val).view(), "\"hello\"");
-    EXPECT_EQ(loia::to_json(i_val).view(), "42");
+    CHECK(loia::to_json(s_val).view() == "\"hello\"");
+    CHECK(loia::to_json(i_val).view() == "42");
 
     auto s_back = loia::from_json<jrt::StrOrInt>("\"hello\"");
-    ASSERT_TRUE(s_back.has_value());
-    EXPECT_EQ(s_back->index(), 0u);
-    EXPECT_EQ(std::get<loia::String>(*s_back).view(), "hello");
+    REQUIRE(s_back.has_value());
+    CHECK(s_back->index() == 0u);
+    CHECK(std::get<loia::String>(*s_back).view() == "hello");
 
     auto i_back = loia::from_json<jrt::StrOrInt>("42");
-    ASSERT_TRUE(i_back.has_value());
-    EXPECT_EQ(i_back->index(), 1u);
-    EXPECT_EQ(std::get<loia::i32>(*i_back), 42);
+    REQUIRE(i_back.has_value());
+    CHECK(i_back->index() == 1u);
+    CHECK(std::get<loia::i32>(*i_back) == 42);
 
     // Non-integer JSON number into variant<String, i32> fails with ExpectedInt.
     auto frac_err = loia::from_json<jrt::StrOrInt>("1.5");
-    ASSERT_FALSE(frac_err.has_value());
-    EXPECT_EQ(frac_err.error().code, loia::JsonErrorCode::ExpectedInt);
+    REQUIRE(!frac_err.has_value());
+    CHECK(frac_err.error().code == loia::JsonErrorCode::ExpectedInt);
 
     auto bad_kind = loia::from_json<jrt::StrOrInt>("true");
-    ASSERT_FALSE(bad_kind.has_value());
-    EXPECT_EQ(bad_kind.error().code, loia::JsonErrorCode::ConstraintViolated);
+    REQUIRE(!bad_kind.has_value());
+    CHECK(bad_kind.error().code == loia::JsonErrorCode::ConstraintViolated);
 
     // Custom JsonCodec with public JsonKindMask::String inside by_kind variant.
     auto frac_ok = loia::from_json<jrt::FractionOrInt>("\"3/4\"");
-    ASSERT_TRUE(frac_ok.has_value());
-    EXPECT_EQ(frac_ok->index(), 0u);
-    EXPECT_EQ(std::get<jrt::Fraction>(*frac_ok), (jrt::Fraction{3, 4}));
+    REQUIRE(frac_ok.has_value());
+    CHECK(frac_ok->index() == 0u);
+    CHECK(std::get<jrt::Fraction>(*frac_ok) == (jrt::Fraction{3, 4}));
     auto frac_num = loia::from_json<jrt::FractionOrInt>("7");
-    ASSERT_TRUE(frac_num.has_value());
-    EXPECT_EQ(frac_num->index(), 1u);
-    EXPECT_EQ(std::get<loia::i32>(*frac_num), 7);
+    REQUIRE(frac_num.has_value());
+    CHECK(frac_num->index() == 1u);
+    CHECK(std::get<loia::i32>(*frac_num) == 7);
 
     // MultiKind: bool / f64 / String / Vec<i32> / Point.
     const loia::Json d_dbl = loia::to_json_dom(jrt::MultiKind{loia::f64{2.0}});
-    EXPECT_TRUE(d_dbl.is_double());
+    CHECK(d_dbl.is_double());
     auto d_dbl_back = loia::from_json_dom<jrt::MultiKind>(d_dbl);
-    ASSERT_TRUE(d_dbl_back.has_value());
-    EXPECT_EQ(d_dbl_back->index(), 1u);
-    EXPECT_DOUBLE_EQ(std::get<loia::f64>(*d_dbl_back), 2.0);
+    REQUIRE(d_dbl_back.has_value());
+    CHECK(d_dbl_back->index() == 1u);
+    CHECK_NEAR(std::get<loia::f64>(*d_dbl_back), 2.0, 1e-12);
 
     auto t_dbl = loia::from_json<jrt::MultiKind>("2.5");
-    ASSERT_TRUE(t_dbl.has_value());
-    EXPECT_EQ(t_dbl->index(), 1u);
-    EXPECT_DOUBLE_EQ(std::get<loia::f64>(*t_dbl), 2.5);
+    REQUIRE(t_dbl.has_value());
+    CHECK(t_dbl->index() == 1u);
+    CHECK_NEAR(std::get<loia::f64>(*t_dbl), 2.5, 1e-12);
 
     auto t_arr = loia::from_json<jrt::MultiKind>("[1,2]");
-    ASSERT_TRUE(t_arr.has_value());
-    EXPECT_EQ(t_arr->index(), 3u);
+    REQUIRE(t_arr.has_value());
+    CHECK(t_arr->index() == 3u);
 
     auto t_obj = loia::from_json<jrt::MultiKind>("{\"x\":3,\"y\":4}");
-    ASSERT_TRUE(t_obj.has_value());
-    EXPECT_EQ(t_obj->index(), 4u);
-    EXPECT_EQ(std::get<jrt::Point>(*t_obj), (jrt::Point{3, 4}));
+    REQUIRE(t_obj.has_value());
+    CHECK(t_obj->index() == 4u);
+    CHECK(std::get<jrt::Point>(*t_obj) == (jrt::Point{3, 4}));
 
     // variant<String, f64>: integer token 42 decodes into f64 on both text and DOM.
     auto sd_text = loia::from_json<jrt::StrOrDouble>("42");
-    ASSERT_TRUE(sd_text.has_value());
-    EXPECT_EQ(sd_text->index(), 1u);
-    EXPECT_DOUBLE_EQ(std::get<loia::f64>(*sd_text), 42.0);
+    REQUIRE(sd_text.has_value());
+    CHECK(sd_text->index() == 1u);
+    CHECK_NEAR(std::get<loia::f64>(*sd_text), 42.0, 1e-12);
 
     auto sd_dom = loia::from_json_dom<jrt::StrOrDouble>(loia::Json(42));
-    ASSERT_TRUE(sd_dom.has_value());
-    EXPECT_EQ(sd_dom->index(), 1u);
-    EXPECT_DOUBLE_EQ(std::get<loia::f64>(*sd_dom), 42.0);
+    REQUIRE(sd_dom.has_value());
+    CHECK(sd_dom->index() == 1u);
+    CHECK_NEAR(std::get<loia::f64>(*sd_dom), 42.0, 1e-12);
 }
 
-TEST(JsonReflectTest, KvMapOptionalNullableDuplicatesAndCodecFallbacks) {
+TEST("JsonReflectTest/KvMapOptionalNullableDuplicatesAndCodecFallbacks") {
     jrt::KvMapHolder kv;
     kv.base_map.push_back({loia::String("second"), 2});
     kv.base_map.push_back({loia::String("first"), 1});
@@ -1434,71 +1434,71 @@ TEST(JsonReflectTest, KvMapOptionalNullableDuplicatesAndCodecFallbacks) {
     kv.nullable_base_map.emplace(loia::move(nvec));
 
     const loia::String wire = loia::to_json(kv);
-    EXPECT_EQ(wire.view(), "{\"base_map\":{\"second\":2,\"first\":1},\"std_map\":{\"b\":20,\"a\":10},"
-                           "\"opt_std_map\":{\"z\":9,\"a\":1},\"nullable_base_map\":{\"k\":5}}");
-    EXPECT_EQ(loia::dump_json(loia::to_json_dom(kv)).view(), wire.view());
+    CHECK(wire.view() == "{\"base_map\":{\"second\":2,\"first\":1},\"std_map\":{\"b\":20,\"a\":10},"
+                         "\"opt_std_map\":{\"z\":9,\"a\":1},\"nullable_base_map\":{\"k\":5}}");
+    CHECK(loia::dump_json(loia::to_json_dom(kv)).view() == wire.view());
 
     auto back = loia::from_json<jrt::KvMapHolder>(wire.view());
-    ASSERT_TRUE(back.has_value());
-    EXPECT_EQ(*back, kv);
+    REQUIRE(back.has_value());
+    CHECK(*back == kv);
 
     auto back_dom = loia::from_json_dom<jrt::KvMapHolder>(loia::to_json_dom(kv));
-    ASSERT_TRUE(back_dom.has_value());
-    EXPECT_EQ(*back_dom, kv);
+    REQUIRE(back_dom.has_value());
+    CHECK(*back_dom == kv);
 
     // Optional & JsonNullable KV maps absent / null.
     auto kv_absent_null = loia::from_json<jrt::KvMapHolder>("{\"base_map\":{},\"std_map\":{},\"nullable_base_map\":null}");
-    ASSERT_TRUE(kv_absent_null.has_value());
-    EXPECT_FALSE(kv_absent_null->opt_std_map.has_value());
-    EXPECT_TRUE(kv_absent_null->nullable_base_map.is_null());
-    EXPECT_EQ(loia::to_json(*kv_absent_null).view(), "{\"base_map\":{},\"std_map\":{},\"nullable_base_map\":null}");
-    EXPECT_EQ(loia::dump_json(loia::to_json_dom(*kv_absent_null)).view(), "{\"base_map\":{},\"std_map\":{},\"nullable_base_map\":null}");
+    REQUIRE(kv_absent_null.has_value());
+    CHECK(!kv_absent_null->opt_std_map.has_value());
+    CHECK(kv_absent_null->nullable_base_map.is_null());
+    CHECK(loia::to_json(*kv_absent_null).view() == "{\"base_map\":{},\"std_map\":{},\"nullable_base_map\":null}");
+    CHECK(loia::dump_json(loia::to_json_dom(*kv_absent_null)).view() == "{\"base_map\":{},\"std_map\":{},\"nullable_base_map\":null}");
 
     // Duplicate key in KV map rejected with DuplicateKey + exact key byte offset!
     const loia::StrView dup_kv_json = "{\"base_map\":{\"dup\":1,\"dup\":2},\"std_map\":{}}";
     auto dup_kv = loia::from_json<jrt::KvMapHolder>(dup_kv_json);
-    ASSERT_FALSE(dup_kv.has_value());
-    EXPECT_EQ(dup_kv.error().code, loia::JsonErrorCode::DuplicateKey);
-    EXPECT_EQ(dup_kv.error().path.view(), "base_map.dup");
-    EXPECT_EQ(dup_kv.error().offset, *dup_kv_json.rfind("\"dup\"") + 1);
+    REQUIRE(!dup_kv.has_value());
+    CHECK(dup_kv.error().code == loia::JsonErrorCode::DuplicateKey);
+    CHECK(dup_kv.error().path.view() == "base_map.dup");
+    CHECK(dup_kv.error().offset == *dup_kv_json.rfind("\"dup\"") + 1);
 
     auto bad_kv = loia::from_json<jrt::KvMapHolder>("{\"base_map\":{\"ok\":1,\"bad\":\"nope\"},\"std_map\":{}}");
-    ASSERT_FALSE(bad_kv.has_value());
-    EXPECT_EQ(bad_kv.error().code, loia::JsonErrorCode::ExpectedInt);
-    EXPECT_EQ(bad_kv.error().path.view(), "base_map.bad");
+    REQUIRE(!bad_kv.has_value());
+    CHECK(bad_kv.error().code == loia::JsonErrorCode::ExpectedInt);
+    CHECK(bad_kv.error().path.view() == "base_map.bad");
 
     // Custom JsonCodec<Fraction>.
     jrt::Meter meter{jrt::Fraction{3, 4}};
-    EXPECT_EQ(loia::to_json(meter).view(), "{\"signature\":\"3/4\"}");
-    EXPECT_EQ(loia::dump_json(loia::to_json_dom(meter)).view(), "{\"signature\":\"3/4\"}");
+    CHECK(loia::to_json(meter).view() == "{\"signature\":\"3/4\"}");
+    CHECK(loia::dump_json(loia::to_json_dom(meter)).view() == "{\"signature\":\"3/4\"}");
 
     auto meter_back = loia::from_json<jrt::Meter>("{\"signature\":\"6/8\"}");
-    ASSERT_TRUE(meter_back.has_value());
-    EXPECT_EQ(meter_back->signature, (jrt::Fraction{6, 8}));
+    REQUIRE(meter_back.has_value());
+    CHECK(meter_back->signature == (jrt::Fraction{6, 8}));
 
     auto meter_dom = loia::from_json_dom<jrt::Meter>(*loia::parse_json("{\"signature\":\"5/4\"}"));
-    ASSERT_TRUE(meter_dom.has_value());
-    EXPECT_EQ(meter_dom->signature, (jrt::Fraction{5, 4}));
+    REQUIRE(meter_dom.has_value());
+    CHECK(meter_dom->signature == (jrt::Fraction{5, 4}));
 
     auto meter_bad = loia::from_json<jrt::Meter>("{\"signature\":\"3/0\"}");
-    ASSERT_FALSE(meter_bad.has_value());
-    EXPECT_EQ(meter_bad.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(meter_bad.error().path.view(), "signature");
+    REQUIRE(!meter_bad.has_value());
+    CHECK(meter_bad.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(meter_bad.error().path.view() == "signature");
 
     // Symmetric decode-only JsonCodec fallbacks (read-only text AND read-only DOM, without write!).
     const loia::StrView dec_only_json = "{\"from_text\":7,\"from_dom\":5}";
     auto dec_text = loia::from_json<jrt::DecodeOnlyEnvelope>(dec_only_json);
-    ASSERT_TRUE(dec_text.has_value());
-    EXPECT_EQ(dec_text->from_text.v, 70);
-    EXPECT_EQ(dec_text->from_dom.v, 105);
+    REQUIRE(dec_text.has_value());
+    CHECK(dec_text->from_text.v == 70);
+    CHECK(dec_text->from_dom.v == 105);
 
     auto dec_dom = loia::from_json_dom<jrt::DecodeOnlyEnvelope>(*loia::parse_json(dec_only_json));
-    ASSERT_TRUE(dec_dom.has_value());
-    EXPECT_EQ(dec_dom->from_text.v, 70);
-    EXPECT_EQ(dec_dom->from_dom.v, 105);
+    REQUIRE(dec_dom.has_value());
+    CHECK(dec_dom->from_text.v == 70);
+    CHECK(dec_dom->from_dom.v == 105);
 }
 
-TEST(JsonReflectTest, ConstraintsBoundsHeapCheckAndValidateHook) {
+TEST("JsonReflectTest/ConstraintsBoundsHeapCheckAndValidateHook") {
     // "caf\xC3\xA9" = 5 UTF-8 bytes, 4 Unicode codepoints (passes max_chars(4)).
     // "\xF0\x9F\x8E\xB5\xF0\x9F\x8E\xB6" = 8 UTF-8 bytes, 2 codepoints (passes max_chars(2)).
     const loia::StrView valid_json = "{\"min_val\":2,\"max_val\":10,\"level\":10,\"gain\":-12.5,"
@@ -1506,85 +1506,85 @@ TEST(JsonReflectTest, ConstraintsBoundsHeapCheckAndValidateHook) {
                                      "\"opt_percent\":100,\"opt_note\":\"\xF0\x9F\x8E\xB5\xF0\x9F\x8E\xB6\",\"nullable_rank\":5}";
 
     auto ok = loia::from_json<jrt::ConstrainedConfig>(valid_json);
-    ASSERT_TRUE(ok.has_value()) << ok.error().detail.c_str() << " at " << ok.error().path.c_str();
-    EXPECT_EQ(ok->level, 10);
-    EXPECT_EQ(ok->title.view(), "caf\xC3\xA9");
+    REQUIRE(ok.has_value(), "{} at {}", ok.error().detail.c_str(), ok.error().path.c_str());
+    CHECK(ok->level == 10);
+    CHECK(ok->title.view() == "caf\xC3\xA9");
 
     auto ok_dom = loia::from_json_dom<jrt::ConstrainedConfig>(*loia::parse_json(valid_json));
-    ASSERT_TRUE(ok_dom.has_value());
-    EXPECT_EQ(*ok_dom, *ok);
+    REQUIRE(ok_dom.has_value());
+    CHECK(*ok_dom == *ok);
 
     // Null/absent optionals & JsonNullable bypass inner range/non_empty/max_chars constraints.
     const loia::StrView null_opts =
         "{\"min_val\":1,\"max_val\":1,\"level\":1,\"gain\":0.0,"
         "\"title\":\"ok\",\"tags\":[9],\"code\":\"EN-0\",\"even_num\":0,\"opt_percent\":null,\"nullable_rank\":null}";
-    EXPECT_TRUE(loia::from_json<jrt::ConstrainedConfig>(null_opts).has_value());
+    CHECK(loia::from_json<jrt::ConstrainedConfig>(null_opts).has_value());
 
     // JsonNullable engaged out of range fails constraint with actual bounds in detail.
     auto bad_nullable = loia::from_json<jrt::ConstrainedConfig>("{\"min_val\":1,\"max_val\":2,\"level\":5,\"gain\":0,\"title\":\"ok\","
                                                                 "\"tags\":[1],\"code\":\"EN-1\",\"even_num\":2,\"nullable_rank\":9}");
-    ASSERT_FALSE(bad_nullable.has_value());
-    EXPECT_EQ(bad_nullable.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(bad_nullable.error().path.view(), "nullable_rank");
-    EXPECT_EQ(bad_nullable.error().detail.view(), "expected 1..5");
+    REQUIRE(!bad_nullable.has_value());
+    CHECK(bad_nullable.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(bad_nullable.error().path.view() == "nullable_rank");
+    CHECK(bad_nullable.error().detail.view() == "expected 1..5");
 
     // json_range failure includes actual bounds.
     auto bad_level = loia::from_json<jrt::ConstrainedConfig>(
         "{\"min_val\":1,\"max_val\":2,\"level\":11,\"gain\":0,\"title\":\"ok\",\"tags\":[1],\"code\":\"EN-1\",\"even_num\":2}");
-    ASSERT_FALSE(bad_level.has_value());
-    EXPECT_EQ(bad_level.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(bad_level.error().path.view(), "level");
-    EXPECT_EQ(bad_level.error().detail.view(), "expected 1..10");
+    REQUIRE(!bad_level.has_value());
+    CHECK(bad_level.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(bad_level.error().path.view() == "level");
+    CHECK(bad_level.error().detail.view() == "expected 1..10");
 
     auto bad_opt_pct = loia::from_json<jrt::ConstrainedConfig>("{\"min_val\":1,\"max_val\":2,\"level\":5,\"gain\":0,\"title\":\"ok\","
                                                                "\"tags\":[1],\"code\":\"EN-1\",\"even_num\":2,\"opt_percent\":101}");
-    ASSERT_FALSE(bad_opt_pct.has_value());
-    EXPECT_EQ(bad_opt_pct.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(bad_opt_pct.error().path.view(), "opt_percent");
-    EXPECT_EQ(bad_opt_pct.error().detail.view(), "expected 0..100");
+    REQUIRE(!bad_opt_pct.has_value());
+    CHECK(bad_opt_pct.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(bad_opt_pct.error().path.view() == "opt_percent");
+    CHECK(bad_opt_pct.error().detail.view() == "expected 0..100");
 
     // json_max_chars UTF-8 codepoint failure includes actual limit.
     auto bad_chars = loia::from_json<jrt::ConstrainedConfig>(
         "{\"min_val\":1,\"max_val\":2,\"level\":5,\"gain\":0,\"title\":\"caf\xC3\xA9!\",\"tags\":[1],\"code\":\"EN-1\",\"even_num\":2}");
-    ASSERT_FALSE(bad_chars.has_value());
-    EXPECT_EQ(bad_chars.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(bad_chars.error().path.view(), "title");
-    EXPECT_EQ(bad_chars.error().detail.view(), "expected at most 4 Unicode characters");
+    REQUIRE(!bad_chars.has_value());
+    CHECK(bad_chars.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(bad_chars.error().path.view() == "title");
+    CHECK(bad_chars.error().detail.view() == "expected at most 4 Unicode characters");
 
     // json_non_empty failure on sequence.
     auto bad_empty = loia::from_json<jrt::ConstrainedConfig>(
         "{\"min_val\":1,\"max_val\":2,\"level\":5,\"gain\":0,\"title\":\"ok\",\"tags\":[],\"code\":\"EN-1\",\"even_num\":2}");
-    ASSERT_FALSE(bad_empty.has_value());
-    EXPECT_EQ(bad_empty.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(bad_empty.error().path.view(), "tags");
+    REQUIRE(!bad_empty.has_value());
+    CHECK(bad_empty.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(bad_empty.error().path.view() == "tags");
 
     // json_check returning a heap-allocated temporary loia::String (no dangling StrView!).
     auto bad_code = loia::from_json<jrt::ConstrainedConfig>(
         "{\"min_val\":1,\"max_val\":2,\"level\":5,\"gain\":0,\"title\":\"ok\",\"tags\":[1],\"code\":\"XX-1\",\"even_num\":2}");
-    ASSERT_FALSE(bad_code.has_value());
-    EXPECT_EQ(bad_code.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(bad_code.error().path.view(), "code");
-    EXPECT_EQ(bad_code.error().detail.view(), "code 'XX-1' must start with EN- prefix (heap-allocated diagnostic)");
+    REQUIRE(!bad_code.has_value());
+    CHECK(bad_code.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(bad_code.error().path.view() == "code");
+    CHECK(bad_code.error().detail.view() == "code 'XX-1' must start with EN- prefix (heap-allocated diagnostic)");
 
     // json_check bool-returning lambda.
     auto bad_even = loia::from_json<jrt::ConstrainedConfig>(
         "{\"min_val\":1,\"max_val\":2,\"level\":5,\"gain\":0,\"title\":\"ok\",\"tags\":[1],\"code\":\"EN-1\",\"even_num\":3}");
-    ASSERT_FALSE(bad_even.has_value());
-    EXPECT_EQ(bad_even.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(bad_even.error().path.view(), "even_num");
+    REQUIRE(!bad_even.has_value());
+    CHECK(bad_even.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(bad_even.error().path.view() == "even_num");
 
     // Cross-field JsonMeta<T>::validate hook (text + DOM).
     const loia::StrView bad_cross =
         "{\"min_val\":20,\"max_val\":10,\"level\":5,\"gain\":0,\"title\":\"ok\",\"tags\":[1],\"code\":\"EN-1\",\"even_num\":2}";
     auto cross_text = loia::from_json<jrt::ConstrainedConfig>(bad_cross);
-    ASSERT_FALSE(cross_text.has_value());
-    EXPECT_EQ(cross_text.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(cross_text.error().detail.view(), "min_val must be <= max_val");
+    REQUIRE(!cross_text.has_value());
+    CHECK(cross_text.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(cross_text.error().detail.view() == "min_val must be <= max_val");
 
     auto cross_dom = loia::from_json_dom<jrt::ConstrainedConfig>(*loia::parse_json(bad_cross));
-    ASSERT_FALSE(cross_dom.has_value());
-    EXPECT_EQ(cross_dom.error().code, loia::JsonErrorCode::ConstraintViolated);
-    EXPECT_EQ(cross_dom.error().detail.view(), "min_val must be <= max_val");
+    REQUIRE(!cross_dom.has_value());
+    CHECK(cross_dom.error().code == loia::JsonErrorCode::ConstraintViolated);
+    CHECK(cross_dom.error().detail.view() == "min_val must be <= max_val");
 }
 
 struct NestedLeaf {
@@ -1769,7 +1769,7 @@ struct loia::JsonMeta<EmptyKeyDoc> {
 
 namespace {
 
-TEST(JsonReflectTest, DirectDispatchEdgeCasesRecursiveWideAndKvMapScale) {
+TEST("JsonReflectTest/DirectDispatchEdgeCasesRecursiveWideAndKvMapScale") {
     // 1. Multi-level Vec<NestedStruct> (exercises VecNestedObject sub_desc_fn & mutate_fn on encode & decode).
     {
         NestedRoot root;
@@ -1785,34 +1785,34 @@ TEST(JsonReflectTest, DirectDispatchEdgeCasesRecursiveWideAndKvMapScale) {
 
         const loia::String wire = loia::to_json(root);
         auto dec_text = loia::from_json<NestedRoot>(wire.view());
-        ASSERT_TRUE(dec_text.has_value()) << dec_text.error().detail.c_str();
-        EXPECT_EQ(*dec_text, root);
+        REQUIRE(dec_text.has_value(), "{}", dec_text.error().detail.c_str());
+        CHECK(*dec_text == root);
 
         auto dec_dom = loia::from_json_dom<NestedRoot>(*loia::parse_json(wire.view()));
-        ASSERT_TRUE(dec_dom.has_value());
-        EXPECT_EQ(*dec_dom, root);
+        REQUIRE(dec_dom.has_value());
+        CHECK(*dec_dom == root);
 
         const loia::StrView bad_nested = R"({"title":"root","branches":[{"name":"b1","leaves":[{"tag":"ok","weight":"nope"}]}]})";
         auto bad_dec = loia::from_json<NestedRoot>(bad_nested);
-        ASSERT_FALSE(bad_dec.has_value());
-        EXPECT_EQ(bad_dec.error().code, loia::JsonErrorCode::ExpectedInt);
-        EXPECT_EQ(bad_dec.error().path.view(), "branches[0].leaves[0].weight");
+        REQUIRE(!bad_dec.has_value());
+        CHECK(bad_dec.error().code == loia::JsonErrorCode::ExpectedInt);
+        CHECK(bad_dec.error().path.view() == "branches[0].leaves[0].weight");
     }
 
     // 2. Custom non-default nested struct member initializer must reset to Child{} when present as {}.
     {
         auto dec = loia::from_json<CustomInitParent>(R"({"child":{}})");
-        ASSERT_TRUE(dec.has_value());
-        EXPECT_EQ(dec->child.x, 4);
-        EXPECT_FALSE(dec->child.opt.has_value());
+        REQUIRE(dec.has_value());
+        CHECK(dec->child.x == 4);
+        CHECK(!dec->child.opt.has_value());
     }
 
     // 3. LastWins duplicate on nested struct must reset omitted optional fields.
     {
         auto dec = loia::from_json<DupNestedHolder>(R"({"child":{"x":5,"opt":9},"child":{"x":2}})");
-        ASSERT_TRUE(dec.has_value());
-        EXPECT_EQ(dec->child.x, 2);
-        EXPECT_FALSE(dec->child.opt.has_value());
+        REQUIRE(dec.has_value());
+        CHECK(dec->child.x == 2);
+        CHECK(!dec->child.opt.has_value());
     }
 
     // 4. Direct Vec<i32/i64/f64/String>, Optional<NestedStruct>, and speculative probe skipping >3 optionals.
@@ -1830,21 +1830,21 @@ TEST(JsonReflectTest, DirectDispatchEdgeCasesRecursiveWideAndKvMapScale) {
 
         const loia::String wire = loia::to_json(doc);
         auto dec_text = loia::from_json<DirectVecOptDoc>(wire.view());
-        ASSERT_TRUE(dec_text.has_value()) << dec_text.error().detail.c_str();
-        EXPECT_EQ(*dec_text, doc);
+        REQUIRE(dec_text.has_value(), "{}", dec_text.error().detail.c_str());
+        CHECK(*dec_text == doc);
 
         auto dec_dom = loia::from_json_dom<DirectVecOptDoc>(*loia::parse_json(wire.view()));
-        ASSERT_TRUE(dec_dom.has_value());
-        EXPECT_EQ(*dec_dom, doc);
+        REQUIRE(dec_dom.has_value());
+        CHECK(*dec_dom == doc);
 
         // Error path fidelity for direct Vec<f64> and Optional<NestedStruct>.
         auto bad_vec = loia::from_json<DirectVecOptDoc>(R"({"vi32":[],"vi64":[],"vf64":[1.0,"bad"],"vstr":[],"tail":1})");
-        ASSERT_FALSE(bad_vec.has_value());
-        EXPECT_EQ(bad_vec.error().path.view(), "vf64[1]");
+        REQUIRE(!bad_vec.has_value());
+        CHECK(bad_vec.error().path.view() == "vf64[1]");
 
         auto bad_opt = loia::from_json<DirectVecOptDoc>(R"({"vi32":[],"vi64":[],"vf64":[],"vstr":[],"opt_child":{"x":"bad"},"tail":1})");
-        ASSERT_FALSE(bad_opt.has_value());
-        EXPECT_EQ(bad_opt.error().path.view(), "opt_child.x");
+        REQUIRE(!bad_opt.has_value());
+        CHECK(bad_opt.error().path.view() == "opt_child.x");
     }
 
     // 5. Wide struct (> 64 fields) exercises decode_object_text_wide.
@@ -1855,22 +1855,22 @@ TEST(JsonReflectTest, DirectDispatchEdgeCasesRecursiveWideAndKvMapScale) {
         w.f69 = 69;
         const loia::String wire = loia::to_json(w);
         auto dec = loia::from_json<Wide70Doc>(wire.view());
-        ASSERT_TRUE(dec.has_value()) << dec.error().detail.c_str();
-        EXPECT_EQ(*dec, w);
+        REQUIRE(dec.has_value(), "{}", dec.error().detail.c_str());
+        CHECK(*dec == w);
 
         auto dup_err = loia::from_json<Wide70Doc>(R"({"f68":1,"f68":2,"f69":3})");
-        ASSERT_FALSE(dup_err.has_value());
-        EXPECT_EQ(dup_err.error().code, loia::JsonErrorCode::DuplicateKey);
-        EXPECT_EQ(dup_err.error().path.view(), "f68");
+        REQUIRE(!dup_err.has_value());
+        CHECK(dup_err.error().code == loia::JsonErrorCode::DuplicateKey);
+        CHECK(dup_err.error().path.view() == "f68");
     }
 
     // 6. Speculative probe fallbacks: escaped key matching wire name and empty key "".
     {
         auto dec = loia::from_json<EmptyKeyDoc>(R"({"a\u0062" : 12 , "" : "ok"})");
-        ASSERT_TRUE(dec.has_value()) << dec.error().detail.c_str();
-        EXPECT_EQ(dec->ab, 12);
-        EXPECT_EQ(dec->empty_k.view(), "ok");
-        EXPECT_EQ(loia::to_json(*dec).view(), R"({"ab":12,"":"ok"})");
+        REQUIRE(dec.has_value(), "{}", dec.error().detail.c_str());
+        CHECK(dec->ab == 12);
+        CHECK(dec->empty_k.view() == "ok");
+        CHECK(loia::to_json(*dec).view() == R"({"ab":12,"":"ok"})");
     }
 
     // 7. Large JsonKvMap (2,000 keys) O(N) hash-indexed duplicate detection & order preservation.
@@ -1884,25 +1884,25 @@ TEST(JsonReflectTest, DirectDispatchEdgeCasesRecursiveWideAndKvMapScale) {
         sb.push_back('}');
 
         auto ok = loia::from_json<loia::JsonKvMap<loia::i32>>(sb.view());
-        ASSERT_TRUE(ok.has_value()) << ok.error().detail.c_str();
-        ASSERT_EQ(ok->size(), 2000u);
-        EXPECT_EQ(ok->entries[0].first.view(), "k_0");
-        EXPECT_EQ(ok->entries[0].second, 0);
-        EXPECT_EQ(ok->entries[1999].first.view(), "k_1999");
-        EXPECT_EQ(ok->entries[1999].second, 5997);
+        REQUIRE(ok.has_value(), "{}", ok.error().detail.c_str());
+        REQUIRE(ok->size() == 2000u);
+        CHECK(ok->entries[0].first.view() == "k_0");
+        CHECK(ok->entries[0].second == 0);
+        CHECK(ok->entries[1999].first.view() == "k_1999");
+        CHECK(ok->entries[1999].second == 5997);
 
         auto ok_dom = loia::from_json_dom<loia::JsonKvMap<loia::i32>>(*loia::parse_json(sb.view()));
-        ASSERT_TRUE(ok_dom.has_value());
-        EXPECT_EQ(*ok_dom, *ok);
+        REQUIRE(ok_dom.has_value());
+        CHECK(*ok_dom == *ok);
 
         // Duplicate key at the very end must be rejected in O(N).
         loia::StrBuf dup_sb;
         dup_sb.append(sb.view().substr(0, sb.size() - 1));
         dup_sb.append(",\"k_0\":999}");
         auto dup = loia::from_json<loia::JsonKvMap<loia::i32>>(dup_sb.view());
-        ASSERT_FALSE(dup.has_value());
-        EXPECT_EQ(dup.error().code, loia::JsonErrorCode::DuplicateKey);
-        EXPECT_EQ(dup.error().path.view(), "k_0");
+        REQUIRE(!dup.has_value());
+        CHECK(dup.error().code == loia::JsonErrorCode::DuplicateKey);
+        CHECK(dup.error().path.view() == "k_0");
     }
 
     // 8. Custom JsonCodec::write observing/reallocating external StrBuf & calling w.view() mid-encode.
@@ -1913,10 +1913,10 @@ TEST(JsonReflectTest, DirectDispatchEdgeCasesRecursiveWideAndKvMapScale) {
         loia::JsonWriter w(ext, {.indent = indent});
         loia::to_json(w, doc);
         if (indent < 0) {
-            EXPECT_EQ(ext.view(), R"({"before":1,"custom":42,"after":2})");
-            EXPECT_EQ(seen_view.view(), R"({"before":1,"custom":42)");
+            CHECK(ext.view() == R"({"before":1,"custom":42,"after":2})");
+            CHECK(seen_view.view() == R"({"before":1,"custom":42)");
         } else {
-            EXPECT_EQ(ext.view(), "{\n  \"before\": 1,\n  \"custom\": 42,\n  \"after\": 2\n}");
+            CHECK(ext.view() == "{\n  \"before\": 1,\n  \"custom\": 42,\n  \"after\": 2\n}");
         }
 
         // Owned JsonWriter calling w.view() inside custom codec callback.
@@ -1925,8 +1925,8 @@ TEST(JsonReflectTest, DirectDispatchEdgeCasesRecursiveWideAndKvMapScale) {
         loia::JsonWriter ow({.indent = indent});
         loia::to_json(ow, owned_doc);
         if (indent < 0) {
-            EXPECT_EQ(ow.view(), R"({"before":3,"custom":9,"after":4})");
-            EXPECT_EQ(owned_seen.view(), R"({"before":3,"custom":9)");
+            CHECK(ow.view() == R"({"before":3,"custom":9,"after":4})");
+            CHECK(owned_seen.view() == R"({"before":3,"custom":9)");
         }
     }
 
@@ -1934,69 +1934,69 @@ TEST(JsonReflectTest, DirectDispatchEdgeCasesRecursiveWideAndKvMapScale) {
     {
         const loia::StrView dup_flags = R"({"flags":1,"flags":2})";
         auto dec_text = loia::from_json<LastWinsCodecEnumDoc>(dup_flags);
-        ASSERT_TRUE(dec_text.has_value());
-        EXPECT_EQ(dec_text->flags, OrAccumFlags::Write);
+        REQUIRE(dec_text.has_value());
+        CHECK(dec_text->flags == OrAccumFlags::Write);
 
         auto dec_dom = loia::from_json_dom<LastWinsCodecEnumDoc>(*loia::parse_json(dup_flags));
-        ASSERT_TRUE(dec_dom.has_value());
-        EXPECT_EQ(dec_dom->flags, OrAccumFlags::Write);
+        REQUIRE(dec_dom.has_value());
+        CHECK(dec_dom->flags == OrAccumFlags::Write);
     }
 
     // 10. Nested reflected aggregates containing mutable members (skipped or unskipped) must compile & round-trip.
     {
         const loia::StrView raw = R"({"inner":{"a":11,"cache":3},"skipped_inner":{"a":19},"direct_mut":{"x":23}})";
         auto dec_text = loia::from_json<OuterWithMutable>(raw);
-        ASSERT_TRUE(dec_text.has_value()) << dec_text.error().detail.c_str();
-        EXPECT_EQ(dec_text->inner.a, 11);
-        EXPECT_EQ(dec_text->inner.cache, 3);
-        EXPECT_EQ(dec_text->skipped_inner.a, 19);
-        EXPECT_EQ(dec_text->skipped_inner.cache, 0);
-        EXPECT_EQ(dec_text->direct_mut.x, 23);
+        REQUIRE(dec_text.has_value(), "{}", dec_text.error().detail.c_str());
+        CHECK(dec_text->inner.a == 11);
+        CHECK(dec_text->inner.cache == 3);
+        CHECK(dec_text->skipped_inner.a == 19);
+        CHECK(dec_text->skipped_inner.cache == 0);
+        CHECK(dec_text->direct_mut.x == 23);
 
         auto dec_dom = loia::from_json_dom<OuterWithMutable>(*loia::parse_json(raw));
-        ASSERT_TRUE(dec_dom.has_value()) << dec_dom.error().detail.c_str();
-        EXPECT_EQ(dec_dom->inner.a, 11);
-        EXPECT_EQ(dec_dom->skipped_inner.a, 19);
-        EXPECT_EQ(dec_dom->direct_mut.x, 23);
+        REQUIRE(dec_dom.has_value(), "{}", dec_dom.error().detail.c_str());
+        CHECK(dec_dom->inner.a == 11);
+        CHECK(dec_dom->skipped_inner.a == 19);
+        CHECK(dec_dom->direct_mut.x == 23);
     }
 }
 
-TEST(JsonReflectTest, NullPolicyRejectTypeWide) {
+TEST("JsonReflectTest/NullPolicyRejectTypeWide") {
     // Absent fields succeed and leave all Optionals empty and JsonNullable absent.
     {
         auto dec = loia::from_json<jrt::StrictNullDoc>("{}");
-        ASSERT_TRUE(dec.has_value()) << dec.error().detail.c_str();
-        EXPECT_FALSE(dec->flag.has_value());
-        EXPECT_FALSE(dec->count.has_value());
-        EXPECT_FALSE(dec->label.has_value());
-        EXPECT_FALSE(dec->pt.has_value());
-        EXPECT_FALSE(dec->nums.has_value());
-        EXPECT_FALSE(dec->frac.has_value());
-        EXPECT_FALSE(dec->std_label.has_value());
-        EXPECT_FALSE(dec->std_num.has_value());
-        EXPECT_FALSE(dec->kv.has_value());
-        EXPECT_FALSE(dec->j.has_value());
-        EXPECT_FALSE(dec->raw.has_value());
-        EXPECT_TRUE(dec->nullable_val.is_absent());
-        EXPECT_TRUE(dec->nullable_json.is_absent());
+        REQUIRE(dec.has_value(), "{}", dec.error().detail.c_str());
+        CHECK(!dec->flag.has_value());
+        CHECK(!dec->count.has_value());
+        CHECK(!dec->label.has_value());
+        CHECK(!dec->pt.has_value());
+        CHECK(!dec->nums.has_value());
+        CHECK(!dec->frac.has_value());
+        CHECK(!dec->std_label.has_value());
+        CHECK(!dec->std_num.has_value());
+        CHECK(!dec->kv.has_value());
+        CHECK(!dec->j.has_value());
+        CHECK(!dec->raw.has_value());
+        CHECK(dec->nullable_val.is_absent());
+        CHECK(dec->nullable_json.is_absent());
 
         auto dom_dec = loia::from_json_dom<jrt::StrictNullDoc>(*loia::parse_json("{}"));
-        ASSERT_TRUE(dom_dec.has_value()) << dom_dec.error().detail.c_str();
-        EXPECT_EQ(*dom_dec, *dec);
+        REQUIRE(dom_dec.has_value(), "{}", dom_dec.error().detail.c_str());
+        CHECK(*dom_dec == *dec);
     }
 
     // JsonNullable still accepts explicit JSON null even under JsonNullPolicy::Reject.
     {
         const loia::StrView wire = R"({"nullable_val":null,"nullable_json":null})";
         auto dec = loia::from_json<jrt::StrictNullDoc>(wire);
-        ASSERT_TRUE(dec.has_value()) << dec.error().detail.c_str();
-        EXPECT_TRUE(dec->nullable_val.is_null());
-        EXPECT_TRUE(dec->nullable_json.is_null());
+        REQUIRE(dec.has_value(), "{}", dec.error().detail.c_str());
+        CHECK(dec->nullable_val.is_null());
+        CHECK(dec->nullable_json.is_null());
 
         auto dom_dec = loia::from_json_dom<jrt::StrictNullDoc>(*loia::parse_json(wire));
-        ASSERT_TRUE(dom_dec.has_value()) << dom_dec.error().detail.c_str();
-        EXPECT_TRUE(dom_dec->nullable_val.is_null());
-        EXPECT_TRUE(dom_dec->nullable_json.is_null());
+        REQUIRE(dom_dec.has_value(), "{}", dom_dec.error().detail.c_str());
+        CHECK(dom_dec->nullable_val.is_null());
+        CHECK(dom_dec->nullable_json.is_null());
     }
 
     // Valid non-null values decode cleanly across both text and DOM (including Optional<loia::Json> and Optional<loia::JsonRaw>).
@@ -2004,34 +2004,34 @@ TEST(JsonReflectTest, NullPolicyRejectTypeWide) {
         const loia::StrView wire =
             R"({"flag":true,"count":-7,"big":-9000000000,"ucount":42,"ubig":9000000000,"ratio_f32":1.5,"ratio":2.25,"label":"hi","pt":{"x":3,"y":4},"nums":[1,2],"frac":"3/4","std_label":"std","std_num":9,"kv":{"k":11},"j":42,"raw":[1,2],"nullable_val":5,"nullable_json":"ok"})";
         auto dec = loia::from_json<jrt::StrictNullDoc>(wire);
-        ASSERT_TRUE(dec.has_value()) << dec.error().detail.c_str() << " at " << dec.error().path.c_str();
-        EXPECT_EQ(dec->flag, loia::Optional<bool>(true));
-        EXPECT_EQ(dec->count, loia::Optional<loia::i32>(-7));
-        EXPECT_EQ(dec->big, loia::Optional<loia::i64>(-9000000000LL));
-        EXPECT_EQ(dec->ucount, loia::Optional<loia::u32>(42u));
-        EXPECT_EQ(dec->ubig, loia::Optional<loia::u64>(9000000000ULL));
-        EXPECT_EQ(dec->ratio_f32, loia::Optional<loia::f32>(1.5f));
-        EXPECT_EQ(dec->ratio, loia::Optional<loia::f64>(2.25));
-        EXPECT_EQ(dec->label, loia::Optional<loia::String>(loia::String("hi")));
-        EXPECT_EQ(dec->pt, loia::Optional<jrt::Point>(jrt::Point{3, 4}));
-        ASSERT_TRUE(dec->nums.has_value());
-        EXPECT_EQ(dec->nums->size(), 2u);
-        EXPECT_EQ(dec->frac, loia::Optional<jrt::Fraction>(jrt::Fraction{3, 4}));
-        EXPECT_EQ(dec->std_label, std::optional<std::string>("std"));
-        EXPECT_EQ(dec->std_num, std::optional<int>(9));
-        ASSERT_TRUE(dec->kv.has_value());
-        ASSERT_EQ(dec->kv->size(), 1u);
-        EXPECT_EQ((*dec->kv)[0].second, 11);
-        ASSERT_TRUE(dec->j.has_value());
-        EXPECT_EQ(dec->j->try_i64(), loia::Optional<loia::i64>(42));
-        ASSERT_TRUE(dec->raw.has_value());
-        EXPECT_EQ(dec->raw->json.view(), "[1,2]");
-        EXPECT_EQ(dec->nullable_val, loia::JsonNullable<loia::i32>::of(5));
-        EXPECT_EQ(dec->nullable_json, loia::JsonNullable<loia::Json>::of(loia::Json("ok")));
+        REQUIRE(dec.has_value(), "{} at {}", dec.error().detail.c_str(), dec.error().path.c_str());
+        CHECK(dec->flag == loia::Optional<bool>(true));
+        CHECK(dec->count == loia::Optional<loia::i32>(-7));
+        CHECK(dec->big == loia::Optional<loia::i64>(-9000000000LL));
+        CHECK(dec->ucount == loia::Optional<loia::u32>(42u));
+        CHECK(dec->ubig == loia::Optional<loia::u64>(9000000000ULL));
+        CHECK(dec->ratio_f32 == loia::Optional<loia::f32>(1.5f));
+        CHECK(dec->ratio == loia::Optional<loia::f64>(2.25));
+        CHECK(dec->label == loia::Optional<loia::String>(loia::String("hi")));
+        CHECK(dec->pt == loia::Optional<jrt::Point>(jrt::Point{3, 4}));
+        REQUIRE(dec->nums.has_value());
+        CHECK(dec->nums->size() == 2u);
+        CHECK(dec->frac == loia::Optional<jrt::Fraction>(jrt::Fraction{3, 4}));
+        CHECK(dec->std_label == std::optional<std::string>("std"));
+        CHECK(dec->std_num == std::optional<int>(9));
+        REQUIRE(dec->kv.has_value());
+        REQUIRE(dec->kv->size() == 1u);
+        CHECK((*dec->kv)[0].second == 11);
+        REQUIRE(dec->j.has_value());
+        CHECK(dec->j->try_i64() == loia::Optional<loia::i64>(42));
+        REQUIRE(dec->raw.has_value());
+        CHECK(dec->raw->json.view() == "[1,2]");
+        CHECK((dec->nullable_val == loia::JsonNullable<loia::i32>::of(5)));
+        CHECK((dec->nullable_json == loia::JsonNullable<loia::Json>::of(loia::Json("ok"))));
 
         auto dom_dec = loia::from_json_dom<jrt::StrictNullDoc>(*loia::parse_json(wire));
-        ASSERT_TRUE(dom_dec.has_value()) << dom_dec.error().detail.c_str();
-        EXPECT_EQ(*dom_dec, *dec);
+        REQUIRE(dom_dec.has_value(), "{}", dom_dec.error().detail.c_str());
+        CHECK(*dom_dec == *dec);
     }
 
     // Explicit null on any Optional field must fail with inner Expected* code (or ConstraintViolated for null-accepting inner types), exact path, and exact offset.
@@ -2061,25 +2061,25 @@ TEST(JsonReflectTest, NullPolicyRejectTypeWide) {
     };
     for (const RejectCase &c : cases) {
         const loia::Optional<loia::usize> null_off = c.json.find("null");
-        ASSERT_TRUE(null_off.has_value());
+        REQUIRE(null_off.has_value());
 
         auto text_res = loia::from_json<jrt::StrictNullDoc>(c.json);
-        ASSERT_FALSE(text_res.has_value()) << c.field.data();
-        EXPECT_EQ(text_res.error().code, c.expected_code) << c.field.data();
-        EXPECT_EQ(text_res.error().path.view(), c.field) << c.field.data();
-        EXPECT_EQ(text_res.error().offset, *null_off) << c.field.data();
+        REQUIRE(!text_res.has_value(), "{}", c.field.data());
+        CHECK(text_res.error().code == c.expected_code, "{}", c.field.data());
+        CHECK(text_res.error().path.view() == c.field, "{}", c.field.data());
+        CHECK(text_res.error().offset == *null_off, "{}", c.field.data());
         if (c.expected_code == loia::JsonErrorCode::ConstraintViolated) {
-            EXPECT_EQ(text_res.error().detail.view(), "unexpected null") << c.field.data();
+            CHECK(text_res.error().detail.view() == "unexpected null", "{}", c.field.data());
         }
 
         auto dom_parsed = loia::parse_json(c.json);
-        ASSERT_TRUE(dom_parsed.has_value());
+        REQUIRE(dom_parsed.has_value());
         auto dom_res = loia::from_json_dom<jrt::StrictNullDoc>(*dom_parsed);
-        ASSERT_FALSE(dom_res.has_value()) << c.field.data();
-        EXPECT_EQ(dom_res.error().code, c.expected_code) << c.field.data();
-        EXPECT_EQ(dom_res.error().path.view(), c.field) << c.field.data();
+        REQUIRE(!dom_res.has_value(), "{}", c.field.data());
+        CHECK(dom_res.error().code == c.expected_code, "{}", c.field.data());
+        CHECK(dom_res.error().path.view() == c.field, "{}", c.field.data());
         if (c.expected_code == loia::JsonErrorCode::ConstraintViolated) {
-            EXPECT_EQ(dom_res.error().detail.view(), "unexpected null") << c.field.data();
+            CHECK(dom_res.error().detail.view() == "unexpected null", "{}", c.field.data());
         }
     }
 
@@ -2087,62 +2087,62 @@ TEST(JsonReflectTest, NullPolicyRejectTypeWide) {
     {
         const loia::StrView null_child = R"({"child": null})";
         auto t_res = loia::from_json<jrt::StrictNullParent>(null_child);
-        ASSERT_FALSE(t_res.has_value());
-        EXPECT_EQ(t_res.error().code, loia::JsonErrorCode::ExpectedObject);
-        EXPECT_EQ(t_res.error().path.view(), "child");
-        EXPECT_EQ(t_res.error().offset, *null_child.find("null"));
+        REQUIRE(!t_res.has_value());
+        CHECK(t_res.error().code == loia::JsonErrorCode::ExpectedObject);
+        CHECK(t_res.error().path.view() == "child");
+        CHECK(t_res.error().offset == *null_child.find("null"));
 
         auto d_res = loia::from_json_dom<jrt::StrictNullParent>(*loia::parse_json(null_child));
-        ASSERT_FALSE(d_res.has_value());
-        EXPECT_EQ(d_res.error().code, loia::JsonErrorCode::ExpectedObject);
-        EXPECT_EQ(d_res.error().path.view(), "child");
+        REQUIRE(!d_res.has_value());
+        CHECK(d_res.error().code == loia::JsonErrorCode::ExpectedObject);
+        CHECK(d_res.error().path.view() == "child");
 
         const loia::StrView nested_bad = R"({"child": {"count": null}})";
         auto nt_res = loia::from_json<jrt::StrictNullParent>(nested_bad);
-        ASSERT_FALSE(nt_res.has_value());
-        EXPECT_EQ(nt_res.error().code, loia::JsonErrorCode::ExpectedInt);
-        EXPECT_EQ(nt_res.error().path.view(), "child.count");
-        EXPECT_EQ(nt_res.error().offset, *nested_bad.find("null"));
+        REQUIRE(!nt_res.has_value());
+        CHECK(nt_res.error().code == loia::JsonErrorCode::ExpectedInt);
+        CHECK(nt_res.error().path.view() == "child.count");
+        CHECK(nt_res.error().offset == *nested_bad.find("null"));
 
         auto nd_res = loia::from_json_dom<jrt::StrictNullParent>(*loia::parse_json(nested_bad));
-        ASSERT_FALSE(nd_res.has_value());
-        EXPECT_EQ(nd_res.error().code, loia::JsonErrorCode::ExpectedInt);
-        EXPECT_EQ(nd_res.error().path.view(), "child.count");
+        REQUIRE(!nd_res.has_value());
+        CHECK(nd_res.error().code == loia::JsonErrorCode::ExpectedInt);
+        CHECK(nd_res.error().path.view() == "child.count");
 
         const loia::StrView nested_nullable_ok = R"({"child": {"nullable_val": null}})";
         auto ok_t = loia::from_json<jrt::StrictNullParent>(nested_nullable_ok);
-        ASSERT_TRUE(ok_t.has_value()) << ok_t.error().detail.c_str();
-        ASSERT_TRUE(ok_t->child.has_value());
-        EXPECT_TRUE(ok_t->child->nullable_val.is_null());
+        REQUIRE(ok_t.has_value(), "{}", ok_t.error().detail.c_str());
+        REQUIRE(ok_t->child.has_value());
+        CHECK(ok_t->child->nullable_val.is_null());
 
         auto ok_d = loia::from_json_dom<jrt::StrictNullParent>(*loia::parse_json(nested_nullable_ok));
-        ASSERT_TRUE(ok_d.has_value()) << ok_d.error().detail.c_str();
-        ASSERT_TRUE(ok_d->child.has_value());
-        EXPECT_TRUE(ok_d->child->nullable_val.is_null());
+        REQUIRE(ok_d.has_value(), "{}", ok_d.error().detail.c_str());
+        REQUIRE(ok_d->child.has_value());
+        CHECK(ok_d->child->nullable_val.is_null());
     }
 }
 
-TEST(JsonReflectTest, PerFieldRejectNullModifier) {
+TEST("JsonReflectTest/PerFieldRejectNullModifier") {
     // Absent fields and null on untagged loose_i32 + nullable_str succeed.
     {
         const loia::StrView wire = R"({"loose_i32":null,"nullable_str":null})";
         auto dec = loia::from_json<jrt::PerFieldNullDoc>(wire);
-        ASSERT_TRUE(dec.has_value()) << dec.error().detail.c_str();
-        EXPECT_FALSE(dec->strict_i32.has_value());
-        EXPECT_FALSE(dec->loose_i32.has_value());
-        EXPECT_FALSE(dec->strict_str.has_value());
-        EXPECT_FALSE(dec->strict_bool.has_value());
-        EXPECT_FALSE(dec->strict_vec.has_value());
-        EXPECT_FALSE(dec->strict_pt.has_value());
-        EXPECT_FALSE(dec->strict_frac.has_value());
-        EXPECT_FALSE(dec->strict_std_opt.has_value());
-        EXPECT_FALSE(dec->strict_ranged.has_value());
-        EXPECT_FALSE(dec->strict_json.has_value());
-        EXPECT_TRUE(dec->nullable_str.is_null());
+        REQUIRE(dec.has_value(), "{}", dec.error().detail.c_str());
+        CHECK(!dec->strict_i32.has_value());
+        CHECK(!dec->loose_i32.has_value());
+        CHECK(!dec->strict_str.has_value());
+        CHECK(!dec->strict_bool.has_value());
+        CHECK(!dec->strict_vec.has_value());
+        CHECK(!dec->strict_pt.has_value());
+        CHECK(!dec->strict_frac.has_value());
+        CHECK(!dec->strict_std_opt.has_value());
+        CHECK(!dec->strict_ranged.has_value());
+        CHECK(!dec->strict_json.has_value());
+        CHECK(dec->nullable_str.is_null());
 
         auto dom_dec = loia::from_json_dom<jrt::PerFieldNullDoc>(*loia::parse_json(wire));
-        ASSERT_TRUE(dom_dec.has_value()) << dom_dec.error().detail.c_str();
-        EXPECT_EQ(*dom_dec, *dec);
+        REQUIRE(dom_dec.has_value(), "{}", dom_dec.error().detail.c_str());
+        CHECK(*dom_dec == *dec);
     }
 
     // Valid values for all fields (including constrained strict_ranged and strict_json) succeed.
@@ -2150,17 +2150,17 @@ TEST(JsonReflectTest, PerFieldRejectNullModifier) {
         const loia::StrView wire =
             R"({"strict_i32":1,"loose_i32":2,"strict_str":"ok","strict_bool":false,"strict_vec":[7,8],"strict_pt":{"x":1,"y":2},"strict_frac":"2/3","strict_std_opt":5,"strict_ranged":9,"strict_json":42,"nullable_str":"hi"})";
         auto dec = loia::from_json<jrt::PerFieldNullDoc>(wire);
-        ASSERT_TRUE(dec.has_value()) << dec.error().detail.c_str();
-        EXPECT_EQ(dec->strict_i32, loia::Optional<loia::i32>(1));
-        EXPECT_EQ(dec->strict_bool, loia::Optional<bool>(false));
-        EXPECT_EQ(dec->strict_ranged, loia::Optional<loia::i32>(9));
-        ASSERT_TRUE(dec->strict_json.has_value());
-        EXPECT_EQ(dec->strict_json->try_i64(), loia::Optional<loia::i64>(42));
-        EXPECT_EQ(dec->nullable_str, loia::JsonNullable<loia::String>::of(loia::String("hi")));
+        REQUIRE(dec.has_value(), "{}", dec.error().detail.c_str());
+        CHECK(dec->strict_i32 == loia::Optional<loia::i32>(1));
+        CHECK(dec->strict_bool == loia::Optional<bool>(false));
+        CHECK(dec->strict_ranged == loia::Optional<loia::i32>(9));
+        REQUIRE(dec->strict_json.has_value());
+        CHECK(dec->strict_json->try_i64() == loia::Optional<loia::i64>(42));
+        CHECK((dec->nullable_str == loia::JsonNullable<loia::String>::of(loia::String("hi"))));
 
         auto dom_dec = loia::from_json_dom<jrt::PerFieldNullDoc>(*loia::parse_json(wire));
-        ASSERT_TRUE(dom_dec.has_value()) << dom_dec.error().detail.c_str();
-        EXPECT_EQ(*dom_dec, *dec);
+        REQUIRE(dom_dec.has_value(), "{}", dom_dec.error().detail.c_str());
+        CHECK(*dom_dec == *dec);
     }
 
     // Explicit null on every json_reject_null field fails on both text and DOM with exact code, path, and offset.
@@ -2183,25 +2183,25 @@ TEST(JsonReflectTest, PerFieldRejectNullModifier) {
     };
     for (const FieldRejectCase &c : cases) {
         const loia::Optional<loia::usize> null_off = c.json.rfind("null");
-        ASSERT_TRUE(null_off.has_value());
+        REQUIRE(null_off.has_value());
 
         auto text_res = loia::from_json<jrt::PerFieldNullDoc>(c.json);
-        ASSERT_FALSE(text_res.has_value()) << c.field.data();
-        EXPECT_EQ(text_res.error().code, c.expected_code) << c.field.data();
-        EXPECT_EQ(text_res.error().path.view(), c.field) << c.field.data();
-        EXPECT_EQ(text_res.error().offset, *null_off) << c.field.data();
+        REQUIRE(!text_res.has_value(), "{}", c.field.data());
+        CHECK(text_res.error().code == c.expected_code, "{}", c.field.data());
+        CHECK(text_res.error().path.view() == c.field, "{}", c.field.data());
+        CHECK(text_res.error().offset == *null_off, "{}", c.field.data());
         if (c.expected_code == loia::JsonErrorCode::ConstraintViolated) {
-            EXPECT_EQ(text_res.error().detail.view(), "unexpected null") << c.field.data();
+            CHECK(text_res.error().detail.view() == "unexpected null", "{}", c.field.data());
         }
 
         auto dom_parsed = loia::parse_json(c.json);
-        ASSERT_TRUE(dom_parsed.has_value());
+        REQUIRE(dom_parsed.has_value());
         auto dom_res = loia::from_json_dom<jrt::PerFieldNullDoc>(*dom_parsed);
-        ASSERT_FALSE(dom_res.has_value()) << c.field.data();
-        EXPECT_EQ(dom_res.error().code, c.expected_code) << c.field.data();
-        EXPECT_EQ(dom_res.error().path.view(), c.field) << c.field.data();
+        REQUIRE(!dom_res.has_value(), "{}", c.field.data());
+        CHECK(dom_res.error().code == c.expected_code, "{}", c.field.data());
+        CHECK(dom_res.error().path.view() == c.field, "{}", c.field.data());
         if (c.expected_code == loia::JsonErrorCode::ConstraintViolated) {
-            EXPECT_EQ(dom_res.error().detail.view(), "unexpected null") << c.field.data();
+            CHECK(dom_res.error().detail.view() == "unexpected null", "{}", c.field.data());
         }
     }
 }

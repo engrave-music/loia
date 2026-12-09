@@ -1,14 +1,11 @@
-#include <atomic>
-#include <cmath>
-#include <cstdint>
-#include <limits>
-#include <memory>
 #include <string>
 #include <string_view>
 
-#include <gtest/gtest.h>
+#include <loia/atomic.h>
 #include <loia/fmt.h>
+#include <loia/limits.h>
 #include <loia/sync.h>
+#include <loia/test.h>
 #include <loia/thread.h>
 #include <loia/time.h>
 #include <loia/vec.h>
@@ -254,252 +251,252 @@ constexpr bool constexpr_time_checks() {
 
 static_assert(constexpr_time_checks());
 
-TEST(FmtTest, BasicTypesAndEscapes) {
-    EXPECT_EQ(loia::format("plain literal"), "plain literal");
-    EXPECT_EQ(loia::format("{{braces}} = {}", 42), "{braces} = 42");
-    EXPECT_EQ(loia::format("bool: {} / {:s}", true, false), "bool: true / false");
-    EXPECT_EQ(loia::format("char: {} / {:c}", 'A', 'Z'), "char: A / Z");
-    EXPECT_EQ(loia::format("int-char: {:c}", 65), "int-char: A");
+TEST("FmtTest/BasicTypesAndEscapes") {
+    CHECK(loia::format("plain literal") == "plain literal");
+    CHECK(loia::format("{{braces}} = {}", 42) == "{braces} = 42");
+    CHECK(loia::format("bool: {} / {:s}", true, false) == "bool: true / false");
+    CHECK(loia::format("char: {} / {:c}", 'A', 'Z') == "char: A / Z");
+    CHECK(loia::format("int-char: {:c}", 65) == "int-char: A");
     // Negative integer formatted with {:c} preserves cast value (must not negate -65 into 'A').
     const loia::String neg_char = loia::format("{:c}", -65);
-    ASSERT_EQ(neg_char.size(), 1u);
-    EXPECT_EQ(neg_char[0], static_cast<char>(-65));
-    EXPECT_NE(neg_char[0], 'A');
+    REQUIRE(neg_char.size() == 1u);
+    CHECK(neg_char[0] == static_cast<char>(-65));
+    CHECK(neg_char[0] != 'A');
     const loia::String neg_one_char = loia::format("{:c}", -1);
-    ASSERT_EQ(neg_one_char.size(), 1u);
-    EXPECT_EQ(neg_one_char[0], static_cast<char>(-1));
-    EXPECT_EQ(loia::format("cstr: {}", "hello"), "cstr: hello");
+    REQUIRE(neg_one_char.size() == 1u);
+    CHECK(neg_one_char[0] == static_cast<char>(-1));
+    CHECK(loia::format("cstr: {}", "hello") == "cstr: hello");
 
     const char *cptr = "world";
-    EXPECT_EQ(loia::format("ptr-cstr: {}", cptr), "ptr-cstr: world");
-    EXPECT_EQ(loia::format("sv: {}", loia::StrView("engrave")), "sv: engrave");
+    CHECK(loia::format("ptr-cstr: {}", cptr) == "ptr-cstr: world");
+    CHECK(loia::format("sv: {}", loia::StrView("engrave")) == "sv: engrave");
 
     loia::String s("owned-string");
-    EXPECT_EQ(loia::format("str: {}", s), "str: owned-string");
+    CHECK(loia::format("str: {}", s) == "str: owned-string");
 
     // Zero-header std::string and std::string_view interop.
     std::string std_s = "std-string";
     std::string_view std_sv = "std-sv";
-    EXPECT_EQ(loia::format("{} + {}", std_s, std_sv), "std-string + std-sv");
+    CHECK(loia::format("{} + {}", std_s, std_sv) == "std-string + std-sv");
 
     // Pointer and nullptr.
-    EXPECT_EQ(loia::format("{} {:p}", nullptr, nullptr), "0x0 0x0");
+    CHECK(loia::format("{} {:p}", nullptr, nullptr) == "0x0 0x0");
     const int x = 0;
     loia::String ptr_str = loia::format("{:p}", static_cast<const void *>(&x));
-    EXPECT_TRUE(ptr_str.starts_with("0x"));
-    EXPECT_NE(ptr_str, "0x0");
+    CHECK(ptr_str.starts_with("0x"));
+    CHECK(ptr_str != "0x0");
 }
 
-TEST(FmtTest, IntegerBasesBoundsAndPadding) {
-    EXPECT_EQ(loia::format("{:02x}", 5), "05");
-    EXPECT_EQ(loia::format("{:02x}", 0xab), "ab");
-    EXPECT_EQ(loia::format("{:X}", 0xdeadbeefu), "DEADBEEF");
-    EXPECT_EQ(loia::format("{:#x}", 0x2a), "0x2a");
-    EXPECT_EQ(loia::format("{:#06x}", 0x1a), "0x001a");
-    EXPECT_EQ(loia::format("{:08b}", 0b10110), "00010110");
-    EXPECT_EQ(loia::format("{:#b}", 5), "0b101");
-    EXPECT_EQ(loia::format("{:o}", 64), "100");
-    EXPECT_EQ(loia::format("{:#o}", 64), "0100");
-    EXPECT_EQ(loia::format("{:#o}", 0), "0");
-    EXPECT_EQ(loia::format("{:+d} {: d}", 7, 7), "+7  7");
-    EXPECT_EQ(loia::format("{:06d}", -42), "-00042");
+TEST("FmtTest/IntegerBasesBoundsAndPadding") {
+    CHECK(loia::format("{:02x}", 5) == "05");
+    CHECK(loia::format("{:02x}", 0xab) == "ab");
+    CHECK(loia::format("{:X}", 0xdeadbeefu) == "DEADBEEF");
+    CHECK(loia::format("{:#x}", 0x2a) == "0x2a");
+    CHECK(loia::format("{:#06x}", 0x1a) == "0x001a");
+    CHECK(loia::format("{:08b}", 0b10110) == "00010110");
+    CHECK(loia::format("{:#b}", 5) == "0b101");
+    CHECK(loia::format("{:o}", 64) == "100");
+    CHECK(loia::format("{:#o}", 64) == "0100");
+    CHECK(loia::format("{:#o}", 0) == "0");
+    CHECK(loia::format("{:+d} {: d}", 7, 7) == "+7  7");
+    CHECK(loia::format("{:06d}", -42) == "-00042");
 
     // Extreme 64-bit signed/unsigned values without UB.
-    const loia::i64 i64_min = std::numeric_limits<loia::i64>::min();
-    const loia::i64 i64_max = std::numeric_limits<loia::i64>::max();
-    const loia::u64 u64_max = std::numeric_limits<loia::u64>::max();
-    EXPECT_EQ(loia::format("{}", i64_min), "-9223372036854775808");
-    EXPECT_EQ(loia::format("{}", i64_max), "9223372036854775807");
-    EXPECT_EQ(loia::format("{}", u64_max), "18446744073709551615");
-    EXPECT_EQ(loia::format("{:x}", u64_max), "ffffffffffffffff");
+    const loia::i64 i64_min = loia::Limits<loia::i64>::min();
+    const loia::i64 i64_max = loia::Limits<loia::i64>::max();
+    const loia::u64 u64_max = loia::Limits<loia::u64>::max();
+    CHECK(loia::format("{}", i64_min) == "-9223372036854775808");
+    CHECK(loia::format("{}", i64_max) == "9223372036854775807");
+    CHECK(loia::format("{}", u64_max) == "18446744073709551615");
+    CHECK(loia::format("{:x}", u64_max) == "ffffffffffffffff");
 }
 
-TEST(FmtTest, FloatingPointAndSpecialValues) {
-    EXPECT_EQ(loia::format("{:.3f}", 3.14159265), "3.142");
-    EXPECT_EQ(loia::format("{:.0f}", 2.0), "2");
-    EXPECT_EQ(loia::format("{:#.0f}", 2.0), "2.");
-    EXPECT_EQ(loia::format("{:.2f}", -0.0), "-0.00");
-    EXPECT_EQ(loia::format("{:.2e}", 1234.5), "1.23e+03");
-    EXPECT_EQ(loia::format("{:.2E}", 1234.5), "1.23E+03");
-    EXPECT_EQ(loia::format("{:.4g}", 12.3456), "12.35");
-    EXPECT_EQ(loia::format("{:.4G}", 123456.0), "1.235E+05");
-    EXPECT_EQ(loia::format("{:.3}", 12.3456), "12.3");
-    EXPECT_EQ(loia::format("{:+09.2f}", 3.5), "+00003.50");
-    EXPECT_EQ(loia::format("{:09.2f}", -3.5), "-00003.50");
-    EXPECT_EQ(loia::format("{}", 0.5), "0.5");
-    EXPECT_EQ(loia::format("{:#}", 2.0), "2.");
+TEST("FmtTest/FloatingPointAndSpecialValues") {
+    CHECK(loia::format("{:.3f}", 3.14159265) == "3.142");
+    CHECK(loia::format("{:.0f}", 2.0) == "2");
+    CHECK(loia::format("{:#.0f}", 2.0) == "2.");
+    CHECK(loia::format("{:.2f}", -0.0) == "-0.00");
+    CHECK(loia::format("{:.2e}", 1234.5) == "1.23e+03");
+    CHECK(loia::format("{:.2E}", 1234.5) == "1.23E+03");
+    CHECK(loia::format("{:.4g}", 12.3456) == "12.35");
+    CHECK(loia::format("{:.4G}", 123456.0) == "1.235E+05");
+    CHECK(loia::format("{:.3}", 12.3456) == "12.3");
+    CHECK(loia::format("{:+09.2f}", 3.5) == "+00003.50");
+    CHECK(loia::format("{:09.2f}", -3.5) == "-00003.50");
+    CHECK(loia::format("{}", 0.5) == "0.5");
+    CHECK(loia::format("{:#}", 2.0) == "2.");
 
     // Alternate-form {:#g} / {:#G} preserves trailing zeros up to precision significant digits.
-    EXPECT_EQ(loia::format("{:#.4g}", 0.0), "0.000");
-    EXPECT_EQ(loia::format("{:#.4g}", -0.0), "-0.000");
-    EXPECT_EQ(loia::format("{:#.1g}", 0.0), "0.");
-    EXPECT_EQ(loia::format("{:#.4g}", 1.5), "1.500");
-    EXPECT_EQ(loia::format("{:#.4g}", 12.0), "12.00");
-    EXPECT_EQ(loia::format("{:#.4g}", 100.0), "100.0");
-    EXPECT_EQ(loia::format("{:#.4g}", 1200.0), "1200.");
-    EXPECT_EQ(loia::format("{:#.4g}", 0.5), "0.5000");
-    EXPECT_EQ(loia::format("{:#.4g}", 0.0001), "0.0001000");
-    EXPECT_EQ(loia::format("{:#.4g}", 1e10), "1.000e+10");
-    EXPECT_EQ(loia::format("{:#.4G}", 1e10), "1.000E+10");
-    EXPECT_EQ(loia::format("{:#.4g}", 1e-5), "1.000e-05");
-    EXPECT_EQ(loia::format("{:#.4G}", 1e-5), "1.000E-05");
-    EXPECT_EQ(loia::format("{:#.1g}", 1e10), "1.e+10");
+    CHECK(loia::format("{:#.4g}", 0.0) == "0.000");
+    CHECK(loia::format("{:#.4g}", -0.0) == "-0.000");
+    CHECK(loia::format("{:#.1g}", 0.0) == "0.");
+    CHECK(loia::format("{:#.4g}", 1.5) == "1.500");
+    CHECK(loia::format("{:#.4g}", 12.0) == "12.00");
+    CHECK(loia::format("{:#.4g}", 100.0) == "100.0");
+    CHECK(loia::format("{:#.4g}", 1200.0) == "1200.");
+    CHECK(loia::format("{:#.4g}", 0.5) == "0.5000");
+    CHECK(loia::format("{:#.4g}", 0.0001) == "0.0001000");
+    CHECK(loia::format("{:#.4g}", 1e10) == "1.000e+10");
+    CHECK(loia::format("{:#.4G}", 1e10) == "1.000E+10");
+    CHECK(loia::format("{:#.4g}", 1e-5) == "1.000e-05");
+    CHECK(loia::format("{:#.4G}", 1e-5) == "1.000E-05");
+    CHECK(loia::format("{:#.1g}", 1e10) == "1.e+10");
 
     // Native f32 shortest round-trip formatting via Zmij f32 (must not print widened f64 noise).
-    EXPECT_EQ(loia::format("{}", 0.1f), "0.1");
-    EXPECT_EQ(loia::format("{}", -0.0f), "-0");
-    EXPECT_EQ(loia::format("{:#}", 2.0f), "2.");
-    EXPECT_EQ(loia::format("{:.2f}", 0.1f), "0.10");
-    EXPECT_EQ(loia::format("{}", std::numeric_limits<float>::infinity()), "inf");
-    EXPECT_EQ(loia::format("{}", -std::numeric_limits<float>::infinity()), "-inf");
-    EXPECT_EQ(loia::format("{}", std::numeric_limits<float>::quiet_NaN()), "nan");
+    CHECK(loia::format("{}", 0.1f) == "0.1");
+    CHECK(loia::format("{}", -0.0f) == "-0");
+    CHECK(loia::format("{:#}", 2.0f) == "2.");
+    CHECK(loia::format("{:.2f}", 0.1f) == "0.10");
+    CHECK(loia::format("{}", loia::Limits<float>::infinity()) == "inf");
+    CHECK(loia::format("{}", -loia::Limits<float>::infinity()) == "-inf");
+    CHECK(loia::format("{}", loia::Limits<float>::quiet_nan()) == "nan");
 
-    const double pos_inf = std::numeric_limits<double>::infinity();
+    const double pos_inf = loia::Limits<double>::infinity();
     const double neg_inf = -pos_inf;
-    const double nan_val = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_EQ(loia::format("{}", pos_inf), "inf");
-    EXPECT_EQ(loia::format("{}", neg_inf), "-inf");
-    EXPECT_EQ(loia::format("{:F}", pos_inf), "INF");
-    EXPECT_EQ(loia::format("{}", nan_val), "nan");
-    EXPECT_EQ(loia::format("{:E}", nan_val), "NAN");
+    const double nan_val = loia::Limits<double>::quiet_nan();
+    CHECK(loia::format("{}", pos_inf) == "inf");
+    CHECK(loia::format("{}", neg_inf) == "-inf");
+    CHECK(loia::format("{:F}", pos_inf) == "INF");
+    CHECK(loia::format("{}", nan_val) == "nan");
+    CHECK(loia::format("{:E}", nan_val) == "NAN");
     // Zero-pad must NOT pad NaN/Inf with zeros.
-    EXPECT_EQ(loia::format("{:06f}", pos_inf), "   inf");
+    CHECK(loia::format("{:06f}", pos_inf) == "   inf");
 }
 
-TEST(FmtTest, AlignmentPrecisionStrBufAndCustomFormatter) {
-    EXPECT_EQ(loia::format("{:<6}", "hi"), "hi    ");
-    EXPECT_EQ(loia::format("{:>6}", "hi"), "    hi");
-    EXPECT_EQ(loia::format("{:^6}", "hi"), "  hi  ");
-    EXPECT_EQ(loia::format("{:*^7}", "hi"), "**hi***");
-    EXPECT_EQ(loia::format("{:.4s}", "abcdef"), "abcd");
-    EXPECT_EQ(loia::format("{:.4}", "abcdef"), "abcd");
+TEST("FmtTest/AlignmentPrecisionStrBufAndCustomFormatter") {
+    CHECK(loia::format("{:<6}", "hi") == "hi    ");
+    CHECK(loia::format("{:>6}", "hi") == "    hi");
+    CHECK(loia::format("{:^6}", "hi") == "  hi  ");
+    CHECK(loia::format("{:*^7}", "hi") == "**hi***");
+    CHECK(loia::format("{:.4s}", "abcdef") == "abcd");
+    CHECK(loia::format("{:.4}", "abcdef") == "abcd");
 
     Point2D pt{3, -7};
-    EXPECT_EQ(loia::format("{}", pt), "(3, -7)");
-    EXPECT_EQ(loia::format("{:#}", pt), "Point(3, -7)");
+    CHECK(loia::format("{}", pt) == "(3, -7)");
+    CHECK(loia::format("{:#}", pt) == "Point(3, -7)");
 
     // StrBuf and format_to(String&) append behavior.
     loia::StrBuf buf;
     buf.append("prefix:");
     loia::format_to(buf, " n={}", 99);
     buf.append_repeated('!', 2);
-    EXPECT_EQ(buf.view(), "prefix: n=99!!");
-    EXPECT_EQ(buf.size(), 14u);
-    EXPECT_FALSE(buf.empty());
+    CHECK(buf.view() == "prefix: n=99!!");
+    CHECK(buf.size() == 14u);
+    CHECK(!buf.empty());
     loia::String taken = buf.take();
-    EXPECT_EQ(taken, "prefix: n=99!!");
-    EXPECT_TRUE(buf.empty());
+    CHECK(taken == "prefix: n=99!!");
+    CHECK(buf.empty());
 
     loia::String out("start:");
     loia::format_to(out, " x={:02x}", 0x0f);
-    EXPECT_EQ(out, "start: x=0f");
+    CHECK(out == "start: x=0f");
 }
 
-TEST(FmtTest, BoundedSpanFormatTo) {
+TEST("FmtTest/BoundedSpanFormatTo") {
     // Empty output into null/empty Span succeeds without dereferencing nullptr.
     const auto empty_ok = loia::format_to(loia::Span<char>(), "");
-    ASSERT_TRUE(empty_ok.has_value());
-    EXPECT_EQ(*empty_ok, "");
+    REQUIRE(empty_ok.has_value());
+    CHECK(*empty_ok == "");
 
     // Non-empty output into empty Span fails cleanly.
-    EXPECT_FALSE(loia::format_to(loia::Span<char>(), "x").has_value());
+    CHECK(!loia::format_to(loia::Span<char>(), "x").has_value());
 
     // Exact-size heap buffer & 1-byte-too-small buffer under ASan.
     const loia::StrView expected = "n=42 hex=0a f=3.14 pt=Point(1, 2)";
     Point2D pt{1, 2};
     {
-        auto exact = std::make_unique<char[]>(expected.size());
+        loia::Vec<char> exact(expected.size());
         const auto res =
-            loia::format_to(loia::Span<char>(exact.get(), expected.size()), "n={} hex={:02x} f={:.2f} pt={:#}", 42, 0x0a, 3.14159, pt);
-        ASSERT_TRUE(res.has_value());
-        EXPECT_EQ(*res, expected);
+            loia::format_to(loia::Span<char>(exact.data(), expected.size()), "n={} hex={:02x} f={:.2f} pt={:#}", 42, 0x0a, 3.14159, pt);
+        REQUIRE(res.has_value());
+        CHECK(*res == expected);
     }
     {
-        auto small = std::make_unique<char[]>(expected.size() - 1);
+        loia::Vec<char> small(expected.size() - 1);
         const auto res =
-            loia::format_to(loia::Span<char>(small.get(), expected.size() - 1), "n={} hex={:02x} f={:.2f} pt={:#}", 42, 0x0a, 3.14159, pt);
-        EXPECT_FALSE(res.has_value());
+            loia::format_to(loia::Span<char>(small.data(), expected.size() - 1), "n={} hex={:02x} f={:.2f} pt={:#}", 42, 0x0a, 3.14159, pt);
+        CHECK(!res.has_value());
     }
 
     // Large precision float overflow fails cleanly without writing out of bounds.
     char tiny[16];
-    EXPECT_FALSE(loia::format_to(loia::Span<char>(tiny), "{:.100f}", 1.5).has_value());
+    CHECK(!loia::format_to(loia::Span<char>(tiny), "{:.100f}", 1.5).has_value());
 
     // Self-aliasing Span<char> where a StrView argument points inside destination buf.
     char alias_buf[32] = "hello";
     const loia::StrView aliased_arg(alias_buf, 5);
     const auto aliased_res = loia::format_to(loia::Span<char>(alias_buf, sizeof(alias_buf)), "[{}:{}]", aliased_arg, aliased_arg);
-    ASSERT_TRUE(aliased_res.has_value());
-    EXPECT_EQ(*aliased_res, "[hello:hello]");
+    REQUIRE(aliased_res.has_value());
+    CHECK(*aliased_res == "[hello:hello]");
 
     // Self-aliasing Span<char> where a Custom formatter reads a C string stored inside destination buf.
     char custom_alias_buf[32] = "payload";
     const CStrRef custom_ref{custom_alias_buf};
     const auto custom_res =
         loia::format_to(loia::Span<char>(custom_alias_buf, sizeof(custom_alias_buf)), "<{}+{}>", custom_ref, custom_ref);
-    ASSERT_TRUE(custom_res.has_value());
-    EXPECT_EQ(*custom_res, "<payload+payload>");
+    REQUIRE(custom_res.has_value());
+    CHECK(*custom_res == "<payload+payload>");
 }
 
-TEST(FmtTest, SelfAliasingFormatTo) {
+TEST("FmtTest/SelfAliasingFormatTo") {
     // Small SSO String self-aliasing (stays SSO then crosses into heap).
     loia::String sso("hello");
     loia::format_to(sso, "{}", sso);
-    EXPECT_EQ(sso, "hellohello");
+    CHECK(sso == "hellohello");
     loia::format_to(sso, " prefix {}", sso.view());
-    EXPECT_EQ(sso, "hellohello prefix hellohello");
+    CHECK(sso == "hellohello prefix hellohello");
 
     // Exact 23-byte SSO boundary self-aliasing (forces SSO -> heap transition).
     loia::String sso23("01234567890123456789012");
-    ASSERT_EQ(sso23.size(), 23u);
+    REQUIRE(sso23.size() == 23u);
     loia::format_to(sso23, "{}", sso23);
-    EXPECT_EQ(sso23, "0123456789012345678901201234567890123456789012");
+    CHECK(sso23 == "0123456789012345678901201234567890123456789012");
 
     // Full heap String filled to exact capacity (next append must reallocate).
     loia::String heap = loia::String::repeated('a', 64);
     heap.shrink_to_fit();
-    ASSERT_EQ(heap.size(), heap.capacity());
+    REQUIRE(heap.size() == heap.capacity());
     loia::format_to(heap, "{}", heap);
-    EXPECT_EQ(heap.size(), 128u);
-    EXPECT_EQ(heap, loia::String::repeated('a', 128));
+    CHECK(heap.size() == 128u);
+    CHECK(heap == loia::String::repeated('a', 128));
 
     heap.shrink_to_fit();
-    ASSERT_EQ(heap.size(), heap.capacity());
+    REQUIRE(heap.size() == heap.capacity());
     loia::String expected_heap = heap;
     expected_heap.append("prefix ");
     expected_heap.append(heap.view());
     loia::format_to(heap, "prefix {}", heap.view());
-    EXPECT_EQ(heap, expected_heap);
+    CHECK(heap == expected_heap);
 
     // StrBuf self-aliasing across SSO and heap growth.
     loia::StrBuf buf;
     buf.append("01234567890123456789012");
     loia::format_to(buf, "{}", buf.str());
-    EXPECT_EQ(buf.view(), "0123456789012345678901201234567890123456789012");
+    CHECK(buf.view() == "0123456789012345678901201234567890123456789012");
     loia::format_to(buf, "|{}", buf.view().substr(0, 5));
-    EXPECT_EQ(buf.view(), "0123456789012345678901201234567890123456789012|01234");
+    CHECK(buf.view() == "0123456789012345678901201234567890123456789012|01234");
 }
 
-TEST(TimeTest, SteadyAndSystemClocks) {
+TEST("TimeTest/SteadyAndSystemClocks") {
     const loia::Duration d_f64 = loia::Duration::from_seconds_f64(1.25);
-    EXPECT_EQ(d_f64.as_ms(), 1250);
-    EXPECT_NEAR(d_f64.as_s_f64(), 1.25, 1e-9);
+    CHECK(d_f64.as_ms() == 1250);
+    CHECK_NEAR(d_f64.as_s_f64(), 1.25, 1e-9);
 
     const loia::TimePoint t0 = loia::SteadyClock::now();
     loia::this_thread::sleep_for(loia::Duration::ms(10));
     const loia::TimePoint t1 = loia::SteadyClock::now();
-    EXPECT_GE(t1, t0);
-    EXPECT_GE((t1 - t0).as_ms(), 5);
-    EXPECT_GE(t0.elapsed().as_ms(), 5);
+    CHECK(t1 >= t0);
+    CHECK((t1 - t0).as_ms() >= 5);
+    CHECK(t0.elapsed().as_ms() >= 5);
 
     // Unix epoch SystemTime should be after 2020-01-01 (1577836800s).
     const loia::SystemTime wall0 = loia::SystemClock::now();
-    EXPECT_GT(wall0.since_unix_epoch().as_ns(), 1'577'836'800LL * 1'000'000'000LL);
+    CHECK(wall0.since_unix_epoch().as_ns() > 1'577'836'800LL * 1'000'000'000LL);
     const loia::SystemTime wall_plus = wall0 + loia::Duration::s(5);
-    EXPECT_EQ(wall_plus - wall0, loia::Duration::s(5));
+    CHECK(wall_plus - wall0 == loia::Duration::s(5));
 }
 
-TEST(SyncTest, DataOwningMutexAndVoidMutex) {
+TEST("SyncTest/DataOwningMutexAndVoidMutex") {
     struct Counter {
         int count = 0;
         int tag = 0;
@@ -508,62 +505,62 @@ TEST(SyncTest, DataOwningMutexAndVoidMutex) {
     loia::Mutex<Counter> m(10, 20);
     {
         auto guard = m.lock();
-        EXPECT_EQ(guard->count, 10);
-        EXPECT_EQ(guard->tag, 20);
-        EXPECT_FALSE(m.try_lock().has_value());
+        CHECK(guard->count == 10);
+        CHECK(guard->tag == 20);
+        CHECK(!m.try_lock().has_value());
 
         // Deep-const access through const guard reference.
         const auto &const_guard = guard;
         static_assert(loia::SameAs<decltype(*const_guard), const Counter &>);
         static_assert(loia::SameAs<decltype(const_guard.get()), const Counter *>);
-        EXPECT_EQ((*const_guard).count, 10);
+        CHECK((*const_guard).count == 10);
 
         guard->count = 42;
         auto moved = loia::move(guard);
-        EXPECT_EQ(moved->count, 42);
+        CHECK(moved->count == 42);
         moved.unlock();
 
         auto relocked = m.try_lock();
-        ASSERT_TRUE(relocked.has_value());
-        EXPECT_EQ((*relocked)->count, 42);
+        REQUIRE(relocked.has_value());
+        CHECK((*relocked)->count == 42);
     }
 
     // Exclusive non-const get_mut() without locking.
     m.get_mut().tag = 99;
-    EXPECT_EQ(m.get_mut().tag, 99);
+    CHECK(m.get_mut().tag == 99);
 
     // Move-only payload + into_inner().
     loia::Mutex<MoveOnlyState> move_mtx(77);
     {
         auto g = move_mtx.lock();
-        EXPECT_EQ(g->value, 77);
+        CHECK(g->value == 77);
         g->value = 88;
     }
     MoveOnlyState extracted = loia::move(move_mtx).into_inner();
-    EXPECT_EQ(extracted.value, 88);
+    CHECK(extracted.value == 88);
 
     // Immobile payload constructed in-place.
     loia::Mutex<ImmobileState> immobile(3, 4);
     {
         auto g = immobile.lock();
-        EXPECT_EQ(g->a, 3);
-        EXPECT_EQ(g->b, 4);
+        CHECK(g->a == 3);
+        CHECK(g->b == 4);
     }
 
     // Mutex<void> / Mutex<> for protecting external state.
     loia::Mutex<> raw_m;
     {
         auto g = raw_m.lock();
-        EXPECT_FALSE(raw_m.try_lock().has_value());
+        CHECK(!raw_m.try_lock().has_value());
         auto g2 = loia::move(g);
         g2.unlock();
         auto tried = raw_m.try_lock();
-        ASSERT_TRUE(tried.has_value());
+        REQUIRE(tried.has_value());
     }
-    EXPECT_TRUE(raw_m.try_lock().has_value());
+    CHECK(raw_m.try_lock().has_value());
 }
 
-TEST(SyncTest, CondVarWaitWaitForWaitUntil) {
+TEST("SyncTest/CondVarWaitWaitForWaitUntil") {
     struct ReadyState {
         bool ready = false;
         int value = 0;
@@ -576,14 +573,14 @@ TEST(SyncTest, CondVarWaitWaitForWaitUntil) {
     {
         auto guard = m.lock();
         const bool ok = cv.wait_for(guard, loia::Duration::ms(15), [](const ReadyState &s) { return s.ready; });
-        EXPECT_FALSE(ok);
+        CHECK(!ok);
     }
 
     // wait_until timeout case with 0-arg predicate.
     {
         auto guard = m.lock();
         const bool ok = cv.wait_until(guard, loia::SteadyClock::now() + loia::Duration::ms(15), [&] { return guard->ready; });
-        EXPECT_FALSE(ok);
+        CHECK(!ok);
     }
 
     // Wakeup from worker thread.
@@ -600,8 +597,8 @@ TEST(SyncTest, CondVarWaitWaitForWaitUntil) {
     {
         auto guard = m.lock();
         const bool ok = cv.wait_for(guard, loia::Duration::s(2), [](const ReadyState &s) { return s.ready; });
-        EXPECT_TRUE(ok);
-        EXPECT_EQ(guard->value, 123);
+        CHECK(ok);
+        CHECK(guard->value == 123);
     }
     producer.join();
 
@@ -623,45 +620,45 @@ TEST(SyncTest, CondVarWaitWaitForWaitUntil) {
     vprod.join();
 }
 
-TEST(SyncTest, StopSourceAndCondVarStopWait) {
+TEST("SyncTest/StopSourceAndCondVarStopWait") {
     // StopSource::none() has no shared state; try_create() allocates a live source.
     loia::StopSource empty_src = loia::StopSource::none();
-    EXPECT_FALSE(empty_src.stop_possible());
-    EXPECT_FALSE(empty_src.stop_requested());
-    EXPECT_FALSE(empty_src.request_stop());
-    EXPECT_FALSE(empty_src.get_token().stop_possible());
+    CHECK(!empty_src.stop_possible());
+    CHECK(!empty_src.stop_requested());
+    CHECK(!empty_src.request_stop());
+    CHECK(!empty_src.get_token().stop_possible());
 
     auto opt_src = loia::StopSource::try_create();
-    ASSERT_TRUE(opt_src.has_value());
-    EXPECT_TRUE(opt_src->stop_possible());
-    EXPECT_FALSE(opt_src->stop_requested());
-    EXPECT_TRUE(opt_src->request_stop());
-    EXPECT_TRUE(opt_src->stop_requested());
+    REQUIRE(opt_src.has_value());
+    CHECK(opt_src->stop_possible());
+    CHECK(!opt_src->stop_requested());
+    CHECK(opt_src->request_stop());
+    CHECK(opt_src->stop_requested());
 
     // Live StopSource refcounting and single true transition.
     loia::StopSource src;
-    EXPECT_TRUE(src.stop_possible());
-    EXPECT_FALSE(src.stop_requested());
+    CHECK(src.stop_possible());
+    CHECK(!src.stop_requested());
     loia::StopSource src_copy = src;
-    EXPECT_EQ(src, src_copy);
+    CHECK(src == src_copy);
     loia::StopToken tok = src.get_token();
-    EXPECT_TRUE(tok.stop_possible());
-    EXPECT_FALSE(tok.stop_requested());
-    EXPECT_TRUE(src.request_stop());
-    EXPECT_FALSE(src.request_stop());
-    EXPECT_FALSE(src_copy.request_stop());
-    EXPECT_TRUE(src_copy.stop_requested());
-    EXPECT_TRUE(tok.stop_requested());
+    CHECK(tok.stop_possible());
+    CHECK(!tok.stop_requested());
+    CHECK(src.request_stop());
+    CHECK(!src.request_stop());
+    CHECK(!src_copy.request_stop());
+    CHECK(src_copy.stop_requested());
+    CHECK(tok.stop_requested());
 
     // Already-stopped token returns immediately from wait / wait_for / wait_until.
     {
         loia::Mutex<bool> m(false);
         loia::CondVar cv;
         auto g = m.lock();
-        EXPECT_FALSE(cv.wait(g, tok, [](const bool &ready) { return ready; }));
-        EXPECT_FALSE(cv.wait_for(g, tok, loia::Duration::s(5), [](const bool &ready) { return ready; }));
+        CHECK(!cv.wait(g, tok, [](const bool &ready) { return ready; }));
+        CHECK(!cv.wait_for(g, tok, loia::Duration::s(5), [](const bool &ready) { return ready; }));
         *g = true;
-        EXPECT_TRUE(cv.wait(g, tok, [](const bool &ready) { return ready; }));
+        CHECK(cv.wait(g, tok, [](const bool &ready) { return ready; }));
     }
 
     // Parked worker woken immediately by StopSource::request_stop() (without setting pred!).
@@ -674,14 +671,14 @@ TEST(SyncTest, StopSourceAndCondVarStopWait) {
         loia::Mutex<State> m;
         loia::CondVar cv;
         loia::StopSource stop_src;
-        std::atomic<bool> wait_returned_false{false};
+        loia::Atomic<bool> wait_returned_false{false};
 
         loia::Thread worker([&] {
             auto g = m.lock();
             g->parked = true;
             cv.notify_one();
             const bool res = cv.wait_for(g, stop_src.get_token(), loia::Duration::s(10), [](const State &s) { return s.work_ready; });
-            wait_returned_false.store(!res, std::memory_order_release);
+            wait_returned_false.store(!res, loia::MemoryOrder::Release);
         });
 
         {
@@ -689,10 +686,10 @@ TEST(SyncTest, StopSourceAndCondVarStopWait) {
             cv.wait(g, [](const State &s) { return s.parked; });
         }
         const loia::TimePoint before_stop = loia::SteadyClock::now();
-        EXPECT_TRUE(stop_src.request_stop());
+        CHECK(stop_src.request_stop());
         worker.join();
-        EXPECT_TRUE(wait_returned_false.load(std::memory_order_acquire));
-        EXPECT_LT(before_stop.elapsed().as_ms(), 2000);
+        CHECK(wait_returned_false.load(loia::MemoryOrder::Acquire));
+        CHECK(before_stop.elapsed().as_ms() < 2000);
     }
 
     // Parked Thread([](StopToken)) woken automatically by ~Thread().
@@ -704,7 +701,7 @@ TEST(SyncTest, StopSourceAndCondVarStopWait) {
 
         loia::Mutex<State> m;
         loia::CondVar cv;
-        std::atomic<bool> exited_via_stop{false};
+        loia::Atomic<bool> exited_via_stop{false};
 
         {
             loia::Thread worker([&](loia::StopToken st) {
@@ -712,13 +709,13 @@ TEST(SyncTest, StopSourceAndCondVarStopWait) {
                 g->parked = true;
                 cv.notify_one();
                 const bool ok = cv.wait(g, st, [](const State &s) { return s.never_ready; });
-                exited_via_stop.store(!ok && st.stop_requested(), std::memory_order_release);
+                exited_via_stop.store(!ok && st.stop_requested(), loia::MemoryOrder::Release);
             });
             auto g = m.lock();
             cv.wait(g, [](const State &s) { return s.parked; });
             // Scope exit invokes request_stop() -> wakes CondVar::wait -> joins!
         }
-        EXPECT_TRUE(exited_via_stop.load(std::memory_order_acquire));
+        CHECK(exited_via_stop.load(loia::MemoryOrder::Acquire));
     }
 
     // Regression (Astra #1): calling stop_source.request_stop() WHILE holding the waiter's MutexGuard must NEVER deadlock!
@@ -731,24 +728,24 @@ TEST(SyncTest, StopSourceAndCondVarStopWait) {
         loia::Mutex<State> m;
         loia::CondVar cv;
         loia::StopSource stop_src;
-        std::atomic<bool> woken{false};
+        loia::Atomic<bool> woken{false};
 
         loia::Thread worker([&] {
             auto g = m.lock();
             g->parked = true;
             cv.notify_one();
             const bool res = cv.wait(g, stop_src.get_token(), [](const State &s) { return s.work_ready; });
-            woken.store(!res, std::memory_order_release);
+            woken.store(!res, loia::MemoryOrder::Release);
         });
 
         {
             auto g = m.lock();
             cv.wait(g, [](const State &s) { return s.parked; });
             // Call request_stop() WHILE holding the exact MutexGuard that the parked worker waited on!
-            EXPECT_TRUE(stop_src.request_stop());
+            CHECK(stop_src.request_stop());
         }
         worker.join();
-        EXPECT_TRUE(woken.load(std::memory_order_acquire));
+        CHECK(woken.load(loia::MemoryOrder::Acquire));
     }
 
     // Regression (Astra #2): replacing/destroying guard->stop_token AND destroying StopSource while worker is parked
@@ -763,16 +760,16 @@ TEST(SyncTest, StopSourceAndCondVarStopWait) {
         loia::Mutex<State> m;
         loia::CondVar cv;
         auto stop_src = loia::StopSource::try_create();
-        ASSERT_TRUE(stop_src.has_value());
+        REQUIRE(stop_src.has_value());
         m.get_mut().stop_token = stop_src->get_token();
-        std::atomic<bool> woken_by_stop{false};
+        loia::Atomic<bool> woken_by_stop{false};
 
         loia::Thread worker([&] {
             auto g = m.lock();
             g->parked = true;
             cv.notify_one();
             const bool res = cv.wait(g, g->stop_token, [](const State &s) { return s.ready; });
-            woken_by_stop.store(!res, std::memory_order_release);
+            woken_by_stop.store(!res, loia::MemoryOrder::Release);
         });
 
         {
@@ -780,15 +777,15 @@ TEST(SyncTest, StopSourceAndCondVarStopWait) {
             cv.wait(g, [](const State &s) { return s.parked; });
             // Overwrite guard->stop_token and request stop + destroy StopSource while worker is parked!
             g->stop_token = loia::StopToken{};
-            EXPECT_TRUE(stop_src->request_stop());
+            CHECK(stop_src->request_stop());
             stop_src.reset();
         }
         worker.join();
-        EXPECT_TRUE(woken_by_stop.load(std::memory_order_acquire));
+        CHECK(woken_by_stop.load(loia::MemoryOrder::Acquire));
     }
 }
 
-TEST(SyncTest, CondVarStopWaitMultiThreadStress) {
+TEST("SyncTest/CondVarStopWaitMultiThreadStress") {
     // Stress-tests concurrent register_waiter / unregister_waiter / request_stop / notify_all
     // (including the in-flight notifying handoff) cleanly under TSan.
     constexpr int kRounds = 120;
@@ -803,7 +800,7 @@ TEST(SyncTest, CondVarStopWaitMultiThreadStress) {
         loia::Mutex<State> m;
         loia::CondVar cv;
         loia::StopSource stop_src;
-        std::atomic<int> finished{0};
+        loia::Atomic<int> finished{0};
 
         loia::Vec<loia::Thread> workers;
         workers.reserve(kWorkers);
@@ -815,9 +812,9 @@ TEST(SyncTest, CondVarStopWaitMultiThreadStress) {
                 const bool ok = ((w & 1) == 0) ? cv.wait(g, st, [](const State &s) { return s.pred; }) :
                                                  cv.wait_for(g, st, loia::Duration::ms(50), [](const State &s) { return s.pred; });
                 if (ok) {
-                    EXPECT_TRUE(g->pred);
+                    CHECK(g->pred);
                 }
-                finished.fetch_add(1, std::memory_order_relaxed);
+                finished.fetch_add(1, loia::MemoryOrder::Relaxed);
             });
         }
 
@@ -846,14 +843,14 @@ TEST(SyncTest, CondVarStopWaitMultiThreadStress) {
         }
 
         workers.clear();
-        EXPECT_EQ(finished.load(std::memory_order_relaxed), kWorkers);
+        CHECK(finished.load(loia::MemoryOrder::Relaxed) == kWorkers);
     }
 }
 
-TEST(SyncTest, OnceFlagConcurrentSingleRun) {
+TEST("SyncTest/OnceFlagConcurrentSingleRun") {
     loia::OnceFlag flag;
-    std::atomic<int> run_count{0};
-    std::atomic<int> observed_value{0};
+    loia::Atomic<int> run_count{0};
+    loia::Atomic<int> observed_value{0};
     int init_value = 0;
 
     constexpr int kThreads = 8;
@@ -864,49 +861,49 @@ TEST(SyncTest, OnceFlagConcurrentSingleRun) {
             loia::call_once(flag, [&] {
                 loia::this_thread::sleep_for(loia::Duration::ms(5));
                 init_value = 12345;
-                run_count.fetch_add(1, std::memory_order_relaxed);
+                run_count.fetch_add(1, loia::MemoryOrder::Relaxed);
             });
             // All threads must observe the completed initialization.
             if (init_value == 12345) {
-                observed_value.fetch_add(1, std::memory_order_relaxed);
+                observed_value.fetch_add(1, loia::MemoryOrder::Relaxed);
             }
         });
     }
     workers.clear(); // Auto-joins all threads.
 
-    EXPECT_EQ(run_count.load(), 1);
-    EXPECT_EQ(observed_value.load(), kThreads);
+    CHECK(run_count.load() == 1);
+    CHECK(observed_value.load() == kThreads);
 }
 
-TEST(ThreadTest, AutoJoinStopTokenAndIds) {
-    EXPECT_GE(loia::Thread::hardware_concurrency(), 1u);
+TEST("ThreadTest/AutoJoinStopTokenAndIds") {
+    CHECK(loia::Thread::hardware_concurrency() >= 1u);
 
     // Default-constructed thread is non-joinable.
     loia::Thread empty;
-    EXPECT_FALSE(empty.joinable());
-    EXPECT_FALSE(static_cast<bool>(empty.id()));
-    EXPECT_FALSE(empty.get_stop_token().stop_possible());
+    CHECK(!empty.joinable());
+    CHECK(!(static_cast<bool>(empty.id())));
+    CHECK(!empty.get_stop_token().stop_possible());
 
     // Auto-join on scope exit + StopToken cooperative shutdown.
-    std::atomic<bool> saw_stop{false};
-    std::atomic<bool> started{false};
+    loia::Atomic<bool> saw_stop{false};
+    loia::Atomic<bool> started{false};
     {
         loia::Thread worker([&](loia::StopToken st) {
-            started.store(true, std::memory_order_release);
+            started.store(true, loia::MemoryOrder::Release);
             while (!st.stop_requested()) {
                 loia::this_thread::yield();
             }
-            saw_stop.store(true, std::memory_order_release);
+            saw_stop.store(true, loia::MemoryOrder::Release);
         });
-        EXPECT_TRUE(worker.joinable());
-        EXPECT_TRUE(worker.get_stop_token().stop_possible());
-        EXPECT_FALSE(worker.get_stop_token().stop_requested());
-        while (!started.load(std::memory_order_acquire)) {
+        CHECK(worker.joinable());
+        CHECK(worker.get_stop_token().stop_possible());
+        CHECK(!worker.get_stop_token().stop_requested());
+        while (!started.load(loia::MemoryOrder::Acquire)) {
             loia::this_thread::yield();
         }
         // Scope exit triggers request_stop() + join().
     }
-    EXPECT_TRUE(saw_stop.load(std::memory_order_acquire));
+    CHECK(saw_stop.load(loia::MemoryOrder::Acquire));
 
     // ThreadId observed from parent matches this_thread::id() inside child.
     struct IdState {
@@ -926,16 +923,16 @@ TEST(ThreadTest, AutoJoinStopTokenAndIds) {
         id_cv.notify_one();
     });
     const loia::ThreadId parent_seen_id = id_thread.id();
-    EXPECT_TRUE(static_cast<bool>(parent_seen_id));
-    EXPECT_NE(parent_seen_id, loia::this_thread::id());
+    CHECK(static_cast<bool>(parent_seen_id));
+    CHECK(parent_seen_id != loia::this_thread::id());
 
     {
         auto g = id_mtx.lock();
         id_cv.wait(g, [](const IdState &s) { return s.recorded; });
-        EXPECT_EQ(parent_seen_id, g->child_self_id);
+        CHECK(parent_seen_id == g->child_self_id);
     }
     id_thread.join();
-    EXPECT_FALSE(id_thread.joinable());
+    CHECK(!id_thread.joinable());
 
     // Thread::spawn_detached fire-and-forget factory (synchronized before stack teardown).
     struct DetachedState {
@@ -945,7 +942,7 @@ TEST(ThreadTest, AutoJoinStopTokenAndIds) {
 
     loia::Mutex<DetachedState> det_mtx;
     loia::CondVar det_cv;
-    ASSERT_TRUE(loia::Thread::spawn_detached([&] {
+    REQUIRE(loia::Thread::spawn_detached([&] {
         auto g = det_mtx.lock();
         g->tid = loia::this_thread::id();
         g->done = true;
@@ -954,120 +951,120 @@ TEST(ThreadTest, AutoJoinStopTokenAndIds) {
     {
         auto g = det_mtx.lock();
         det_cv.wait(g, [](const DetachedState &s) { return s.done; });
-        EXPECT_TRUE(static_cast<bool>(g->tid));
-        EXPECT_NE(g->tid, loia::this_thread::id());
+        CHECK(static_cast<bool>(g->tid));
+        CHECK(g->tid != loia::this_thread::id());
     }
 }
 
-TEST(ThreadTest, TrySpawnAndNativeHandle) {
+TEST("ThreadTest/TrySpawnAndNativeHandle") {
     loia::Thread empty;
-    EXPECT_EQ(empty.native_handle(), 0u);
+    CHECK(empty.native_handle() == 0u);
 
     // try_spawn with Fn() does not allocate StopState.
-    std::atomic<int> result{0};
-    auto t1 = loia::Thread::try_spawn([&] { result.store(42, std::memory_order_release); });
-    ASSERT_TRUE(t1.has_value());
-    EXPECT_TRUE(t1->joinable());
-    EXPECT_NE(t1->native_handle(), 0u);
-    EXPECT_FALSE(t1->get_stop_token().stop_possible());
-    EXPECT_FALSE(t1->request_stop());
+    loia::Atomic<int> result{0};
+    auto t1 = loia::Thread::try_spawn([&] { result.store(42, loia::MemoryOrder::Release); });
+    REQUIRE(t1.has_value());
+    CHECK(t1->joinable());
+    CHECK(t1->native_handle() != 0u);
+    CHECK(!t1->get_stop_token().stop_possible());
+    CHECK(!t1->request_stop());
     loia::Thread swapped_t;
     loia::swap(swapped_t, *t1);
-    EXPECT_FALSE(t1->joinable());
-    EXPECT_TRUE(swapped_t.joinable());
+    CHECK(!t1->joinable());
+    CHECK(swapped_t.joinable());
     swapped_t.join();
-    EXPECT_FALSE(swapped_t.joinable());
-    EXPECT_EQ(swapped_t.native_handle(), 0u);
-    EXPECT_EQ(result.load(std::memory_order_acquire), 42);
+    CHECK(!swapped_t.joinable());
+    CHECK(swapped_t.native_handle() == 0u);
+    CHECK(result.load(loia::MemoryOrder::Acquire) == 42);
 
     // try_spawn with Fn(StopToken)
-    std::atomic<bool> started{false};
-    std::atomic<bool> stopped{false};
+    loia::Atomic<bool> started{false};
+    loia::Atomic<bool> stopped{false};
     {
         auto t2 = loia::Thread::try_spawn([&](loia::StopToken st) {
-            started.store(true, std::memory_order_release);
+            started.store(true, loia::MemoryOrder::Release);
             while (!st.stop_requested()) {
                 loia::this_thread::yield();
             }
-            stopped.store(true, std::memory_order_release);
+            stopped.store(true, loia::MemoryOrder::Release);
         });
-        ASSERT_TRUE(t2.has_value());
-        EXPECT_TRUE(t2->joinable());
-        EXPECT_NE(t2->native_handle(), 0u);
-        EXPECT_TRUE(t2->get_stop_token().stop_possible());
-        while (!started.load(std::memory_order_acquire)) {
+        REQUIRE(t2.has_value());
+        CHECK(t2->joinable());
+        CHECK(t2->native_handle() != 0u);
+        CHECK(t2->get_stop_token().stop_possible());
+        while (!started.load(loia::MemoryOrder::Acquire)) {
             loia::this_thread::yield();
         }
     }
-    EXPECT_TRUE(stopped.load(std::memory_order_acquire));
+    CHECK(stopped.load(loia::MemoryOrder::Acquire));
 }
 
-TEST(ThreadTest, PrefersStopTokenOverloadForDefaultedAndGenericCallables) {
+TEST("ThreadTest/PrefersStopTokenOverloadForDefaultedAndGenericCallables") {
     // Defaulted StopToken parameter must select the StopToken overload in Thread ctor.
-    std::atomic<bool> ctor_stop_possible{false};
-    std::atomic<bool> ctor_saw_stop{false};
-    std::atomic<bool> ctor_started{false};
+    loia::Atomic<bool> ctor_stop_possible{false};
+    loia::Atomic<bool> ctor_saw_stop{false};
+    loia::Atomic<bool> ctor_started{false};
     {
         loia::Thread t([&](loia::StopToken st = {}) {
-            ctor_stop_possible.store(st.stop_possible(), std::memory_order_release);
-            ctor_started.store(true, std::memory_order_release);
+            ctor_stop_possible.store(st.stop_possible(), loia::MemoryOrder::Release);
+            ctor_started.store(true, loia::MemoryOrder::Release);
             while (!st.stop_requested()) {
                 loia::this_thread::yield();
             }
-            ctor_saw_stop.store(true, std::memory_order_release);
+            ctor_saw_stop.store(true, loia::MemoryOrder::Release);
         });
-        while (!ctor_started.load(std::memory_order_acquire)) {
+        while (!ctor_started.load(loia::MemoryOrder::Acquire)) {
             loia::this_thread::yield();
         }
-        EXPECT_TRUE(ctor_stop_possible.load(std::memory_order_acquire));
+        CHECK(ctor_stop_possible.load(loia::MemoryOrder::Acquire));
     }
-    EXPECT_TRUE(ctor_saw_stop.load(std::memory_order_acquire));
+    CHECK(ctor_saw_stop.load(loia::MemoryOrder::Acquire));
 
     // Defaulted StopToken parameter in try_spawn.
-    std::atomic<bool> spawn_stop_possible{false};
-    std::atomic<bool> spawn_saw_stop{false};
-    std::atomic<bool> spawn_started{false};
+    loia::Atomic<bool> spawn_stop_possible{false};
+    loia::Atomic<bool> spawn_saw_stop{false};
+    loia::Atomic<bool> spawn_started{false};
     {
         auto opt_t = loia::Thread::try_spawn([&](loia::StopToken st = {}) {
-            spawn_stop_possible.store(st.stop_possible(), std::memory_order_release);
-            spawn_started.store(true, std::memory_order_release);
+            spawn_stop_possible.store(st.stop_possible(), loia::MemoryOrder::Release);
+            spawn_started.store(true, loia::MemoryOrder::Release);
             while (!st.stop_requested()) {
                 loia::this_thread::yield();
             }
-            spawn_saw_stop.store(true, std::memory_order_release);
+            spawn_saw_stop.store(true, loia::MemoryOrder::Release);
         });
-        ASSERT_TRUE(opt_t.has_value());
-        while (!spawn_started.load(std::memory_order_acquire)) {
+        REQUIRE(opt_t.has_value());
+        while (!spawn_started.load(loia::MemoryOrder::Acquire)) {
             loia::this_thread::yield();
         }
-        EXPECT_TRUE(spawn_stop_possible.load(std::memory_order_acquire));
+        CHECK(spawn_stop_possible.load(loia::MemoryOrder::Acquire));
     }
-    EXPECT_TRUE(spawn_saw_stop.load(std::memory_order_acquire));
+    CHECK(spawn_saw_stop.load(loia::MemoryOrder::Acquire));
 
     // Variadic generic lambda must receive the StopToken argument.
-    std::atomic<int> arg_count{-1};
-    std::atomic<bool> generic_saw_stop{false};
-    std::atomic<bool> generic_started{false};
+    loia::Atomic<int> arg_count{-1};
+    loia::Atomic<bool> generic_saw_stop{false};
+    loia::Atomic<bool> generic_started{false};
     {
         loia::Thread t([&](auto &&...args) {
-            arg_count.store(static_cast<int>(sizeof...(args)), std::memory_order_release);
+            arg_count.store(static_cast<int>(sizeof...(args)), loia::MemoryOrder::Release);
             if constexpr (sizeof...(args) == 1) {
                 auto check = [&](const loia::StopToken &st) {
-                    generic_started.store(true, std::memory_order_release);
+                    generic_started.store(true, loia::MemoryOrder::Release);
                     while (!st.stop_requested()) {
                         loia::this_thread::yield();
                     }
-                    generic_saw_stop.store(true, std::memory_order_release);
+                    generic_saw_stop.store(true, loia::MemoryOrder::Release);
                 };
                 check(args...);
             }
         });
-        while (!generic_started.load(std::memory_order_acquire)) {
+        while (!generic_started.load(loia::MemoryOrder::Acquire)) {
             loia::this_thread::yield();
         }
     }
-    EXPECT_EQ(arg_count.load(std::memory_order_acquire), 1);
-    EXPECT_TRUE(generic_saw_stop.load(std::memory_order_acquire));
+    CHECK(arg_count.load(loia::MemoryOrder::Acquire) == 1);
+    CHECK(generic_saw_stop.load(loia::MemoryOrder::Acquire));
 }
 
 } // namespace

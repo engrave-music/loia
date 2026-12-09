@@ -211,6 +211,12 @@ void format_escaped_str(StrBuf &out, StrView s) noexcept;
 void format_escaped_char(StrBuf &out, char c) noexcept;
 
 template <class T>
+concept HasNonVoidDeref = requires(const T &x) {
+    *x;
+    requires !is_void_v<decltype(*x)>;
+};
+
+template <class T>
 concept HasValueAndError = requires(const T &x) {
     { x.has_value() } -> SameAs<bool>;
     x.error();
@@ -275,7 +281,7 @@ void format_value(StrBuf &out, const T &val) {
         out.push_back(')');
     } else if constexpr (HasValueAndError<U>) {
         if (val.has_value()) {
-            if constexpr (requires { *val; } && !is_void_v<decltype(*val)>) {
+            if constexpr (HasNonVoidDeref<U>) {
                 out.append(StrView("Ok("));
                 format_value(out, *val);
                 out.push_back(')');
@@ -291,7 +297,7 @@ void format_value(StrBuf &out, const T &val) {
         }
     } else if constexpr (HasValueOnly<U>) {
         if (val.has_value()) {
-            if constexpr (requires { *val; } && !is_void_v<decltype(*val)>) {
+            if constexpr (HasNonVoidDeref<U>) {
                 out.append(StrView("Some("));
                 format_value(out, *val);
                 out.push_back(')');

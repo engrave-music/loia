@@ -3,10 +3,10 @@
 #include <string_view>
 #include <vector>
 
-#include <gtest/gtest.h>
 #include <loia/array.h>
 #include <loia/span.h>
 #include <loia/str_view.h>
+#include <loia/test.h>
 
 namespace {
 
@@ -174,58 +174,58 @@ constexpr int constexpr_array_span_checks() {
 
 static_assert(constexpr_array_span_checks() == 100);
 
-TEST(StrViewTest, EdgeCasesAndUnsignedCompare) {
+TEST("StrViewTest/EdgeCasesAndUnsignedCompare") {
     loia::StrView empty;
-    EXPECT_TRUE(empty.empty());
-    EXPECT_EQ(empty.size(), 0u);
-    EXPECT_EQ(empty.find(""), 0u);
-    EXPECT_EQ(empty.find("", 1), loia::nullopt);
-    EXPECT_EQ(empty.find("a"), loia::nullopt);
-    EXPECT_EQ(empty.rfind(""), 0u);
-    EXPECT_EQ(empty.rfind("a"), loia::nullopt);
-    EXPECT_EQ(empty.rfind('a'), loia::nullopt);
-    EXPECT_EQ(empty.rfind('a', 0), loia::nullopt);
-    EXPECT_EQ(empty.find_first_of("abc"), loia::nullopt);
-    EXPECT_EQ(empty.find_last_of("abc"), loia::nullopt);
-    EXPECT_EQ(empty.find_first_not_of("abc"), loia::nullopt);
-    EXPECT_EQ(empty.find_last_not_of("abc"), loia::nullopt);
-    EXPECT_EQ(empty.slice(0, 0), "");
+    CHECK(empty.empty());
+    CHECK(empty.size() == 0u);
+    CHECK(empty.find("") == 0u);
+    CHECK(empty.find("", 1) == loia::nullopt);
+    CHECK(empty.find("a") == loia::nullopt);
+    CHECK(empty.rfind("") == 0u);
+    CHECK(empty.rfind("a") == loia::nullopt);
+    CHECK(empty.rfind('a') == loia::nullopt);
+    CHECK(empty.rfind('a', 0) == loia::nullopt);
+    CHECK(empty.find_first_of("abc") == loia::nullopt);
+    CHECK(empty.find_last_of("abc") == loia::nullopt);
+    CHECK(empty.find_first_not_of("abc") == loia::nullopt);
+    CHECK(empty.find_last_not_of("abc") == loia::nullopt);
+    CHECK(empty.slice(0, 0) == "");
 
     // Embedded NUL bytes preserved when constructed with explicit length.
     const char raw[5] = {'a', '\0', 'b', '\0', 'c'};
     loia::StrView with_nul(raw, 5);
-    EXPECT_EQ(with_nul.size(), 5u);
-    EXPECT_EQ(with_nul.find('b'), 2u);
-    EXPECT_EQ(with_nul.rfind('c'), 4u);
-    EXPECT_EQ(with_nul.rfind('\0'), 3u);
-    EXPECT_EQ(with_nul.rfind('\0', 2), 1u);
-    EXPECT_EQ(with_nul.slice(2, 5).size(), 3u);
-    EXPECT_NE(with_nul, loia::StrView("a"));
+    CHECK(with_nul.size() == 5u);
+    CHECK(with_nul.find('b') == 2u);
+    CHECK(with_nul.rfind('c') == 4u);
+    CHECK(with_nul.rfind('\0') == 3u);
+    CHECK(with_nul.rfind('\0', 2) == 1u);
+    CHECK(with_nul.slice(2, 5).size() == 3u);
+    CHECK(with_nul != loia::StrView("a"));
 
     // Unsigned byte comparison: 0xFF must sort after 0x01 regardless of signed char.
     const char lo[1] = {'\x01'};
     const char hi[1] = {'\xff'};
-    EXPECT_LT(loia::StrView(lo, 1), loia::StrView(hi, 1));
-    EXPECT_GT(loia::StrView(hi, 1), loia::StrView(lo, 1));
+    CHECK(loia::StrView(lo, 1) < loia::StrView(hi, 1));
+    CHECK(loia::StrView(hi, 1) > loia::StrView(lo, 1));
 
     // find_first_not_of / find_last_not_of
     loia::StrView padded = "   abc  ";
-    EXPECT_EQ(padded.find_first_not_of(' '), 3u);
-    EXPECT_EQ(padded.find_last_not_of(' '), 5u);
-    EXPECT_EQ(padded.find_last_not_of(' ', 4), 4u);
-    EXPECT_EQ(padded.find_first_not_of(" a"), 4u);
-    EXPECT_EQ(padded.find_last_not_of(" c"), 4u);
-    EXPECT_EQ(padded.find_last_not_of(" c", 3), 3u);
-    EXPECT_EQ(loia::StrView("   ").find_first_not_of(' '), loia::nullopt);
-    EXPECT_EQ(loia::StrView("   ").find_last_not_of(' '), loia::nullopt);
+    CHECK(padded.find_first_not_of(' ') == 3u);
+    CHECK(padded.find_last_not_of(' ') == 5u);
+    CHECK(padded.find_last_not_of(' ', 4) == 4u);
+    CHECK(padded.find_first_not_of(" a") == 4u);
+    CHECK(padded.find_last_not_of(" c") == 4u);
+    CHECK(padded.find_last_not_of(" c", 3) == 3u);
+    CHECK(loia::StrView("   ").find_first_not_of(' ') == loia::nullopt);
+    CHECK(loia::StrView("   ").find_last_not_of(' ') == loia::nullopt);
 
     // as_bytes returns exact raw bytes.
     loia::StrView bytes_sv("AB\xff", 3);
     auto b = bytes_sv.as_bytes();
-    ASSERT_EQ(b.size(), 3u);
-    EXPECT_EQ(b[0], static_cast<loia::u8>('A'));
-    EXPECT_EQ(b[1], static_cast<loia::u8>('B'));
-    EXPECT_EQ(b[2], static_cast<loia::u8>(0xff));
+    REQUIRE(b.size() == 3u);
+    CHECK(b[0] == static_cast<loia::u8>('A'));
+    CHECK(b[1] == static_cast<loia::u8>('B'));
+    CHECK(b[2] == static_cast<loia::u8>(0xff));
 }
 
 constexpr bool byte_search_edges() {
@@ -241,98 +241,98 @@ constexpr bool byte_search_edges() {
 
 static_assert(byte_search_edges());
 
-TEST(StrViewTest, BinarySearchSetsAndOverlappingCandidates) { EXPECT_TRUE(byte_search_edges()); }
+TEST("StrViewTest/BinarySearchSetsAndOverlappingCandidates") { CHECK(byte_search_edges()); }
 
-TEST(StrViewTest, ZeroHeaderStdInterop) {
+TEST("StrViewTest/ZeroHeaderStdInterop") {
     std::string s = "zero-std interop";
     std::string_view sv_std = s;
 
     loia::StrView from_str = s;
     loia::StrView from_sv = sv_std;
-    EXPECT_EQ(from_str, from_sv);
-    EXPECT_EQ(from_str, "zero-std interop");
-    EXPECT_EQ("zero-std interop", from_str);
-    EXPECT_TRUE(from_str.starts_with(std::string_view("zero")));
-    EXPECT_TRUE(from_str.ends_with(std::string("interop")));
+    CHECK(from_str == from_sv);
+    CHECK(from_str == "zero-std interop");
+    CHECK("zero-std interop" == from_str);
+    CHECK(from_str.starts_with(std::string_view("zero")));
+    CHECK(from_str.ends_with(std::string("interop")));
 
     std::vector<char> buf = {'m', 'u', 's', 'i', 'c'};
     loia::StrView from_vec = buf;
-    EXPECT_EQ(from_vec, "music");
+    CHECK(from_vec == "music");
 
     // Non-owning view temporaries must construct StrView and Span without triggering -Wdangling.
     auto get_std_sv = []() noexcept -> std::string_view { return "non-owning-sv"; };
     loia::StrView from_temp_sv = get_std_sv();
-    EXPECT_EQ(from_temp_sv, "non-owning-sv");
+    CHECK(from_temp_sv == "non-owning-sv");
 
     auto get_str_view = []() noexcept -> loia::StrView { return "view-to-span"; };
     loia::Span<const char> span_from_temp_sv = get_str_view();
-    EXPECT_EQ(span_from_temp_sv.size(), 12u);
-    ASSERT_TRUE(span_from_temp_sv.get(0).has_value());
-    EXPECT_EQ(*span_from_temp_sv.get(0), 'v');
-    EXPECT_FALSE(span_from_temp_sv.get(12).has_value());
+    CHECK(span_from_temp_sv.size() == 12u);
+    REQUIRE(span_from_temp_sv.get(0).has_value());
+    CHECK(*span_from_temp_sv.get(0) == 'v');
+    CHECK(!span_from_temp_sv.get(12).has_value());
 }
 
-TEST(SpanTest, DynamicFixedBytesAndStdInterop) {
+TEST("SpanTest/DynamicFixedBytesAndStdInterop") {
     std::vector<int> vec = {1, 2, 3, 4, 5};
     loia::Span<int> dyn = vec;
-    EXPECT_EQ(dyn.size(), 5u);
-    EXPECT_EQ(dyn.size_bytes(), 5u * sizeof(int));
-    EXPECT_EQ(dyn.front(), 1);
-    EXPECT_EQ(dyn.back(), 5);
+    CHECK(dyn.size() == 5u);
+    CHECK(dyn.size_bytes() == 5u * sizeof(int));
+    CHECK(dyn.front() == 1);
+    CHECK(dyn.back() == 5);
 
     loia::Span<const int> cdyn = dyn;
-    EXPECT_EQ(cdyn[2], 3);
-    EXPECT_EQ(cdyn.first(2).size(), 2u);
-    EXPECT_EQ(cdyn.last(2)[0], 4);
-    EXPECT_EQ(cdyn.subspan(1, 3)[2], 4);
-    EXPECT_EQ(cdyn.subspan(3).size(), 2u);
-    EXPECT_EQ(cdyn.subspan(3)[0], 4);
+    CHECK(cdyn[2] == 3);
+    CHECK(cdyn.first(2).size() == 2u);
+    CHECK(cdyn.last(2)[0] == 4);
+    CHECK(cdyn.subspan(1, 3)[2] == 4);
+    CHECK(cdyn.subspan(3).size() == 2u);
+    CHECK(cdyn.subspan(3)[0] == 4);
 
     int raw[4] = {10, 20, 30, 40};
     loia::Span fixed(raw);
     static_assert(decltype(fixed)::extent == 4);
-    EXPECT_EQ(fixed.size(), 4u);
+    CHECK(fixed.size() == 4u);
     auto sub = fixed.subspan<1, 2>();
     static_assert(decltype(sub)::extent == 2);
-    EXPECT_EQ(sub[0], 20);
-    EXPECT_EQ(sub[1], 30);
+    CHECK(sub[0] == 20);
+    CHECK(sub[1] == 30);
 
     // Writable bytes mutation reflected in backing array.
     auto wbytes = loia::as_writable_bytes(fixed);
     static_assert(decltype(wbytes)::extent == 4 * sizeof(int));
     for (loia::u8 &b : wbytes.first(sizeof(int))) b = 0;
-    EXPECT_EQ(raw[0], 0);
-    EXPECT_EQ(raw[1], 20);
+    CHECK(raw[0] == 0);
+    CHECK(raw[1] == 20);
 
     auto rbytes = loia::as_bytes(cdyn);
-    EXPECT_EQ(rbytes.size(), 5u * sizeof(int));
+    CHECK(rbytes.size() == 5u * sizeof(int));
 
     std::array<int, 3> std_arr = {7, 8, 9};
     loia::Span<const int> from_std_arr = std_arr;
-    EXPECT_EQ(from_std_arr.size(), 3u);
-    EXPECT_EQ(from_std_arr[1], 8);
+    CHECK(from_std_arr.size() == 3u);
+    CHECK(from_std_arr[1] == 8);
 }
 
-TEST(ArrayTest, AggregateZeroSizedAndComparisons) {
+TEST("ArrayTest/AggregateZeroSizedAndComparisons") {
     loia::Array<int, 3> a = {1, 2, 3};
     loia::Array<int, 3> b = {1, 2, 4};
-    EXPECT_LT(a, b);
-    EXPECT_NE(a, b);
+    CHECK(a < b);
+    CHECK(a != b);
     a.fill(9);
-    EXPECT_EQ(a[0], 9);
-    EXPECT_EQ(a[2], 9);
+    CHECK(a[0] == 9);
+    CHECK(a[2] == 9);
     loia::swap(a, b);
-    EXPECT_EQ(a[0], 1);
-    EXPECT_EQ(b[0], 9);
+    CHECK(a[0] == 1);
+    CHECK(b[0] == 9);
 
     loia::Array<int, 0> empty{};
-    EXPECT_TRUE(empty.empty());
-    EXPECT_EQ(empty.size(), 0u);
-    EXPECT_EQ(empty.data(), nullptr);
-    EXPECT_EQ(empty.begin(), empty.end());
+    CHECK(empty.empty());
+    CHECK(empty.size() == 0u);
+    CHECK(empty.data() == nullptr);
+    CHECK(empty.begin() == empty.end());
     loia::Array<int, 0> empty2{};
-    EXPECT_EQ(empty, empty2);
-    EXPECT_FALSE(empty < empty2);
+    CHECK(empty == empty2);
+    CHECK(!(empty < empty2));
 }
 
 } // namespace

@@ -1,4 +1,3 @@
-#include <gtest/gtest.h>
 #include <loia/box.h>
 #include <loia/diag.h>
 #include <loia/effect.h>
@@ -7,6 +6,7 @@
 #include <loia/fn.h>
 #include <loia/io.h>
 #include <loia/string.h>
+#include <loia/test.h>
 #include <loia/thread.h>
 #include <loia/try.h>
 #include <loia/vec.h>
@@ -378,7 +378,7 @@ static_assert(!CanExplicitBool<loia::DiagScope<bool>>);
     LOIA_TRY_BORROW_NAMED(first, const auto &a, ea); \
     LOIA_TRY_BORROW_NAMED(second, const auto &b, eb)
 
-TEST(TryMacroTest, SingleEvalMoveOnlyBorrowVoidAndErrorWidening) {
+TEST("TryMacroTest/SingleEvalMoveOnlyBorrowVoidAndErrorWidening") {
     int eval_count = 0;
     auto make_box_ok = [&]() -> loia::Expected<loia::Box<int>, SubErr> {
         ++eval_count;
@@ -399,18 +399,18 @@ TEST(TryMacroTest, SingleEvalMoveOnlyBorrowVoidAndErrorWidening) {
     auto run_ok = [&]() -> loia::Expected<int, WideErr> {
         LOIA_TRY_LET(auto b, make_box_ok());
         LOIA_TRY_BORROW(auto &ref, get_ref(true));
-        EXPECT_EQ(&ref, &target);
+        CHECK(&ref == &target);
         LOIA_TRY_LET((auto [p1, p2]), make_pair_exp<int, int>(*b, ref.val, false));
         LOIA_TRY(loia::Expected<bool, ErrA>(false));
         LOIA_TRY_LET(bool flag, loia::Expected<bool, ErrA>(false));
-        EXPECT_FALSE(flag);
+        CHECK(!flag);
         return p1 + p2;
     };
 
     auto ok_res = run_ok();
-    ASSERT_TRUE(ok_res.is_ok());
-    EXPECT_EQ(*ok_res, 200);
-    EXPECT_EQ(eval_count, 2);
+    REQUIRE(ok_res.is_ok());
+    CHECK(*ok_res == 200);
+    CHECK(eval_count == 2);
 
     auto run_err = [&]() -> loia::Expected<int, WideErr> {
         LOIA_TRY_LET(auto b, make_box_err());
@@ -418,10 +418,10 @@ TEST(TryMacroTest, SingleEvalMoveOnlyBorrowVoidAndErrorWidening) {
     };
 
     auto err_res = run_err();
-    ASSERT_TRUE(err_res.is_err());
-    ASSERT_TRUE(err_res.error().holds<ErrB>());
-    EXPECT_EQ(err_res.error().get<ErrB>().code, 42);
-    EXPECT_EQ(eval_count, 3);
+    REQUIRE(err_res.is_err());
+    REQUIRE(err_res.error().holds<ErrB>());
+    CHECK(err_res.error().get<ErrB>().code == 42);
+    CHECK(eval_count == 3);
 
     // Move-only error type propagation.
     auto move_only_err = []() -> loia::Expected<int, loia::Box<int>> {
@@ -430,8 +430,8 @@ TEST(TryMacroTest, SingleEvalMoveOnlyBorrowVoidAndErrorWidening) {
         return 1;
     };
     auto mo_res = move_only_err();
-    ASSERT_TRUE(mo_res.is_err());
-    EXPECT_EQ(*mo_res.error(), 999);
+    REQUIRE(mo_res.is_err());
+    CHECK(*mo_res.error() == 999);
 
     // Void error propagation.
     auto void_err_fn = [](bool ok) -> loia::Expected<int, void> {
@@ -439,8 +439,8 @@ TEST(TryMacroTest, SingleEvalMoveOnlyBorrowVoidAndErrorWidening) {
         LOIA_TRY_VOID(step());
         return 5;
     };
-    EXPECT_TRUE(void_err_fn(true).is_ok());
-    EXPECT_TRUE(void_err_fn(false).is_err());
+    CHECK(void_err_fn(true).is_ok());
+    CHECK(void_err_fn(false).is_err());
 
     // Lvalue Expected: LOIA_TRY + LOIA_TRY_BORROW work on move-only lvalue without copying T.
     loia::Expected<int, ErrA> lval(19);
@@ -448,34 +448,34 @@ TEST(TryMacroTest, SingleEvalMoveOnlyBorrowVoidAndErrorWidening) {
     auto use_lval = [&]() -> loia::Expected<int, ErrA> {
         LOIA_TRY(lval_box);
         LOIA_TRY_BORROW(const loia::Box<int> &borrowed_box, lval_box);
-        EXPECT_EQ(&borrowed_box, &(*lval_box));
+        CHECK(&borrowed_box == &(*lval_box));
         int out = 0;
         LOIA_TRY_ASSIGN(out, lval);
         LOIA_TRY_LET(const int copy, lval);
         return out + copy + *borrowed_box;
     };
     auto lv_res = use_lval();
-    ASSERT_TRUE(lv_res.is_ok());
-    EXPECT_EQ(*lv_res, 43);
-    EXPECT_EQ(*lval, 19);
-    EXPECT_EQ(**lval_box, 5);
+    REQUIRE(lv_res.is_ok());
+    CHECK(*lv_res == 43);
+    CHECK(*lval == 19);
+    CHECK(**lval_box == 5);
 
-    EXPECT_EQ(cold_error_helper(5), 105);
-    EXPECT_EQ(cold_preserve_most_helper(5), 205);
+    CHECK(cold_error_helper(5) == 105);
+    CHECK(cold_preserve_most_helper(5) == 205);
 }
 
-TEST(TryMacroTest, ExpiredTempOwnersRefMaterializationAndNamedHygiene) {
+TEST("TryMacroTest/ExpiredTempOwnersRefMaterializationAndNamedHygiene") {
     // Temporary owner with heap-backed String returning const Expected<String, String> &.
     auto run_temp_heap = [](bool ok) -> loia::Expected<loia::String, loia::String> {
         LOIA_TRY_LET(auto s, TempHeapBatch("a-long-heap-backed-string-exceeding-sso-threshold-32", ok).get());
         return s;
     };
     auto th_ok = run_temp_heap(true);
-    ASSERT_TRUE(th_ok.is_ok());
-    EXPECT_EQ(th_ok->view(), "a-long-heap-backed-string-exceeding-sso-threshold-32");
+    REQUIRE(th_ok.is_ok());
+    CHECK(th_ok->view() == "a-long-heap-backed-string-exceeding-sso-threshold-32");
     auto th_err = run_temp_heap(false);
-    ASSERT_TRUE(th_err.is_err());
-    EXPECT_EQ(th_err.error().view(), "a-long-heap-backed-string-exceeding-sso-threshold-32");
+    REQUIRE(th_err.is_err());
+    CHECK(th_err.error().view() == "a-long-heap-backed-string-exceeding-sso-threshold-32");
 
     // P1-2: Temporary owner with heap-backed String returning Expected<String &, int> (ASan verified).
     auto run_temp_ref_assign = [](bool ok) -> loia::Expected<loia::String, int> {
@@ -484,33 +484,33 @@ TEST(TryMacroTest, ExpiredTempOwnersRefMaterializationAndNamedHygiene) {
         return dst;
     };
     auto tra_ok = run_temp_ref_assign(true);
-    ASSERT_TRUE(tra_ok.is_ok());
-    EXPECT_EQ(tra_ok->view(), "heap-string-owned-by-temporary-assigned-before-expiry-012345");
+    REQUIRE(tra_ok.is_ok());
+    CHECK(tra_ok->view() == "heap-string-owned-by-temporary-assigned-before-expiry-012345");
     auto tra_err = run_temp_ref_assign(false);
-    ASSERT_TRUE(tra_err.is_err());
-    EXPECT_EQ(tra_err.error(), 404);
+    REQUIRE(tra_err.is_err());
+    CHECK(tra_err.error() == 404);
 
     auto run_temp_ref_let = [](bool ok) -> loia::Expected<loia::String, int> {
         LOIA_TRY_LET(auto s, TempOwnedHeapStringRef("heap-string-owned-by-temporary-materialized-before-expiry-6789", ok).get_ref());
         return s;
     };
     auto trl_ok = run_temp_ref_let(true);
-    ASSERT_TRUE(trl_ok.is_ok());
-    EXPECT_EQ(trl_ok->view(), "heap-string-owned-by-temporary-materialized-before-expiry-6789");
+    REQUIRE(trl_ok.is_ok());
+    CHECK(trl_ok->view() == "heap-string-owned-by-temporary-materialized-before-expiry-6789");
     auto trl_err = run_temp_ref_let(false);
-    ASSERT_TRUE(trl_err.is_err());
-    EXPECT_EQ(trl_err.error(), 404);
+    REQUIRE(trl_err.is_err());
+    CHECK(trl_err.error() == 404);
 
     // Durable external target borrowed via TempRefBatch + LOIA_TRY_BORROW.
     NonCopyableTarget target{321};
     auto run_temp_ref_borrow = [&]() -> loia::Expected<int, int> {
         LOIA_TRY_BORROW(auto &ref, TempRefBatch(target).get());
-        EXPECT_EQ(&ref, &target);
+        CHECK(&ref == &target);
         return ref.val;
     };
     auto tr_res = run_temp_ref_borrow();
-    ASSERT_TRUE(tr_res.is_ok());
-    EXPECT_EQ(*tr_res, 321);
+    REQUIRE(tr_res.is_ok());
+    CHECK(*tr_res == 321);
 
     // P2-2: Same-line named wrapper macros + caller local `_loia_try_res`.
     loia::Expected<loia::Box<int>, ErrA> box1(loia::make_box<int>(3));
@@ -525,29 +525,29 @@ TEST(TryMacroTest, ExpiredTempOwnersRefMaterializationAndNamedHygiene) {
         return dst + x + y + *b1 + *b2;
     };
     auto h_res = run_hygiene();
-    ASSERT_TRUE(h_res.is_ok());
-    EXPECT_EQ(*h_res, 67);
+    REQUIRE(h_res.is_ok());
+    CHECK(*h_res == 67);
 }
 
-TEST(EffectTest, BasicNestingOuterDelegationOverloadAndReentrancy) {
-    EXPECT_FALSE(loia::has_handler<MulEffect>());
-    EXPECT_FALSE(loia::try_perform<MulEffect>(7).has_value());
-    EXPECT_EQ(loia::perform<MulEffect>(7), 7);
+TEST("EffectTest/BasicNestingOuterDelegationOverloadAndReentrancy") {
+    CHECK(!loia::has_handler<MulEffect>());
+    CHECK(!loia::try_perform<MulEffect>(7).has_value());
+    CHECK(loia::perform<MulEffect>(7) == 7);
 
     // Function pointer handlers (simple + with const Outer<Tag> &).
     {
         loia::EffectScope<MulEffect> s1(&static_mul_handler);
-        EXPECT_TRUE(loia::has_handler<MulEffect>());
-        EXPECT_EQ(loia::perform<MulEffect>(5), 15);
-        EXPECT_EQ(loia::try_perform<MulEffect>(5), loia::Optional<int>(15));
+        CHECK(loia::has_handler<MulEffect>());
+        CHECK(loia::perform<MulEffect>(5) == 15);
+        CHECK(loia::try_perform<MulEffect>(5) == loia::Optional<int>(15));
 
         {
             loia::EffectScope<MulEffect> s2(&static_mul_outer_handler);
-            EXPECT_EQ(loia::perform<MulEffect>(5), 16);
+            CHECK(loia::perform<MulEffect>(5) == 16);
         }
-        EXPECT_EQ(loia::perform<MulEffect>(5), 15);
+        CHECK(loia::perform<MulEffect>(5) == 15);
     }
-    EXPECT_FALSE(loia::has_handler<MulEffect>());
+    CHECK(!loia::has_handler<MulEffect>());
 
     // P2-1: Overload-set functor verifying exact `const Outer<Tag> &` dispatch.
     struct OverloadHandler {
@@ -560,39 +560,39 @@ TEST(EffectTest, BasicNestingOuterDelegationOverloadAndReentrancy) {
     {
         loia::EffectScope<MulEffect> s1(&static_mul_handler);
         loia::EffectScope<MulEffect> s2(ov_h);
-        EXPECT_EQ(loia::perform<MulEffect>(5), 115);
+        CHECK(loia::perform<MulEffect>(5) == 115);
     }
 
     // Re-entrancy + nested scope installed inside handler (verifies two-pointer installed/dispatch state).
     auto outer_h = [](const int &x, const loia::Outer<MulEffect> &outer) noexcept -> int {
-        EXPECT_FALSE(outer.has_handler());
-        EXPECT_FALSE(loia::has_handler<MulEffect>());
+        CHECK(!outer.has_handler());
+        CHECK(!loia::has_handler<MulEffect>());
         return x * 10;
     };
     auto inner_reentrant_h = [](const int &x, const loia::Outer<MulEffect> &outer) noexcept -> int {
-        EXPECT_TRUE(outer.has_handler());
+        CHECK(outer.has_handler());
         const int via_perform = loia::perform<MulEffect>(x);
         const int via_outer = outer.perform(x);
-        EXPECT_EQ(via_perform, via_outer);
+        CHECK(via_perform == via_outer);
 
         // Installing a nested scope inside a handler: its Outer delegates to outer_h (skipping inner_reentrant_h),
         // and outer.perform still invokes outer_h while preserving exact LIFO state on exit.
         auto temp_h = [](const int &v, const loia::Outer<MulEffect> &nested_outer) noexcept { return nested_outer.perform(v) + 1000; };
         loia::EffectScope<MulEffect> nested(temp_h);
-        EXPECT_EQ(loia::perform<MulEffect>(x), x * 10 + 1000);
-        EXPECT_EQ(outer.perform(x), x * 10);
+        CHECK(loia::perform<MulEffect>(x) == x * 10 + 1000);
+        CHECK(outer.perform(x) == x * 10);
         return via_perform + 2;
     };
 
     {
         loia::EffectScope<MulEffect> s1(outer_h);
         loia::EffectScope<MulEffect> s2(inner_reentrant_h);
-        EXPECT_EQ(loia::perform<MulEffect>(4), 42);
+        CHECK(loia::perform<MulEffect>(4) == 42);
     }
-    EXPECT_FALSE(loia::has_handler<MulEffect>());
-    EXPECT_EQ(loia::EffectSlot<MulEffect>::state().installed, nullptr);
-    EXPECT_EQ(loia::EffectSlot<MulEffect>::state().dispatch, nullptr);
-    EXPECT_EQ(loia::EffectSlot<MulEffect>::state().frames, nullptr);
+    CHECK(!loia::has_handler<MulEffect>());
+    CHECK(loia::EffectSlot<MulEffect>::state().installed == nullptr);
+    CHECK(loia::EffectSlot<MulEffect>::state().dispatch == nullptr);
+    CHECK(loia::EffectSlot<MulEffect>::state().frames == nullptr);
 
     // Regression 1: inner handler installs a third scope, then calls outer.perform(); outer handler
     // closes the third scope in valid LIFO order. Returning from outer.perform() must NEVER restore
@@ -601,7 +601,7 @@ TEST(EffectTest, BasicNestingOuterDelegationOverloadAndReentrancy) {
         loia::Optional<loia::EffectScope<MulEffect>> third_scope;
         auto third_h = [](const int &v) noexcept { return v + 9999; };
         auto closing_outer_h = [&](const int &v) noexcept -> int {
-            EXPECT_FALSE(loia::has_handler<MulEffect>());
+            CHECK(!loia::has_handler<MulEffect>());
             if (third_scope.has_value()) {
                 third_scope.reset();
             }
@@ -609,22 +609,22 @@ TEST(EffectTest, BasicNestingOuterDelegationOverloadAndReentrancy) {
         };
         auto installing_inner_h = [&](const int &v, const loia::Outer<MulEffect> &outer) noexcept -> int {
             third_scope.emplace(third_h);
-            EXPECT_EQ(loia::perform<MulEffect>(v), v + 9999);
+            CHECK(loia::perform<MulEffect>(v) == v + 9999);
             const int from_outer = outer.perform(v);
-            EXPECT_FALSE(third_scope.has_value());
+            CHECK(!third_scope.has_value());
             // Third scope is destroyed; active handler must now resolve to closing_outer_h.
-            EXPECT_EQ(loia::perform<MulEffect>(v), v * 10);
+            CHECK(loia::perform<MulEffect>(v) == v * 10);
             return from_outer + 3;
         };
 
         loia::EffectScope<MulEffect> s1(closing_outer_h);
         loia::EffectScope<MulEffect> s2(installing_inner_h);
-        EXPECT_EQ(loia::perform<MulEffect>(4), 43);
-        EXPECT_EQ(loia::perform<MulEffect>(5), 53);
+        CHECK(loia::perform<MulEffect>(4) == 43);
+        CHECK(loia::perform<MulEffect>(5) == 53);
     }
-    EXPECT_EQ(loia::EffectSlot<MulEffect>::state().installed, nullptr);
-    EXPECT_EQ(loia::EffectSlot<MulEffect>::state().dispatch, nullptr);
-    EXPECT_EQ(loia::EffectSlot<MulEffect>::state().frames, nullptr);
+    CHECK(loia::EffectSlot<MulEffect>::state().installed == nullptr);
+    CHECK(loia::EffectSlot<MulEffect>::state().dispatch == nullptr);
+    CHECK(loia::EffectSlot<MulEffect>::state().frames == nullptr);
 
     // Regression 2: handler installs a new scope that survives its own return; the surviving scope
     // must remain active after the handler returns, and closing it must expose the base handler again.
@@ -641,76 +641,76 @@ TEST(EffectTest, BasicNestingOuterDelegationOverloadAndReentrancy) {
         };
 
         loia::EffectScope<MulEffect> base(base_h);
-        EXPECT_EQ(loia::perform<MulEffect>(7), 14);
-        ASSERT_TRUE(surviving_scope.has_value());
-        EXPECT_EQ(loia::perform<MulEffect>(7), 507);
+        CHECK(loia::perform<MulEffect>(7) == 14);
+        REQUIRE(surviving_scope.has_value());
+        CHECK(loia::perform<MulEffect>(7) == 507);
         surviving_scope.reset();
-        EXPECT_EQ(loia::perform<MulEffect>(7), 14);
+        CHECK(loia::perform<MulEffect>(7) == 14);
     }
-    EXPECT_EQ(loia::EffectSlot<MulEffect>::state().installed, nullptr);
-    EXPECT_EQ(loia::EffectSlot<MulEffect>::state().dispatch, nullptr);
-    EXPECT_EQ(loia::EffectSlot<MulEffect>::state().frames, nullptr);
+    CHECK(loia::EffectSlot<MulEffect>::state().installed == nullptr);
+    CHECK(loia::EffectSlot<MulEffect>::state().dispatch == nullptr);
+    CHECK(loia::EffectSlot<MulEffect>::state().frames == nullptr);
 }
 
-TEST(EffectTest, VoidRequestReplyPtrReplyAndWithEffect) {
+TEST("EffectTest/VoidRequestReplyPtrReplyAndWithEffect") {
     // Void Reply notification effect returns Optional<void>.
-    EXPECT_FALSE(loia::try_perform<VoidNotifyEffect>(1).has_value());
+    CHECK(!loia::try_perform<VoidNotifyEffect>(1).has_value());
     loia::Vec<int> log;
     auto res = loia::with_effect<VoidNotifyEffect>([&](const int &v) noexcept { log.push_back(v); },
                                                    [&]() {
-                                                       EXPECT_TRUE(loia::try_perform<VoidNotifyEffect>(10).has_value());
+                                                       CHECK(loia::try_perform<VoidNotifyEffect>(10).has_value());
                                                        loia::perform<VoidNotifyEffect>(20);
                                                        return 99;
                                                    });
-    EXPECT_EQ(res, 99);
-    ASSERT_EQ(log.size(), 2u);
-    EXPECT_EQ(log[0], 10);
-    EXPECT_EQ(log[1], 20);
-    EXPECT_FALSE(loia::has_handler<VoidNotifyEffect>());
+    CHECK(res == 99);
+    REQUIRE(log.size() == 2u);
+    CHECK(log[0] == 10);
+    CHECK(log[1] == 20);
+    CHECK(!loia::has_handler<VoidNotifyEffect>());
 
     // Zero-arg Request effects (non-void and void Reply).
-    EXPECT_EQ(loia::perform<ZeroArgEffect>(), -1);
-    EXPECT_FALSE(loia::try_perform<ZeroArgVoidEffect>().has_value());
+    CHECK(loia::perform<ZeroArgEffect>() == -1);
+    CHECK(!loia::try_perform<ZeroArgVoidEffect>().has_value());
     int calls = 0;
     loia::with_effect<ZeroArgVoidEffect>([&]() noexcept { ++calls; },
                                          [&]() {
-                                             EXPECT_TRUE(loia::try_perform<ZeroArgVoidEffect>().has_value());
+                                             CHECK(loia::try_perform<ZeroArgVoidEffect>().has_value());
                                              loia::perform<ZeroArgVoidEffect>();
                                          });
-    EXPECT_EQ(calls, 2);
+    CHECK(calls == 2);
 
     auto z_res = loia::with_effect<ZeroArgEffect>([]() noexcept { return 123; }, []() { return loia::perform<ZeroArgEffect>(); });
-    EXPECT_EQ(z_res, 123);
+    CHECK(z_res == 123);
 
     // Pointer Reply (explicit borrow via T* instead of T&).
     int storage = 50;
-    EXPECT_FALSE(loia::try_perform<PtrReplyEffect>().has_value());
+    CHECK(!loia::try_perform<PtrReplyEffect>().has_value());
     auto ptr_h = [&]() noexcept -> int * { return &storage; };
     {
         loia::EffectScope<PtrReplyEffect> scope(ptr_h);
         loia::Optional<int *> got = loia::try_perform<PtrReplyEffect>();
-        ASSERT_TRUE(got.has_value());
-        EXPECT_EQ(*got, &storage);
+        REQUIRE(got.has_value());
+        CHECK(*got == &storage);
         **got = 88;
     }
-    EXPECT_EQ(storage, 88);
+    CHECK(storage == 88);
 
     // No-policy effect works with try_perform.
-    EXPECT_FALSE(loia::try_perform<NoPolicyEffect>(3).has_value());
+    CHECK(!loia::try_perform<NoPolicyEffect>(3).has_value());
     auto np_h = [](const int &x) noexcept { return x + 7; };
     {
         loia::EffectScope<NoPolicyEffect> scope(np_h);
-        EXPECT_EQ(loia::try_perform<NoPolicyEffect>(3), loia::Optional<int>(10));
+        CHECK(loia::try_perform<NoPolicyEffect>(3) == loia::Optional<int>(10));
     }
 }
 
-TEST(EffectTest, CustomSlotAndThreadIsolation) {
+TEST("EffectTest/CustomSlotAndThreadIsolation") {
     auto h = [](const int &x) noexcept { return x * 5; };
     {
         loia::EffectScope<CustomSlotEffect> scope(h);
-        EXPECT_NE(external_effect_slot().installed, nullptr);
-        EXPECT_NE(external_effect_slot().dispatch, nullptr);
-        EXPECT_EQ(loia::perform<CustomSlotEffect>(6), 30);
+        CHECK(external_effect_slot().installed != nullptr);
+        CHECK(external_effect_slot().dispatch != nullptr);
+        CHECK(loia::perform<CustomSlotEffect>(6) == 30);
 
         bool child_saw_parent = true;
         int child_val = 0;
@@ -721,113 +721,113 @@ TEST(EffectTest, CustomSlotAndThreadIsolation) {
             child_val = loia::perform<CustomSlotEffect>(6);
         });
         worker.join();
-        EXPECT_FALSE(child_saw_parent);
-        EXPECT_EQ(child_val, 7);
-        EXPECT_EQ(loia::perform<CustomSlotEffect>(6), 30);
+        CHECK(!child_saw_parent);
+        CHECK(child_val == 7);
+        CHECK(loia::perform<CustomSlotEffect>(6) == 30);
     }
-    EXPECT_EQ(external_effect_slot().installed, nullptr);
-    EXPECT_EQ(external_effect_slot().dispatch, nullptr);
-    EXPECT_EQ(external_effect_slot().frames, nullptr);
+    CHECK(external_effect_slot().installed == nullptr);
+    CHECK(external_effect_slot().dispatch == nullptr);
+    CHECK(external_effect_slot().frames == nullptr);
 }
 
-TEST(DiagTest, FirstFailureWinsLazyAmendNestedIsolateAndPropagate) {
+TEST("DiagTest/FirstFailureWinsLazyAmendNestedIsolateAndPropagate") {
     struct RichDiag {
         int code = 0;
         loia::String detail{};
     };
 
-    EXPECT_FALSE(loia::has_diag_scope<RichDiag>());
-    EXPECT_FALSE(loia::has_diag<RichDiag>());
-    EXPECT_FALSE(loia::emit_diag(RichDiag{1, loia::String("dropped")}));
+    CHECK(!loia::has_diag_scope<RichDiag>());
+    CHECK(!loia::has_diag<RichDiag>());
+    CHECK(!loia::emit_diag(RichDiag{1, loia::String("dropped")}));
 
     int lazy_calls = 0;
-    EXPECT_FALSE(loia::emit_diag_lazy<RichDiag>([&]() {
+    CHECK(!loia::emit_diag_lazy<RichDiag>([&]() {
         ++lazy_calls;
         return RichDiag{1, loia::String("never")};
     }));
-    EXPECT_EQ(lazy_calls, 0);
+    CHECK(lazy_calls == 0);
 
     {
         loia::DiagScope<RichDiag> outer;
-        EXPECT_TRUE(loia::has_diag_scope<RichDiag>());
-        EXPECT_FALSE(outer.has_value());
-        EXPECT_FALSE(outer.has_outer());
+        CHECK(loia::has_diag_scope<RichDiag>());
+        CHECK(!outer.has_value());
+        CHECK(!outer.has_outer());
 
         // First-failure-wins + lazy build runs once.
-        EXPECT_TRUE(loia::emit_diag_lazy<RichDiag>([&]() {
+        CHECK(loia::emit_diag_lazy<RichDiag>([&]() {
             ++lazy_calls;
             return RichDiag{10, loia::String("root")};
         }));
-        EXPECT_EQ(lazy_calls, 1);
-        ASSERT_TRUE(outer.has_value());
-        EXPECT_EQ(outer.value().code, 10);
-        EXPECT_EQ(outer.value().detail.view(), "root");
+        CHECK(lazy_calls == 1);
+        REQUIRE(outer.has_value());
+        CHECK(outer.value().code == 10);
+        CHECK(outer.value().detail.view() == "root");
 
         // Subsequent emits (eager and lazy) do NOT overwrite root cause.
-        EXPECT_FALSE(loia::emit_diag(RichDiag{20, loia::String("secondary")}));
-        EXPECT_FALSE(loia::emit_diag_lazy<RichDiag>([&]() {
+        CHECK(!loia::emit_diag(RichDiag{20, loia::String("secondary")}));
+        CHECK(!loia::emit_diag_lazy<RichDiag>([&]() {
             ++lazy_calls;
             return RichDiag{30, loia::String("never2")};
         }));
-        EXPECT_EQ(lazy_calls, 1);
-        EXPECT_EQ(outer.value().code, 10);
+        CHECK(lazy_calls == 1);
+        CHECK(outer.value().code == 10);
 
         // amend_diag enriches in place.
-        EXPECT_TRUE(loia::amend_diag<RichDiag>([](RichDiag &d) { d.detail.append(":frame1"); }));
-        EXPECT_EQ(outer.value().detail.view(), "root:frame1");
+        CHECK(loia::amend_diag<RichDiag>([](RichDiag &d) { d.detail.append(":frame1"); }));
+        CHECK(outer.value().detail.view() == "root:frame1");
 
         // replace_diag explicitly overwrites.
-        EXPECT_TRUE(loia::replace_diag(RichDiag{40, loia::String("replaced")}));
-        EXPECT_EQ(outer.value().code, 40);
-        EXPECT_EQ(outer.value().detail.view(), "replaced");
+        CHECK(loia::replace_diag(RichDiag{40, loia::String("replaced")}));
+        CHECK(outer.value().code == 40);
+        CHECK(outer.value().detail.view() == "replaced");
 
         // Clear outer to test nested isolation and propagation.
         outer.clear();
-        EXPECT_FALSE(outer.has_value());
+        CHECK(!outer.has_value());
 
         // Recovered inner attempt does not leak into outer.
         {
             loia::DiagScope<RichDiag> inner;
-            EXPECT_TRUE(inner.has_outer());
-            EXPECT_TRUE(loia::emplace_diag<RichDiag>(50, loia::String("speculative")));
-            EXPECT_TRUE(inner.has_value());
+            CHECK(inner.has_outer());
+            CHECK(loia::emplace_diag<RichDiag>(50, loia::String("speculative")));
+            CHECK(inner.has_value());
         }
-        EXPECT_FALSE(outer.has_value());
+        CHECK(!outer.has_value());
 
         // Unrecovered inner attempt propagates cleanly into empty outer.
         {
             loia::DiagScope<RichDiag> inner;
-            EXPECT_TRUE(loia::emplace_diag<RichDiag>(60, loia::String("propagated")));
-            EXPECT_TRUE(inner.propagate());
-            EXPECT_FALSE(inner.has_value());
+            CHECK(loia::emplace_diag<RichDiag>(60, loia::String("propagated")));
+            CHECK(inner.propagate());
+            CHECK(!inner.has_value());
         }
-        ASSERT_TRUE(outer.has_value());
-        EXPECT_EQ(outer.value().code, 60);
-        EXPECT_EQ(outer.value().detail.view(), "propagated");
+        REQUIRE(outer.has_value());
+        CHECK(outer.value().code == 60);
+        CHECK(outer.value().detail.view() == "propagated");
 
         // Propagate into already-occupied outer respects first-failure-wins.
         {
             loia::DiagScope<RichDiag> inner;
-            EXPECT_TRUE(loia::emplace_diag<RichDiag>(70, loia::String("later")));
-            EXPECT_FALSE(inner.propagate());
-            EXPECT_TRUE(inner.has_value());
+            CHECK(loia::emplace_diag<RichDiag>(70, loia::String("later")));
+            CHECK(!inner.propagate());
+            CHECK(inner.has_value());
         }
-        EXPECT_EQ(outer.value().code, 60);
+        CHECK(outer.value().code == 60);
     }
-    EXPECT_FALSE(loia::has_diag_scope<RichDiag>());
+    CHECK(!loia::has_diag_scope<RichDiag>());
 }
 
-TEST(DiagTest, LazyStaleScopeReentrancySnapshotCtorDtorAndSelfAlias) {
+TEST("DiagTest/LazyStaleScopeReentrancySnapshotCtorDtorAndSelfAlias") {
     // P1-5 (round 1): emit_diag_lazy callback destroys the active DiagScope before returning.
     {
         loia::Optional<loia::DiagScope<int>> opt_scope(loia::in_place);
-        EXPECT_TRUE(loia::has_diag_scope<int>());
+        CHECK(loia::has_diag_scope<int>());
         const bool captured = loia::emit_diag_lazy<int>([&]() noexcept {
             opt_scope.reset();
             return 42;
         });
-        EXPECT_FALSE(captured);
-        EXPECT_FALSE(loia::has_diag_scope<int>());
+        CHECK(!captured);
+        CHECK(!loia::has_diag_scope<int>());
     }
 
     // P1-6 (round 1): Re-entrant payload constructor attempting same-slot emit/replace/amend is rejected cleanly.
@@ -852,12 +852,12 @@ TEST(DiagTest, LazyStaleScopeReentrancySnapshotCtorDtorAndSelfAlias) {
     {
         ReentrantFlags flags{};
         loia::DiagScope<ReentrantDiag> scope;
-        EXPECT_TRUE(loia::emplace_diag<ReentrantDiag>(77, &flags));
-        EXPECT_FALSE(flags.nested_emit_ok);
-        EXPECT_FALSE(flags.nested_replace_ok);
-        EXPECT_FALSE(flags.nested_amend_ok);
-        ASSERT_TRUE(scope.has_value());
-        EXPECT_EQ(scope.value().code, 77);
+        CHECK(loia::emplace_diag<ReentrantDiag>(77, &flags));
+        CHECK(!flags.nested_emit_ok);
+        CHECK(!flags.nested_replace_ok);
+        CHECK(!flags.nested_amend_ok);
+        REQUIRE(scope.has_value());
+        CHECK(scope.value().code == 77);
     }
 
     // P1-4 (round 2): snapshot() guards slot_ copy with busy_ so re-entrant clear()/take() inside copy ctor fail safely.
@@ -886,13 +886,13 @@ TEST(DiagTest, LazyStaleScopeReentrancySnapshotCtorDtorAndSelfAlias) {
     {
         bool take_was_empty = false;
         loia::DiagScope<ReentrantCopyDiag> scope;
-        EXPECT_TRUE(loia::emplace_diag<ReentrantCopyDiag>(55, &scope, &take_was_empty));
+        CHECK(loia::emplace_diag<ReentrantCopyDiag>(55, &scope, &take_was_empty));
         auto snap = scope.snapshot();
-        ASSERT_TRUE(snap.has_value());
-        EXPECT_EQ(snap->code, 55);
-        EXPECT_TRUE(take_was_empty);
-        ASSERT_TRUE(scope.has_value());
-        EXPECT_EQ(scope.value().code, 55);
+        REQUIRE(snap.has_value());
+        CHECK(snap->code == 55);
+        CHECK(take_was_empty);
+        REQUIRE(scope.has_value());
+        CHECK(scope.value().code == 55);
     }
 
     // P1-5 (round 2): DiagScope(Optional<T>) constructs slot_ before reading prev_ so move ctor closing an outer scope is safe.
@@ -915,16 +915,16 @@ TEST(DiagTest, LazyStaleScopeReentrancySnapshotCtorDtorAndSelfAlias) {
 
     {
         loia::Optional<loia::DiagScope<CloseOuterOnMoveDiag>> outer(loia::in_place);
-        EXPECT_TRUE(loia::has_diag_scope<CloseOuterOnMoveDiag>());
+        CHECK(loia::has_diag_scope<CloseOuterOnMoveDiag>());
         loia::Optional<CloseOuterOnMoveDiag> initial(loia::in_place, 88, &outer);
         {
             loia::DiagScope<CloseOuterOnMoveDiag> inner(loia::move(initial));
-            EXPECT_FALSE(outer.has_value());
-            EXPECT_FALSE(inner.has_outer());
-            ASSERT_TRUE(inner.has_value());
-            EXPECT_EQ(inner.value().code, 88);
+            CHECK(!outer.has_value());
+            CHECK(!inner.has_outer());
+            REQUIRE(inner.has_value());
+            CHECK(inner.value().code == 88);
         }
-        EXPECT_FALSE(loia::has_diag_scope<CloseOuterOnMoveDiag>());
+        CHECK(!loia::has_diag_scope<CloseOuterOnMoveDiag>());
     }
 
     // P1-6 (round 2): ~DiagScope() runs slot_.reset() under busy_ so payload dtor calling scope->clear() never double-destroys.
@@ -953,19 +953,19 @@ TEST(DiagTest, LazyStaleScopeReentrancySnapshotCtorDtorAndSelfAlias) {
         int dtor_count = 0;
         {
             loia::DiagScope<ReentrantDtorDiag> scope;
-            EXPECT_TRUE(loia::emplace_diag<ReentrantDtorDiag>(&scope, &dtor_count));
+            CHECK(loia::emplace_diag<ReentrantDtorDiag>(&scope, &dtor_count));
         }
-        EXPECT_EQ(dtor_count, 1);
+        CHECK(dtor_count == 1);
     }
 
     // P1-7 (round 1): Self-aliasing replace_diag with heap-backed loia::String (>32 bytes, ASan verified).
     {
         loia::DiagScope<loia::String> scope;
-        EXPECT_TRUE(loia::emit_diag(loia::String("heap-backed-string-exceeding-sso-capacity-for-asan-self-alias-check")));
-        EXPECT_TRUE(loia::replace_diag(scope.value()));
-        EXPECT_EQ(scope.value().view(), "heap-backed-string-exceeding-sso-capacity-for-asan-self-alias-check");
-        EXPECT_TRUE(scope.replace(scope.value().view().slice(5, 25)));
-        EXPECT_EQ(scope.value().view(), "backed-string-exceed");
+        CHECK(loia::emit_diag(loia::String("heap-backed-string-exceeding-sso-capacity-for-asan-self-alias-check")));
+        CHECK(loia::replace_diag(scope.value()));
+        CHECK(scope.value().view() == "heap-backed-string-exceeding-sso-capacity-for-asan-self-alias-check");
+        CHECK(scope.replace(scope.value().view().slice(5, 25)));
+        CHECK(scope.value().view() == "backed-string-exceed");
     }
 
     struct HeapDiag {
@@ -976,15 +976,15 @@ TEST(DiagTest, LazyStaleScopeReentrancySnapshotCtorDtorAndSelfAlias) {
 
     {
         loia::DiagScope<HeapDiag> scope;
-        EXPECT_TRUE(loia::emplace_diag<HeapDiag>("another-heap-backed-diagnostic-payload-exceeding-sso-limit-0123456789"));
-        EXPECT_TRUE(loia::replace_diag(scope.value()));
-        EXPECT_EQ(scope.value().msg.view(), "another-heap-backed-diagnostic-payload-exceeding-sso-limit-0123456789");
-        EXPECT_TRUE(scope.replace(scope.value().msg.view().slice(8, 28)));
-        EXPECT_EQ(scope.value().msg.view(), "heap-backed-diagnost");
+        CHECK(loia::emplace_diag<HeapDiag>("another-heap-backed-diagnostic-payload-exceeding-sso-limit-0123456789"));
+        CHECK(loia::replace_diag(scope.value()));
+        CHECK(scope.value().msg.view() == "another-heap-backed-diagnostic-payload-exceeding-sso-limit-0123456789");
+        CHECK(scope.replace(scope.value().msg.view().slice(8, 28)));
+        CHECK(scope.value().msg.view() == "heap-backed-diagnost");
     }
 }
 
-TEST(DiagTest, AsyncTakeAdoptSnapshotCustomSlotAndWarnings) {
+TEST("DiagTest/AsyncTakeAdoptSnapshotCustomSlotAndWarnings") {
     struct AsyncDiag {
         int id = 0;
         loia::String msg{};
@@ -995,33 +995,33 @@ TEST(DiagTest, AsyncTakeAdoptSnapshotCustomSlotAndWarnings) {
         loia::DiagScope<AsyncDiag> worker_scope;
         loia::ignore = loia::emplace_diag<AsyncDiag>(7, loia::String("from-worker"));
         auto snap = worker_scope.snapshot();
-        EXPECT_TRUE(snap.has_value());
-        EXPECT_EQ(snap->id, 7);
+        CHECK(snap.has_value());
+        CHECK(snap->id == 7);
         transferred = worker_scope.take();
-        EXPECT_FALSE(worker_scope.has_value());
+        CHECK(!worker_scope.has_value());
     });
     worker.join();
 
-    ASSERT_TRUE(transferred.has_value());
+    REQUIRE(transferred.has_value());
     {
         loia::DiagScope<AsyncDiag> resumed(loia::move(transferred));
-        ASSERT_TRUE(resumed.has_value());
-        EXPECT_EQ(resumed.value().id, 7);
-        EXPECT_EQ(resumed.value().msg.view(), "from-worker");
+        REQUIRE(resumed.has_value());
+        CHECK(resumed.value().id == 7);
+        CHECK(resumed.value().msg.view() == "from-worker");
 
         // adopt on occupied scope returns false (first-failure-wins).
-        EXPECT_FALSE(resumed.adopt(AsyncDiag{8, loia::String("ignored")}));
-        EXPECT_EQ(resumed.value().id, 7);
+        CHECK(!resumed.adopt(AsyncDiag{8, loia::String("ignored")}));
+        CHECK(resumed.value().id == 7);
     }
 
     // Custom DiagSlot specialization.
     {
         loia::DiagScope<CustomSlotDiag> cs;
-        EXPECT_NE(external_diag_slot(), nullptr);
-        EXPECT_TRUE(loia::emplace_diag<CustomSlotDiag>(314));
-        EXPECT_EQ(cs.value().code, 314);
+        CHECK(external_diag_slot() != nullptr);
+        CHECK(loia::emplace_diag<CustomSlotDiag>(314));
+        CHECK(cs.value().code == 314);
     }
-    EXPECT_EQ(external_diag_slot(), nullptr);
+    CHECK(external_diag_slot() == nullptr);
 
     // Optional warning stream built on effect.h.
     struct WarnMsg {
@@ -1034,7 +1034,7 @@ TEST(DiagTest, AsyncTakeAdoptSnapshotCustomSlotAndWarnings) {
         ++lazy_warn_builds;
         return WarnMsg{2};
     });
-    EXPECT_EQ(lazy_warn_builds, 0);
+    CHECK(lazy_warn_builds == 0);
 
     loia::Vec<int> warnings;
     loia::with_effect<loia::DiagWarning<WarnMsg>>([&](const WarnMsg &w) noexcept { warnings.push_back(w.code); },
@@ -1045,21 +1045,21 @@ TEST(DiagTest, AsyncTakeAdoptSnapshotCustomSlotAndWarnings) {
                                                           return WarnMsg{20};
                                                       });
                                                   });
-    EXPECT_EQ(lazy_warn_builds, 1);
-    ASSERT_EQ(warnings.size(), 2u);
-    EXPECT_EQ(warnings[0], 10);
-    EXPECT_EQ(warnings[1], 20);
+    CHECK(lazy_warn_builds == 1);
+    REQUIRE(warnings.size() == 2u);
+    CHECK(warnings[0] == 10);
+    CHECK(warnings[1] == 20);
 }
 
-TEST(PanicDeathTest, WritesMessageToStderrAndTraps) {
-    EXPECT_DEATH(loia::panic("fatal invariant violation"), "loia panic: fatal invariant violation");
+TEST("PanicDeathTest/WritesMessageToStderrAndTraps") {
+    CHECK_DEATH(loia::panic("fatal invariant violation"), "loia panic: fatal invariant violation");
     loia::String long_msg = loia::String::repeated('Z', 600);
-    EXPECT_DEATH(loia::panic(long_msg.view()), "loia panic: ZZZZ");
+    CHECK_DEATH(loia::panic(long_msg.view()), "loia panic: ZZZZ");
 }
 
-TEST(ScopeInvariantDeathTest, OutOfOrderAndActiveDispatchDestructionPanic) {
+TEST("ScopeInvariantDeathTest/OutOfOrderAndActiveDispatchDestructionPanic") {
     // Out-of-order EffectScope destruction panics in debug and release.
-    EXPECT_DEATH(
+    CHECK_DEATH(
         {
             loia::Optional<loia::EffectScope<MulEffect>> s1(loia::in_place, &static_mul_handler);
             loia::Optional<loia::EffectScope<MulEffect>> s2(loia::in_place, &static_mul_handler);
@@ -1068,7 +1068,7 @@ TEST(ScopeInvariantDeathTest, OutOfOrderAndActiveDispatchDestructionPanic) {
         "EffectScope destroyed out of LIFO order");
 
     // Destroying an EffectScope while it is actively dispatching panics in debug and release.
-    EXPECT_DEATH(
+    CHECK_DEATH(
         {
             loia::Optional<loia::EffectScope<MulEffect>> s1;
             auto self_destroy_h = [&](const int &x) noexcept -> int {
@@ -1081,7 +1081,7 @@ TEST(ScopeInvariantDeathTest, OutOfOrderAndActiveDispatchDestructionPanic) {
         "EffectScope destroyed while dispatching");
 
     // P1-1 (round 2): Destroying an OUTER EffectScope from an INNER handler while dispatching panics!
-    EXPECT_DEATH(
+    CHECK_DEATH(
         {
             loia::Optional<loia::EffectScope<MulEffect>> outer_scope(loia::in_place, &static_mul_handler);
             auto destroy_outer_h = [&](const int &x) noexcept -> int {
@@ -1094,7 +1094,7 @@ TEST(ScopeInvariantDeathTest, OutOfOrderAndActiveDispatchDestructionPanic) {
         "EffectScope destroyed out of LIFO order");
 
     // Out-of-order DiagScope destruction panics in debug and release.
-    EXPECT_DEATH(
+    CHECK_DEATH(
         {
             loia::Optional<loia::DiagScope<int>> d1(loia::in_place);
             loia::Optional<loia::DiagScope<int>> d2(loia::in_place);
@@ -1121,17 +1121,17 @@ bool tu2_emit_shared_diag(int code) noexcept;
 
 } // namespace reflect_link_test
 
-TEST(CrossTuTlsSlotTest, EffectAndDiagSlotsMergeAcrossTranslationUnits) {
-    EXPECT_EQ(reflect_link_test::tu2_perform_shared_effect(7), 7);
-    EXPECT_FALSE(reflect_link_test::tu2_emit_shared_diag(1));
+TEST("CrossTuTlsSlotTest/EffectAndDiagSlotsMergeAcrossTranslationUnits") {
+    CHECK(reflect_link_test::tu2_perform_shared_effect(7) == 7);
+    CHECK(!reflect_link_test::tu2_emit_shared_diag(1));
 
     const int eff_res = loia::with_effect<reflect_link_test::SharedCrossTuEffect>(
         [](const int &x) noexcept { return x * 11; }, []() noexcept { return reflect_link_test::tu2_perform_shared_effect(7); });
-    EXPECT_EQ(eff_res, 77);
+    CHECK(eff_res == 77);
 
     loia::DiagScope<reflect_link_test::SharedCrossTuDiag> diag;
-    EXPECT_TRUE(reflect_link_test::tu2_emit_shared_diag(404));
-    EXPECT_FALSE(reflect_link_test::tu2_emit_shared_diag(500));
-    ASSERT_TRUE(diag.has_value());
-    EXPECT_EQ(diag.value().code, 404);
+    CHECK(reflect_link_test::tu2_emit_shared_diag(404));
+    CHECK(!reflect_link_test::tu2_emit_shared_diag(500));
+    REQUIRE(diag.has_value());
+    CHECK(diag.value().code == 404);
 }

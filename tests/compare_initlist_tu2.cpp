@@ -1,6 +1,6 @@
 // Production-style TU: includes ONLY <loia/compare.h> and <loia/initializer_list.h>
 // (zero other C++ standard library headers) to verify cross-TU ABI compatibility
-// with consumers that also include <compare>, <initializer_list>, and <gtest/gtest.h>.
+// with consumers that also include <compare>, <initializer_list>, and <loia/test.h>.
 
 #include <loia/compare.h>
 #include <loia/initializer_list.h>

@@ -175,7 +175,6 @@ cc_test(
         "tests/optional_expected_test.cpp",
         "tests/reflect_link_tu2.cpp",
         "tests/ring_rng_math_test.cpp",
-        "tests/test_main.cpp",
         "tests/traits_utility_test.cpp",
         "tests/try_effect_diag_test.cpp",
         "tests/utf8_test.cpp",
@@ -185,7 +184,7 @@ cc_test(
     copts = TEST_COPTS,
     deps = [
         ":loia",
-        "@gtest",
+        ":test_main",
     ],
 )
 
