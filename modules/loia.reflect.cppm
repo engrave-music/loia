@@ -1,10 +1,8 @@
 export module loia.reflect;
 
 import loia.core;
-import loia.mem;
 import loia.text;
 import loia.containers.seq;
-import loia.json_meta;
 export import loia.json;
 
 export namespace loia {

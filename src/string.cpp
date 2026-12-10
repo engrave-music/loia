@@ -1,7 +1,7 @@
 module loia.text;
 
 import loia.core;
-import loia.mem;
+import loia.alloc;
 
 namespace loia {
 

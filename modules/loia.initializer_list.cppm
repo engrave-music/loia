@@ -15,6 +15,8 @@ export module loia.initializer_list;
 
 export namespace std {
 
+using std::begin;
+using std::end;
 using std::initializer_list;
 
 } // namespace std

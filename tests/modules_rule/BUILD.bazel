@@ -1,7 +1,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//bazel:cc_modules.bzl", "cc_module_binary", "cc_module_library", "cc_module_test")
 
-package(default_visibility = ["//visibility:public"])
+package(default_visibility = ["//visibility:private"])
 
 ARCH_IMPL_COPTS = select({
     "@platforms//cpu:x86_64": [
@@ -199,8 +199,8 @@ cc_module_test(
     deps = [":cc_lib_wrapper"],
 )
 
-# Non-embedded PCM provider imported by both a -g debug consumer (must stage .cppm source
-# for sandbox soundness) and a pure release consumer (must NOT stage .cppm source).
+# Non-embedded PCM provider imported by both a -g debug consumer and a release consumer:
+# both must stage the unembedded .cppm source for sandbox soundness.
 cc_module_library(
     name = "noembed_provider",
     copts = STRICT_COPTS,

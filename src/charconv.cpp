@@ -1,7 +1,6 @@
 module loia.text;
 
 import loia.core;
-import loia.mem;
 import loia.internal.charconv;
 
 namespace loia {

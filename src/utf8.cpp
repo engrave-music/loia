@@ -9,7 +9,6 @@ module;
 module loia.text;
 
 import loia.core;
-import loia.mem;
 
 namespace loia::utf8 {
 

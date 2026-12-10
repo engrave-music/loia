@@ -3007,7 +3007,7 @@ private:
     DynRef<Trait> ref_{typename DynRef<Trait>::NicheEmptyTag{}};
 };
 
-// Non-null, deep-const, move-only 16-byte owning trait object allocated via <loia/alloc.h>.
+// Non-null, deep-const, move-only 16-byte owning trait object allocated via `loia.alloc`.
 // Adopts loia::Box<Concrete> with zero reallocation. Moved-from instances are destroy-only.
 template <DynTrait Trait>
 struct Box<Dyn<Trait>> {

@@ -1,14 +1,13 @@
 export module loia.json_meta;
 
 import loia.core;
-import loia.mem;
 import loia.text;
 import loia.containers.seq;
 
-// Lightweight customization and metadata header for JSON reflection.
-// Allows model headers to specialize `JsonEnum<E>`, `JsonMeta<T>`, and `JsonCodec<T>`
-// (and use `JsonRaw`, `JsonNullable<T>`, `JsonKvMap<V>`) without pulling in `reflect.h`
-// or the reflection codec engine in `json_reflect.h`.
+// Lightweight customization and metadata module for JSON reflection.
+// Allows model modules to specialize `JsonEnum<E>`, `JsonMeta<T>`, and `JsonCodec<T>`
+// (and use `JsonRaw`, `JsonNullable<T>`, `JsonKvMap<V>`) without pulling in `loia.json`
+// or the reflection codec engine in `loia.reflect`.
 
 export namespace loia {
 

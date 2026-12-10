@@ -150,4 +150,10 @@ namespace loia::macro_rt {
 
 } // namespace loia::macro_rt
 
+namespace loia::detail {
+
+[[noreturn]] void assert_fail(const char *expr, const char *file, int line) noexcept { ::loia::macro_rt::assert_fail(expr, file, line); }
+
+} // namespace loia::detail
+
 } // extern "C++"

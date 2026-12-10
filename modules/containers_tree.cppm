@@ -1,7 +1,7 @@
 export module loia.containers.tree;
 
 import loia.core;
-import loia.mem;
+import loia.alloc;
 import loia.containers.seq;
 
 export extern "C++" {

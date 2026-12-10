@@ -1,7 +1,7 @@
 export module loia.containers.seq;
 
 import loia.core;
-import loia.mem;
+import loia.alloc;
 
 export namespace loia {
 

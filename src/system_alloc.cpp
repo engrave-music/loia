@@ -6,9 +6,16 @@
 #endif
 
 import loia.core;
-import loia.alloc;
 
 namespace loia { namespace {
+
+union MaxAlign {
+    long long ll;
+    long double ld;
+    void *p;
+};
+
+constexpr usize kDefaultAlign = alignof(MaxAlign);
 
 constexpr bool is_power_of_two(usize x) noexcept { return x != 0 && (x & (x - 1)) == 0; }
 
@@ -18,10 +25,12 @@ extern "C++" {
 
 namespace loia {
 
+void free_bytes(void *ptr, usize, usize align) noexcept;
+
 void *alloc_bytes(usize bytes, usize align) noexcept {
     if (bytes == 0) return nullptr;
     if (!is_power_of_two(align)) return nullptr;
-    if (align <= default_align) {
+    if (align <= kDefaultAlign) {
         return ::malloc(bytes);
     }
 #if defined(_WIN32)
@@ -43,7 +52,7 @@ void *realloc_bytes(void *ptr, usize old_bytes, usize new_bytes, usize align) no
     if (ptr == nullptr) {
         return alloc_bytes(new_bytes, align);
     }
-    if (align <= default_align) {
+    if (align <= kDefaultAlign) {
         return ::realloc(ptr, new_bytes);
     }
     void *next = alloc_bytes(new_bytes, align);
@@ -58,7 +67,7 @@ void *realloc_bytes(void *ptr, usize old_bytes, usize new_bytes, usize align) no
 
 void free_bytes(void *ptr, usize, usize align) noexcept {
     if (ptr == nullptr) return;
-    if (align <= default_align) {
+    if (align <= kDefaultAlign) {
         ::free(ptr);
         return;
     }

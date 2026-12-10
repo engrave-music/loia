@@ -1,10 +1,7 @@
 export module loia.test;
 
 export import loia.core;
-import loia.mem;
 export import loia.text;
-import loia.containers.seq;
-import loia.sys;
 
 export namespace loia::test {
 
@@ -107,9 +104,9 @@ void subcase_exit() noexcept;
 struct SubcaseGuard {
     bool entered = false;
 
-    SubcaseGuard(const char *file, i32 line, StrView name) noexcept : entered(subcase_enter(file, line, name)) {}
+    inline SubcaseGuard(const char *file, i32 line, StrView name) noexcept : entered(subcase_enter(file, line, name)) {}
 
-    ~SubcaseGuard() noexcept {
+    inline ~SubcaseGuard() noexcept {
         if (entered) subcase_exit();
     }
 

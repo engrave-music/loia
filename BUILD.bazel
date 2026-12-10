@@ -106,6 +106,7 @@ cc_module_library(
     interface = "modules/core_sum.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
     module_name = "loia.core:sum",
+    two_phase = True,
     visibility = ["//visibility:private"],
     deps = [
         ":core_lang",
@@ -154,26 +155,24 @@ cc_module_library(
 # ---------------------------------------------------------------------------
 
 cc_module_library(
-    name = "alloc",
-    interface = "modules/loia.alloc.cppm",
-    interface_copts = INTERFACE_STRICT_COPTS,
-    module_name = "loia.alloc",
-    deps = [":core"],
-)
-
-cc_module_library(
     name = "system_alloc",
     srcs = ["src/system_alloc.cpp"],
     impl_copts = IMPL_COPTS,
-    deps = [
-        ":alloc",
-        ":core",
-    ],
+    deps = [":core"],
 )
 
 label_flag(
     name = "allocator",
     build_setting_default = ":system_alloc",
+)
+
+cc_module_library(
+    name = "alloc",
+    implementation_deps = [":allocator"],
+    interface = "modules/loia.alloc.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.alloc",
+    deps = [":core"],
 )
 
 cc_module_library(
@@ -183,9 +182,9 @@ cc_module_library(
     interface = "modules/loia.mem.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
     module_name = "loia.mem",
+    two_phase = True,
     deps = [
         ":alloc",
-        ":allocator",
         ":core",
     ],
 )
@@ -218,9 +217,10 @@ cc_module_library(
     interface = "modules/loia.text.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
     module_name = "loia.text",
+    two_phase = True,
     deps = [
+        ":alloc",
         ":core",
-        ":mem",
     ],
 )
 
@@ -234,9 +234,10 @@ cc_module_library(
     interface = "modules/containers_seq.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
     module_name = "loia.containers.seq",
+    two_phase = True,
     deps = [
+        ":alloc",
         ":core",
-        ":mem",
     ],
 )
 
@@ -245,10 +246,11 @@ cc_module_library(
     interface = "modules/containers_tree.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
     module_name = "loia.containers.tree",
+    two_phase = True,
     deps = [
+        ":alloc",
         ":containers_seq",
         ":core",
-        ":mem",
     ],
 )
 
@@ -262,10 +264,11 @@ cc_module_library(
     interface = "modules/containers_hash.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
     module_name = "loia.containers.hash",
+    two_phase = True,
     deps = [
+        ":alloc",
         ":containers_seq",
         ":core",
-        ":mem",
         ":text",
     ],
 )
@@ -290,7 +293,6 @@ cc_module_library(
     deps = [
         ":containers_seq",
         ":core",
-        ":mem",
         ":text",
     ],
 )
@@ -309,19 +311,20 @@ cc_module_library(
     module_name = "loia.json",
     two_phase = True,
     deps = [
+        ":alloc",
         ":containers_seq",
         ":core",
         ":json_meta",
-        ":mem",
         ":text",
     ],
 )
 
 cc_module_library(
-    name = "sys_io_error",
+    name = "sys_io_error_iface",
     interface = "modules/sys_io_error.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
     module_name = "loia.sys.io_error",
+    visibility = ["//visibility:private"],
     deps = [
         ":core",
         ":text",
@@ -338,9 +341,15 @@ cc_module_library(
     visibility = ["//visibility:private"],
     deps = [
         ":core",
-        ":sys_io_error",
+        ":sys_io_error_iface",
         ":text",
     ],
+)
+
+cc_module_library(
+    name = "sys_io_error",
+    implementation_deps = [":os_error_internal"],
+    deps = [":sys_io_error_iface"],
 )
 
 cc_module_library(
@@ -362,10 +371,11 @@ cc_module_library(
         "//conditions:default": [],
     }),
     module_name = "loia.sys",
+    two_phase = True,
     deps = [
+        ":alloc",
         ":containers_seq",
         ":core",
-        ":mem",
         ":sys_io_error",
         ":text",
     ],
@@ -405,8 +415,6 @@ cc_module_library(
         ":containers_seq",
         ":core",
         ":json",
-        ":json_meta",
-        ":mem",
         ":text",
     ],
 )
@@ -416,15 +424,17 @@ cc_module_library(
     srcs = ["src/test.cpp"],
     hdrs = ["include/loia/macros/test.h"],
     impl_copts = IMPL_COPTS,
+    implementation_deps = [
+        ":alloc",
+        ":containers_seq",
+        ":sys",
+    ],
     includes = ["include"],
     interface = "modules/loia.test.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
     module_name = "loia.test",
     deps = [
-        ":containers_seq",
         ":core",
-        ":mem",
-        ":sys",
         ":text",
     ],
 )
@@ -563,11 +573,9 @@ cc_module_library(
     name = "json_meta_standalone_codec_tu2",
     srcs = ["tests/json_meta_standalone_codec_tu2.cpp"],
     impl_copts = STRICT_TEST_COPTS,
+    implementation_deps = [":reflect"],
     visibility = ["//visibility:private"],
-    deps = [
-        ":json_meta_standalone_model",
-        ":reflect",
-    ],
+    deps = [":json_meta_standalone_model"],
 )
 
 cc_module_test(
@@ -591,12 +599,49 @@ cc_module_test(
     deps = [":macros"],
 )
 
+# Standalone granular-component linkage & macro-hygiene regression tests.
+cc_module_test(
+    name = "sys_io_error_standalone_test",
+    size = "small",
+    srcs = ["tests/sys_io_error_standalone_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [
+        ":core",
+        ":sys_io_error",
+        ":text",
+    ],
+)
+
+cc_module_test(
+    name = "alloc_standalone_test",
+    size = "small",
+    srcs = ["tests/alloc_standalone_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [
+        ":alloc",
+        ":core",
+    ],
+)
+
+cc_module_test(
+    name = "test_macro_standalone_test",
+    size = "small",
+    srcs = ["tests/test_macro_standalone_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [
+        ":test",
+        ":test_main",
+    ],
+)
+
 # Stock cc_library custom allocator provider proving label_flag(":allocator") swap ABI
 # works across the `export extern "C++"` module boundary.
 cc_library(
     name = "custom_alloc_provider",
     srcs = ["tests/custom_allocator_provider.cpp"],
     copts = IMPL_COPTS,
+    tags = ["manual"],
+    visibility = ["//visibility:private"],
 )
 
 cc_module_test(
@@ -606,9 +651,9 @@ cc_module_test(
     impl_copts = STRICT_TEST_COPTS,
     tags = ["manual"],
     deps = [
+        ":alloc",
         ":containers_seq",
         ":core",
-        ":mem",
         ":text",
     ],
 )

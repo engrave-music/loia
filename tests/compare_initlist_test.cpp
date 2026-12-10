@@ -35,6 +35,7 @@ loia::PartialOrdering compare_floats(float lhs, float rhs) noexcept;
 bool accept_strong_equal(loia::StrongOrdering ord) noexcept;
 bool accept_partial_unordered(loia::PartialOrdering ord) noexcept;
 int sum_init_list(loia::InitList<int> items) noexcept;
+int sum_init_list_std_and_adl(loia::InitList<int> items) noexcept;
 
 struct DestroyingNode {
     int *counter = nullptr;
@@ -150,6 +151,7 @@ TEST("CompareInitList/CrossTuInitListAndStlCoexistence") {
 
     CHECK(sum_init_list({}) == 0);
     CHECK(sum_init_list({1, 2, 3, 4}) == 10);
+    CHECK(sum_init_list_std_and_adl({2, 3, 5}) == 20);
 
     const std::initializer_list<int> std_il = {10, 20, 30};
     CHECK(sum_init_list(std_il) == 60);

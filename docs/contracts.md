@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | Zero C++ stdlib headers in core `modules/` & `src/` | `loia` authors | `-nostdinc -nostdinc++` on all non-STL `.cppm` targets and strict tests | Build failure |
 | Zero macros in module interfaces (pure `#define` companions in `include/loia/macros/{assert,try,test}.h`) | `loia` authors | Pure C++23 module interfaces + zero-include macro headers | Module / hygiene failure |
-| No `operator<=>` / `<compare>` (`==`, `!=`, `<`, `<=`, `>`, `>=` only) | `loia` authors | Design rule (`<compare>` never included) | Compile overhead / ABI break |
+| No `operator<=>` / `<compare>` in core modules (`==`, `!=`, `<`, `<=`, `>`, `>=` only; opt-in `loia.compare` bridge outside `loia`) | `loia` authors | Design rule (core modules never include `<compare>`) | Compile overhead / ABI break |
 | `loia` never throws; OOM aborts on infallible APIs | `loia` authors | `noexcept`, `Expected` / `Optional` / `try_*`, `oom_abort()` | Process abort on OOM (use `try_*` to handle) |
 | Unwind safety for throwing consumer ctors, copies, conversions, unary predicates, visitors, monadic callbacks, and ADL `swap` | `loia` authors | Staging & cleanup guards on mutating paths | Exception propagates cleanly; invariants preserved |
 | Nothrow destructor & move (`NothrowMoveOrImmovable` / `NothrowRelocatable`) | Consumer element & functor types | `static_assert` (class scope or deferred in dtor/destroy) | Compile error (`static_assert`) |
@@ -23,11 +23,12 @@
 - **Zero C++ standard library includes**: All non-STL module interfaces under `modules/` and implementation files under `src/` never include C++ standard library headers. Type traits and primitives use compiler builtins directly; `src/` includes only minimal OS/C/SIMD headers in Global Module Fragments (`module;`).
 - **Zero macros in module interfaces**: Every `loia.*` module interface is macro-free C++23. Companion preprocessor macros live strictly in three zero-include headers under `include/loia/macros/{assert,try,test}.h` backed by exported `loia::macro_rt` / `loia::test::macro_rt`.
 - **Toolchain context**: `engrave-music` builds exclusively with hermetic `xclang` (Clang 23 + bundled `libc++` + `compiler-rt` + `lld`, Itanium ABI across both `x86_64-w64-mingw32` UCRT on Windows and `x86_64-unknown-linux-gnu` glibc on Linux — neither MSVC STL nor GCC `libstdc++` is used), while progressively migrating away from `libc++` to `loia`.
-- **Why `loia` exposes `==`, `!=`, `<`, `<=`, `>`, `>=` and no `operator<=>`**:
+- **Why core `loia` exposes `==`, `!=`, `<`, `<=`, `>`, `>=` and isolates STL magic in opt-in bridges**:
   1. Including `<compare>` in `xclang`'s bundled `libc++` pulls 82 headers, 1,896 preprocessed lines, and 1,660 macros (+60.7 ms/TU on Windows).
   2. Defining a shadow `std::strong_ordering` inside `namespace std` fails in both include orders against `libc++`'s `std::__1::strong_ordering` and risks ABI mismatch across translation units.
   3. Returning a custom `loia::Ordering` from `operator<=>` breaks consumer types that write `std::strong_ordering operator<=>(const S &) const = default;`.
-- **Consumer recipe for defaulted `operator<=>`**: When a consumer struct holds `loia::` members and wants a defaulted spaceship operator, always specify an explicit comparison category (never `auto`, because `loia` types provide `<` and `==` rather than `<=>`) and mark it `noexcept`:
+  4. Consumers that specifically need compiler-magic C++23 `<=>`, braced-init `std::initializer_list`, destroying delete, or global placement `new` can opt into the thin bridge modules `loia.compare`, `loia.initializer_list`, and `loia.new_ops` (excluded from umbrella `loia` so core builds stay `-nostdinc -nostdinc++`).
+- **Consumer recipe for defaulted `operator<=>`**: When a consumer struct holds `loia::` members and wants a defaulted spaceship operator, import `loia.compare` (or include `<compare>`), always specify an explicit comparison category (never `auto`, because `loia` types provide `<` and `==` rather than `<=>`), and mark it `noexcept`:
 
 ```cpp
 struct ScoreKey {

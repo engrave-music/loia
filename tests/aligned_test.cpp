@@ -1,4 +1,4 @@
-// Zero-STL, -fno-exceptions tests for <loia/aligned.h> using <loia/test.h>.
+// Zero-STL, -fno-exceptions tests for AlignedArray/AlignedVec using loia.test.
 
 #include <loia/macros/test.h>
 

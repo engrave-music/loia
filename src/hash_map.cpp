@@ -1,7 +1,7 @@
 module loia.containers.hash;
 
 import loia.core;
-import loia.mem;
+import loia.alloc;
 import loia.text;
 import loia.containers.seq;
 

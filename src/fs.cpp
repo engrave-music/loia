@@ -27,7 +27,6 @@ module;
 module loia.sys;
 
 import loia.core;
-import loia.mem;
 import loia.text;
 import loia.containers.seq;
 import loia.internal.os_error;

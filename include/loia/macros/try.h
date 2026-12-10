@@ -1,6 +1,6 @@
 #pragma once
 
-// Pure-preprocessor companion header for <loia/try.h> (and C++23 module consumers).
+// Pure-preprocessor companion header for `loia.core` `Expected` propagation macros.
 // Contains ONLY macro definitions — zero #include directives and zero C++ declarations.
 
 #define LOIA_DETAIL_TRY_CAT_IMPL(a, b) a##b

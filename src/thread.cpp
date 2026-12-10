@@ -21,7 +21,6 @@ module;
 module loia.sys;
 
 import loia.core;
-import loia.mem;
 
 namespace loia {
 

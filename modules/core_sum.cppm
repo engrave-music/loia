@@ -7154,9 +7154,9 @@ struct IsTriviallyRelocatable<ErrorSet<Es...>> : bool_constant<(is_trivially_rel
 } // namespace loia
 
 // === try ===
-// Opt-in macro header for ergonomic loia::Expected error propagation and cold-path
-// annotations. Intentionally NOT included by <loia/loia.h> so the umbrella header
-// remains 100% macro-free and module-ready.
+// Runtime helpers backing `<loia/macros/try.h>` for ergonomic `loia::Expected`
+// error propagation. The preprocessor wrappers stay in the companion macro header
+// so `loia.core` remains 100% macro-free.
 
 export namespace loia::detail {
 

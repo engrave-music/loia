@@ -1,6 +1,6 @@
 #pragma once
 
-// Pure-preprocessor companion header for <loia/test.h> (and C++23 module consumers).
+// Pure-preprocessor companion header for `loia.test` unit-test macros.
 // Contains ONLY macro definitions — zero #include directives and zero C++ declarations.
 
 #define LOIA_TEST_CAT_IMPL(a, b) a##b

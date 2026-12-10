@@ -1,6 +1,6 @@
 #pragma once
 
-// Pure-preprocessor companion header for <loia/assert.h> (and C++23 module consumers).
+// Pure-preprocessor companion header for `loia.core` assertions.
 // Contains ONLY macro definitions — zero #include directives and zero C++ declarations.
 
 #if defined(__GNUC__) || defined(__clang__)

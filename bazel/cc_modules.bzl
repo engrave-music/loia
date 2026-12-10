@@ -12,8 +12,9 @@ Design goals:
 - External-repo safe `includes` (mapped to `system_includes` for external repos) and `quote_includes`.
 - Private headers in `srcs`, first-class `implementation_deps` (headers + private/internal
   partition PCMs visible only to `.cpp` impl units and linking), `interface_copts` / `impl_copts`,
-  `embed_sources = "auto"|"never"|"always"`, sandbox-sound debug-consumer source staging,
-  `additional_compiler_inputs`, `additional_linker_inputs`, `data`, `env`/`env_inherit`,
+  `embed_sources = "auto"|"never"|"always"` (`"auto"` embeds sources via
+  `-fmodules-embed-all-files` for sandbox/diagnostic soundness; `"never"` stages
+  non-embedded sources onto consuming actions), `additional_compiler_inputs`, `additional_linker_inputs`, `data`, `env`/`env_inherit`,
   `$(location)`/`$(execpath)` expansion, ASan runtime DLL toolchain wiring, PDB output detection,
   and `OutputGroupInfo` parity (`pdb_file`, `runtime_dynamic_libraries`, `compilation_outputs`,
   `transitive_pcms`).
@@ -204,27 +205,21 @@ def _configure_features(ctx, cc_toolchain):
 
 def _should_embed_sources(ctx):
     mode = ctx.attr.embed_sources
-    if mode == "always":
-        return True
     if mode == "never":
         return False
-    return ctx.var.get("COMPILATION_MODE", "fastbuild") == "dbg"
+    # Embed sources by default ("auto" and "always", matching Bazel rules_cc's
+    # `modules_embed_all_files` default) so Clang never fails in sandboxed/remote
+    # builds when opening imported .cppm files for diagnostics, builtins, or -g.
+    return True
 
-def _flags_enable_debug_info(ctx, flags):
-    debug_on = ctx.var.get("COMPILATION_MODE", "fastbuild") == "dbg"
-    for f in flags:
-        if f == "-g0":
-            debug_on = False
-        elif f.startswith("-gno-"):
-            continue
-        elif (
-            f == "-g" or
-            f in ("-g1", "-g2", "-g3", "-gfull", "-glldb", "-gcodeview", "-gline-tables-only", "-gdwarf", "-ggdb") or
-            f.startswith("-gdwarf-") or
-            f.startswith("-ggdb")
-        ):
-            debug_on = True
-    return debug_on
+def _collect_unembedded_source_inputs(module_entries):
+    extra_direct = []
+    extra_transitive = []
+    for entry in module_entries:
+        if not entry.embedded:
+            extra_direct.append(entry.src)
+            extra_transitive.append(entry.headers)
+    return extra_direct, extra_transitive
 
 def _use_pic(cc_toolchain, feature_configuration):
     # Compile PIC objects whenever the toolchain requires/supports PIC for dynamic libraries.
@@ -309,17 +304,6 @@ def _strip_dash_c(cmd_line, src_path):
         out.append(cmd_line[i])
     return out
 
-def _collect_debug_source_inputs(module_entries, need_dbg_srcs):
-    if not need_dbg_srcs:
-        return [], []
-    extra_direct = []
-    extra_transitive = []
-    for entry in module_entries:
-        if not entry.embedded:
-            extra_direct.append(entry.src)
-            extra_transitive.append(entry.headers)
-    return extra_direct, extra_transitive
-
 def _compile_source_unit(
         ctx,
         cc_toolchain,
@@ -355,12 +339,9 @@ def _compile_source_unit(
         direct_inputs.append(modmap_rsp)
         for entry in module_entries:
             direct_inputs.append(entry.pcm)
-        dbg_direct, dbg_trans = _collect_debug_source_inputs(
-            module_entries,
-            _flags_enable_debug_info(ctx, user_flags),
-        )
-        direct_inputs.extend(dbg_direct)
-        transitive_inputs.extend(dbg_trans)
+        src_direct, src_trans = _collect_unembedded_source_inputs(module_entries)
+        direct_inputs.extend(src_direct)
+        transitive_inputs.extend(src_trans)
 
     user_flags = user_flags + mod_flags
 
@@ -428,7 +409,6 @@ def _compile_interface_unit(
     )
     lang_flags = list(ctx.fragments.cpp.copts) + list(ctx.fragments.cpp.cxxopts)
     base_user_flags = lang_flags + expanded_copts + expanded_interface_copts
-    need_dbg_srcs = _flags_enable_debug_info(ctx, base_user_flags)
 
     rsp_flags = []
     pcm_inputs = []
@@ -438,7 +418,7 @@ def _compile_interface_unit(
         for entry in module_entries:
             pcm_inputs.append(entry.pcm)
 
-    dbg_direct, dbg_trans = _collect_debug_source_inputs(module_entries, need_dbg_srcs)
+    src_direct, src_trans = _collect_unembedded_source_inputs(module_entries)
     embed_flags = ["-Xclang", "-fmodules-embed-all-files"] if embedded else []
 
     if not ctx.attr.two_phase:
@@ -483,8 +463,8 @@ def _compile_interface_unit(
             arguments = cmd_line,
             env = env,
             inputs = depset(
-                direct = [src_file] + private_hdrs + ctx.files.additional_compiler_inputs + pcm_inputs + dbg_direct,
-                transitive = [cc_toolchain.all_files, comp_ctx.headers] + dbg_trans,
+                direct = [src_file] + private_hdrs + ctx.files.additional_compiler_inputs + pcm_inputs + src_direct,
+                transitive = [cc_toolchain.all_files, comp_ctx.headers] + src_trans,
             ),
             outputs = [obj_file, pcm_file],
             mnemonic = "CppCompile",
@@ -551,8 +531,8 @@ def _compile_interface_unit(
         arguments = precompile_cmd,
         env = precompile_env,
         inputs = depset(
-            direct = [src_file] + private_hdrs + ctx.files.additional_compiler_inputs + pcm_inputs + dbg_direct,
-            transitive = [cc_toolchain.all_files, comp_ctx.headers] + dbg_trans,
+            direct = [src_file] + private_hdrs + ctx.files.additional_compiler_inputs + pcm_inputs + src_direct,
+            transitive = [cc_toolchain.all_files, comp_ctx.headers] + src_trans,
         ),
         outputs = precompile_outputs,
         mnemonic = "CppModulePrecompile",
@@ -579,11 +559,11 @@ def _compile_interface_unit(
         variables = codegen_vars,
     )
 
-    codegen_direct = [full_pcm_file] + pcm_inputs
-    codegen_transitive = [cc_toolchain.all_files]
-    if not embedded and need_dbg_srcs:
-        codegen_direct.extend([src_file] + private_hdrs + ctx.files.additional_compiler_inputs + dbg_direct)
-        codegen_transitive.extend([comp_ctx.headers] + dbg_trans)
+    codegen_direct = [full_pcm_file] + pcm_inputs + src_direct
+    codegen_transitive = [cc_toolchain.all_files] + src_trans
+    if not embedded:
+        codegen_direct.extend([src_file] + private_hdrs + ctx.files.additional_compiler_inputs)
+        codegen_transitive.append(comp_ctx.headers)
 
     ctx.actions.run(
         executable = compiler,

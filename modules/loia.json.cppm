@@ -1,7 +1,7 @@
 export module loia.json;
 
 import loia.core;
-import loia.mem;
+import loia.alloc;
 import loia.text;
 import loia.containers.seq;
 export import loia.json_meta;
@@ -168,7 +168,7 @@ struct JsonArray {
 
     void pop_back() noexcept;
 
-    void swap(JsonArray &other) noexcept {
+    inline void swap(JsonArray &other) noexcept {
         loia::swap(data_, other.data_);
         loia::swap(size_, other.size_);
         loia::swap(cap_, other.cap_);
@@ -176,7 +176,7 @@ struct JsonArray {
 
     friend bool operator==(const JsonArray &lhs, const JsonArray &rhs) noexcept;
 
-    friend bool operator!=(const JsonArray &lhs, const JsonArray &rhs) noexcept { return !(lhs == rhs); }
+    friend inline bool operator!=(const JsonArray &lhs, const JsonArray &rhs) noexcept { return !(lhs == rhs); }
 
 private:
     template <class... Args>
@@ -283,7 +283,7 @@ struct JsonObject {
     // Collapses duplicate keys in place (last value kept at the key's first-seen position).
     void deduplicate() noexcept;
 
-    void swap(JsonObject &other) noexcept {
+    inline void swap(JsonObject &other) noexcept {
         loia::swap(data_, other.data_);
         loia::swap(size_, other.size_);
         loia::swap(cap_and_flags_, other.cap_and_flags_);
@@ -291,7 +291,7 @@ struct JsonObject {
 
     friend bool operator==(const JsonObject &lhs, const JsonObject &rhs) noexcept;
 
-    friend bool operator!=(const JsonObject &lhs, const JsonObject &rhs) noexcept { return !(lhs == rhs); }
+    friend inline bool operator!=(const JsonObject &lhs, const JsonObject &rhs) noexcept { return !(lhs == rhs); }
 
 private:
     static constexpr usize kSortedFlag = static_cast<usize>(1) << 63;
@@ -348,11 +348,11 @@ struct Json {
         storage_.d = static_cast<f64>(v);
     }
 
-    Json(String s) noexcept : kind_(JsonKind::String) { loia::construct_at(&storage_.s, loia::move(s)); }
+    inline Json(String s) noexcept : kind_(JsonKind::String) { loia::construct_at(&storage_.s, loia::move(s)); }
 
-    Json(StrView sv) noexcept : kind_(JsonKind::String) { loia::construct_at(&storage_.s, sv); }
+    inline Json(StrView sv) noexcept : kind_(JsonKind::String) { loia::construct_at(&storage_.s, sv); }
 
-    Json(const char *s) noexcept {
+    inline Json(const char *s) noexcept {
         if (!s) {
             kind_ = JsonKind::Null;
         } else {
@@ -368,14 +368,14 @@ struct Json {
         loia::construct_at(&storage_.s, StrView(s));
     }
 
-    Json(JsonArray arr) noexcept : kind_(JsonKind::Array) { loia::construct_at(&storage_.arr, loia::move(arr)); }
+    inline Json(JsonArray arr) noexcept : kind_(JsonKind::Array) { loia::construct_at(&storage_.arr, loia::move(arr)); }
 
-    Json(JsonObject obj) noexcept : kind_(JsonKind::Object) { loia::construct_at(&storage_.obj, loia::move(obj)); }
+    inline Json(JsonObject obj) noexcept : kind_(JsonKind::Object) { loia::construct_at(&storage_.obj, loia::move(obj)); }
 
     Json(const Json &other) noexcept;
     Json(Json &&other) noexcept;
 
-    Json &operator=(Json other) noexcept {
+    inline Json &operator=(Json other) noexcept {
         swap(other);
         return *this;
     }
@@ -384,21 +384,21 @@ struct Json {
         if (kind_ >= JsonKind::String) destroy();
     }
 
-    [[nodiscard]] static Json array() noexcept {
+    [[nodiscard]] static inline Json array() noexcept {
         Json j;
         j.kind_ = JsonKind::Array;
         loia::construct_at(&j.storage_.arr);
         return j;
     }
 
-    [[nodiscard]] static Json object() noexcept {
+    [[nodiscard]] static inline Json object() noexcept {
         Json j;
         j.kind_ = JsonKind::Object;
         loia::construct_at(&j.storage_.obj);
         return j;
     }
 
-    [[nodiscard]] static Json sorted_object() noexcept {
+    [[nodiscard]] static inline Json sorted_object() noexcept {
         Json j;
         j.kind_ = JsonKind::Object;
         loia::construct_at(&j.storage_.obj, JsonObject::sorted());
@@ -436,7 +436,7 @@ struct Json {
 
     [[nodiscard]] inline Optional<bool> try_bool() const noexcept { return kind_ == JsonKind::Bool ? Optional<bool>(storage_.b) : nullopt; }
 
-    [[nodiscard]] Optional<i64> try_i64() const noexcept {
+    [[nodiscard]] inline Optional<i64> try_i64() const noexcept {
         if (kind_ == JsonKind::Int) return Optional<i64>(storage_.i);
         if (kind_ == JsonKind::Uint) {
             constexpr u64 kI64Max = static_cast<u64>(0x7FFFFFFFFFFFFFFFULL);
@@ -452,7 +452,7 @@ struct Json {
         return nullopt;
     }
 
-    [[nodiscard]] Optional<u64> try_u64() const noexcept {
+    [[nodiscard]] inline Optional<u64> try_u64() const noexcept {
         if (kind_ == JsonKind::Uint) return Optional<u64>(storage_.u);
         if (kind_ == JsonKind::Int) return storage_.i >= 0 ? Optional<u64>(static_cast<u64>(storage_.i)) : nullopt;
         if (kind_ == JsonKind::Double) {
@@ -465,7 +465,7 @@ struct Json {
         return nullopt;
     }
 
-    [[nodiscard]] Optional<f64> try_f64() const noexcept {
+    [[nodiscard]] inline Optional<f64> try_f64() const noexcept {
         if (kind_ == JsonKind::Double) return Optional<f64>(storage_.d);
         if (kind_ == JsonKind::Int) return Optional<f64>(static_cast<f64>(storage_.i));
         if (kind_ == JsonKind::Uint) return Optional<f64>(static_cast<f64>(storage_.u));
@@ -498,7 +498,7 @@ struct Json {
         }
     }
 
-    [[nodiscard]] Optional<StrView> try_str() const noexcept {
+    [[nodiscard]] inline Optional<StrView> try_str() const noexcept {
         return kind_ == JsonKind::String ? Optional<StrView>(storage_.s.view()) : nullopt;
     }
 
@@ -516,28 +516,30 @@ struct Json {
 
     [[nodiscard]] inline bool bool_or(bool fallback = false) const noexcept { return kind_ == JsonKind::Bool ? storage_.b : fallback; }
 
-    [[nodiscard]] i64 i64_or(i64 fallback = 0) const noexcept {
+    [[nodiscard]] inline i64 i64_or(i64 fallback = 0) const noexcept {
         if (const Optional<i64> v = try_i64()) return *v;
         return fallback;
     }
 
-    [[nodiscard]] u64 u64_or(u64 fallback = 0) const noexcept {
+    [[nodiscard]] inline u64 u64_or(u64 fallback = 0) const noexcept {
         if (const Optional<u64> v = try_u64()) return *v;
         return fallback;
     }
 
-    [[nodiscard]] f64 f64_or(f64 fallback = 0.0) const noexcept {
+    [[nodiscard]] inline f64 f64_or(f64 fallback = 0.0) const noexcept {
         if (const Optional<f64> v = try_f64()) return *v;
         return fallback;
     }
 
-    [[nodiscard]] StrView str_or(StrView fallback = {}) const noexcept { return kind_ == JsonKind::String ? storage_.s.view() : fallback; }
+    [[nodiscard]] inline StrView str_or(StrView fallback = {}) const noexcept {
+        return kind_ == JsonKind::String ? storage_.s.view() : fallback;
+    }
 
-    [[nodiscard]] Span<const Json> elements() const noexcept {
+    [[nodiscard]] inline Span<const Json> elements() const noexcept {
         return kind_ == JsonKind::Array ? Span<const Json>(storage_.arr.data(), storage_.arr.size()) : Span<const Json>{};
     }
 
-    [[nodiscard]] Span<const Pair<String, Json>> members() const noexcept {
+    [[nodiscard]] inline Span<const Pair<String, Json>> members() const noexcept {
         return kind_ == JsonKind::Object ? Span<const Pair<String, Json>>(storage_.obj.data(), storage_.obj.size()) :
                                            Span<const Pair<String, Json>>{};
     }
@@ -588,9 +590,9 @@ struct Json {
     friend bool json_equal(const Json &a, const Json &b, bool order_sensitive_objects) noexcept;
     friend struct JsonWriter;
 
-    friend bool operator==(const Json &lhs, const Json &rhs) noexcept { return json_equal(lhs, rhs, false); }
+    friend inline bool operator==(const Json &lhs, const Json &rhs) noexcept { return json_equal(lhs, rhs, false); }
 
-    friend bool operator!=(const Json &lhs, const Json &rhs) noexcept { return !json_equal(lhs, rhs, false); }
+    friend inline bool operator!=(const Json &lhs, const Json &rhs) noexcept { return !json_equal(lhs, rhs, false); }
 
 private:
     union Storage {
@@ -697,18 +699,18 @@ struct JsonRef {
 
     [[nodiscard]] inline f64 f64_or(f64 fallback = 0.0) const noexcept { return ptr_ ? ptr_->f64_or(fallback) : fallback; }
 
-    [[nodiscard]] StrView str_or(StrView fallback = {}) const noexcept { return ptr_ ? ptr_->str_or(fallback) : fallback; }
+    [[nodiscard]] inline StrView str_or(StrView fallback = {}) const noexcept { return ptr_ ? ptr_->str_or(fallback) : fallback; }
 
     [[nodiscard]] inline JsonRef operator[](StrView key) const noexcept { return JsonRef(find(key)); }
 
-    [[nodiscard]] JsonRef operator[](usize index) const noexcept {
+    [[nodiscard]] inline JsonRef operator[](usize index) const noexcept {
         const JsonArray *arr = try_array();
         return arr ? JsonRef(arr->get(index)) : JsonRef{};
     }
 
     [[nodiscard]] inline Span<const Json> elements() const noexcept { return ptr_ ? ptr_->elements() : Span<const Json>{}; }
 
-    [[nodiscard]] Span<const Pair<String, Json>> members() const noexcept {
+    [[nodiscard]] inline Span<const Pair<String, Json>> members() const noexcept {
         return ptr_ ? ptr_->members() : Span<const Pair<String, Json>>{};
     }
 
@@ -894,7 +896,7 @@ struct JsonReader {
 
     void skip_ws() noexcept;
 
-    [[nodiscard]] bool at_end() noexcept {
+    [[nodiscard]] inline bool at_end() noexcept {
         skip_ws();
         return pos_ >= input_.size();
     }
@@ -977,16 +979,16 @@ struct JsonWriteOptions {
 
 struct JsonWriter {
     struct [[nodiscard]] ArrayScope {
-        explicit ArrayScope(JsonWriter &w) noexcept : w_(&w) { w_->begin_array(); }
+        inline explicit ArrayScope(JsonWriter &w) noexcept : w_(&w) { w_->begin_array(); }
 
         ArrayScope(const ArrayScope &) = delete;
         ArrayScope &operator=(const ArrayScope &) = delete;
 
-        ArrayScope(ArrayScope &&other) noexcept : w_(loia::exchange(other.w_, nullptr)) {}
+        inline ArrayScope(ArrayScope &&other) noexcept : w_(loia::exchange(other.w_, nullptr)) {}
 
         ArrayScope &operator=(ArrayScope &&) = delete;
 
-        ~ArrayScope() noexcept {
+        inline ~ArrayScope() noexcept {
             if (w_) w_->end_array();
         }
 
@@ -995,16 +997,16 @@ struct JsonWriter {
     };
 
     struct [[nodiscard]] ObjectScope {
-        explicit ObjectScope(JsonWriter &w) noexcept : w_(&w) { w_->begin_object(); }
+        inline explicit ObjectScope(JsonWriter &w) noexcept : w_(&w) { w_->begin_object(); }
 
         ObjectScope(const ObjectScope &) = delete;
         ObjectScope &operator=(const ObjectScope &) = delete;
 
-        ObjectScope(ObjectScope &&other) noexcept : w_(loia::exchange(other.w_, nullptr)) {}
+        inline ObjectScope(ObjectScope &&other) noexcept : w_(loia::exchange(other.w_, nullptr)) {}
 
         ObjectScope &operator=(ObjectScope &&) = delete;
 
-        ~ObjectScope() noexcept {
+        inline ~ObjectScope() noexcept {
             if (w_) w_->end_object();
         }
 
@@ -1012,20 +1014,20 @@ struct JsonWriter {
         JsonWriter *w_ = nullptr;
     };
 
-    explicit JsonWriter(JsonWriteOptions opts = {}) noexcept : opts_(opts), out_(&owned_) {}
+    inline explicit JsonWriter(JsonWriteOptions opts = {}) noexcept : opts_(opts), out_(&owned_) {}
 
-    explicit JsonWriter(StrBuf &target, JsonWriteOptions opts = {}) noexcept : opts_(opts), out_(&target) {}
+    inline explicit JsonWriter(StrBuf &target, JsonWriteOptions opts = {}) noexcept : opts_(opts), out_(&target) {}
 
     JsonWriter(const JsonWriter &) = delete;
     JsonWriter &operator=(const JsonWriter &) = delete;
 
-    JsonWriter(JsonWriter &&other) noexcept
+    inline JsonWriter(JsonWriter &&other) noexcept
         : opts_(other.opts_), owned_(detach_for_move(other)), out_(other.out_ == &other.owned_ ? &owned_ : other.out_),
           stack_(loia::move(other.stack_)), after_key_(loia::exchange(other.after_key_, false)) {
         other.out_ = &other.owned_;
     }
 
-    JsonWriter &operator=(JsonWriter &&other) noexcept {
+    inline JsonWriter &operator=(JsonWriter &&other) noexcept {
         if (this == &other) return *this;
         cur_ = {};
         fast_depth_ = 0;
@@ -1068,7 +1070,7 @@ struct JsonWriter {
 
     [[nodiscard]] inline StrView view() const noexcept { return out_->view(); }
 
-    [[nodiscard]] String take() noexcept {
+    [[nodiscard]] inline String take() noexcept {
         cur_ = {};
         fast_depth_ = 0;
         detail::debug_assert(out_ == &owned_ && stack_.empty());
@@ -1077,7 +1079,7 @@ struct JsonWriter {
         return out_->take();
     }
 
-    void clear() noexcept {
+    inline void clear() noexcept {
         cur_ = {};
         fast_depth_ = 0;
         out_->clear();
@@ -1088,7 +1090,7 @@ struct JsonWriter {
 private:
     friend struct detail::JsonFastAccess;
 
-    static StrBuf &&detach_for_move(JsonWriter &other) noexcept {
+    static inline StrBuf &&detach_for_move(JsonWriter &other) noexcept {
         other.cur_ = {};
         other.fast_depth_ = 0;
         return loia::move(other.owned_);

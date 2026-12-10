@@ -1453,10 +1453,10 @@ export extern "C++" {
 
     } // namespace loia::macro_rt
 
+    namespace loia::detail {
+
+    [[noreturn]] void assert_fail(const char *expr, const char *file, int line) noexcept;
+
+    } // namespace loia::detail
+
 } // extern "C++"
-
-export namespace loia::detail {
-
-using macro_rt::assert_fail;
-
-} // namespace loia::detail

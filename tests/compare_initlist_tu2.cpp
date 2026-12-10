@@ -1,6 +1,7 @@
-// Production-style TU: includes ONLY <loia/compare.h> and <loia/initializer_list.h>
-// (zero other C++ standard library headers) to verify cross-TU ABI compatibility
-// with consumers that also include <compare>, <initializer_list>, and <loia/test.h>.
+// Production-style TU: imports ONLY loia.compare, loia.initializer_list, and
+// loia.new_ops (zero C++ standard library headers) to verify cross-TU ABI
+// compatibility with consumers that also include <compare>, <initializer_list>,
+// and <new>.
 
 import loia.compare;
 import loia.initializer_list;
@@ -32,6 +33,23 @@ int sum_init_list(loia::InitList<int> items) noexcept {
         total += v;
     }
     return total;
+}
+
+template <class Range>
+int sum_via_adl_begin_end(const Range &r) noexcept {
+    int total = 0;
+    for (auto it = begin(r); it != end(r); ++it) {
+        total += *it;
+    }
+    return total;
+}
+
+int sum_init_list_std_and_adl(loia::InitList<int> items) noexcept {
+    int qualified = 0;
+    for (const int *it = std::begin(items); it != std::end(items); ++it) {
+        qualified += *it;
+    }
+    return qualified + sum_via_adl_begin_end(items);
 }
 
 struct DestroyingNode {

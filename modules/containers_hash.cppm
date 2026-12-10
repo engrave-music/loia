@@ -1,7 +1,7 @@
 export module loia.containers.hash;
 
 import loia.core;
-import loia.mem;
+import loia.alloc;
 import loia.text;
 import loia.containers.seq;
 
@@ -221,14 +221,14 @@ template <>
 struct Hash<StrView> {
     using is_avalanching = void;
 
-    [[nodiscard]] u64 operator()(StrView sv) const noexcept { return hash_bytes(sv.data(), sv.size()); }
+    [[nodiscard]] inline u64 operator()(StrView sv) const noexcept { return hash_bytes(sv.data(), sv.size()); }
 };
 
 template <>
 struct Hash<String> {
     using is_avalanching = void;
 
-    [[nodiscard]] u64 operator()(const String &s) const noexcept { return hash_bytes(s.data(), s.size()); }
+    [[nodiscard]] inline u64 operator()(const String &s) const noexcept { return hash_bytes(s.data(), s.size()); }
 };
 
 template <class S>
@@ -283,11 +283,11 @@ struct TransparentStrHash {
     using is_transparent = void;
     using is_avalanching = void;
 
-    [[nodiscard]] u64 operator()(StrView sv) const noexcept { return hash_bytes(sv.data(), sv.size()); }
+    [[nodiscard]] inline u64 operator()(StrView sv) const noexcept { return hash_bytes(sv.data(), sv.size()); }
 
-    [[nodiscard]] u64 operator()(const String &s) const noexcept { return hash_bytes(s.data(), s.size()); }
+    [[nodiscard]] inline u64 operator()(const String &s) const noexcept { return hash_bytes(s.data(), s.size()); }
 
-    [[nodiscard]] u64 operator()(const char *s) const noexcept {
+    [[nodiscard]] inline u64 operator()(const char *s) const noexcept {
         if (!s) return hash_bytes(nullptr, 0);
         return hash_bytes(s, __builtin_strlen(s));
     }

@@ -18,7 +18,7 @@ module;
 module loia.sys;
 
 import loia.core;
-import loia.mem;
+import loia.alloc;
 
 namespace loia {
 

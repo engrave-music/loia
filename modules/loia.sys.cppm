@@ -1,7 +1,7 @@
 export module loia.sys;
 
 import loia.core;
-import loia.mem;
+import loia.alloc;
 import loia.text;
 import loia.containers.seq;
 export import loia.sys.io_error;
@@ -272,12 +272,12 @@ struct WideString {
 
     [[nodiscard]] inline Span<const wchar_t> view() const noexcept { return {data(), size()}; }
 
-    [[nodiscard]] wchar_t operator[](usize i) const noexcept {
+    [[nodiscard]] inline wchar_t operator[](usize i) const noexcept {
         detail::debug_assert(i < size());
         return data()[i];
     }
 
-    [[nodiscard]] wchar_t back() const noexcept {
+    [[nodiscard]] inline wchar_t back() const noexcept {
         detail::debug_assert(!empty());
         return data()[size() - 1];
     }
@@ -287,7 +287,7 @@ struct WideString {
     [[nodiscard]] inline const wchar_t *end() const noexcept { return data() + size(); }
 
 private:
-    explicit WideString(Vec<wchar_t> null_terminated) noexcept : buf_(loia::move(null_terminated)) {}
+    inline explicit WideString(Vec<wchar_t> null_terminated) noexcept : buf_(loia::move(null_terminated)) {}
 
     friend IoResult<WideString> to_wide(StrView utf8) noexcept;
     friend IoResult<WideString> to_native_wide(StrView utf8) noexcept;
@@ -390,13 +390,13 @@ concept CondVarPred = is_condvar_pred<T, Pred>();
 struct StopToken {
     constexpr StopToken() noexcept = default;
 
-    StopToken(const StopToken &other) noexcept : state_(other.state_) {
+    inline StopToken(const StopToken &other) noexcept : state_(other.state_) {
         if (state_) detail::stop_state_retain(state_);
     }
 
-    StopToken(StopToken &&other) noexcept : state_(loia::exchange(other.state_, nullptr)) {}
+    inline StopToken(StopToken &&other) noexcept : state_(loia::exchange(other.state_, nullptr)) {}
 
-    StopToken &operator=(const StopToken &other) noexcept {
+    inline StopToken &operator=(const StopToken &other) noexcept {
         if (this != loia::addressof(other)) {
             if (other.state_) detail::stop_state_retain(other.state_);
             if (state_) detail::stop_state_release(state_);
@@ -405,7 +405,7 @@ struct StopToken {
         return *this;
     }
 
-    StopToken &operator=(StopToken &&other) noexcept {
+    inline StopToken &operator=(StopToken &&other) noexcept {
         if (this != loia::addressof(other)) {
             if (state_) detail::stop_state_release(state_);
             state_ = loia::exchange(other.state_, nullptr);
@@ -413,7 +413,7 @@ struct StopToken {
         return *this;
     }
 
-    ~StopToken() noexcept {
+    inline ~StopToken() noexcept {
         if (state_) detail::stop_state_release(state_);
     }
 
@@ -431,7 +431,7 @@ private:
     friend struct Thread;
     friend struct CondVar;
 
-    explicit StopToken(detail::StopState *state) noexcept : state_(state) {
+    inline explicit StopToken(detail::StopState *state) noexcept : state_(state) {
         if (state_) detail::stop_state_retain(state_);
     }
 
@@ -455,13 +455,13 @@ public:
 
     [[nodiscard]] static constexpr StopSource none() noexcept { return StopSource(nullptr); }
 
-    StopSource(const StopSource &other) noexcept : state_(other.state_) {
+    inline StopSource(const StopSource &other) noexcept : state_(other.state_) {
         if (state_) detail::stop_state_retain(state_);
     }
 
-    StopSource(StopSource &&other) noexcept : state_(loia::exchange(other.state_, nullptr)) {}
+    inline StopSource(StopSource &&other) noexcept : state_(loia::exchange(other.state_, nullptr)) {}
 
-    StopSource &operator=(const StopSource &other) noexcept {
+    inline StopSource &operator=(const StopSource &other) noexcept {
         if (this != loia::addressof(other)) {
             if (other.state_) detail::stop_state_retain(other.state_);
             if (state_) detail::stop_state_release(state_);
@@ -470,7 +470,7 @@ public:
         return *this;
     }
 
-    StopSource &operator=(StopSource &&other) noexcept {
+    inline StopSource &operator=(StopSource &&other) noexcept {
         if (this != loia::addressof(other)) {
             if (state_) detail::stop_state_release(state_);
             state_ = loia::exchange(other.state_, nullptr);
@@ -478,7 +478,7 @@ public:
         return *this;
     }
 
-    ~StopSource() noexcept {
+    inline ~StopSource() noexcept {
         if (state_) detail::stop_state_release(state_);
     }
 
@@ -648,9 +648,9 @@ public:
     MutexGuard(const MutexGuard &) = delete;
     MutexGuard &operator=(const MutexGuard &) = delete;
 
-    MutexGuard(MutexGuard &&other) noexcept : mutex_(loia::exchange(other.mutex_, nullptr)) {}
+    inline MutexGuard(MutexGuard &&other) noexcept : mutex_(loia::exchange(other.mutex_, nullptr)) {}
 
-    MutexGuard &operator=(MutexGuard &&other) noexcept {
+    inline MutexGuard &operator=(MutexGuard &&other) noexcept {
         if (this != loia::addressof(other)) {
             if (mutex_ != nullptr) {
                 mutex_->raw_.unlock();
@@ -660,13 +660,13 @@ public:
         return *this;
     }
 
-    ~MutexGuard() noexcept {
+    inline ~MutexGuard() noexcept {
         if (mutex_ != nullptr) {
             mutex_->raw_.unlock();
         }
     }
 
-    void unlock() noexcept {
+    inline void unlock() noexcept {
         detail::debug_assert(mutex_ != nullptr);
         if (mutex_ != nullptr) {
             mutex_->raw_.unlock();
@@ -678,7 +678,7 @@ private:
     friend class Mutex<void>;
     friend struct CondVar;
 
-    explicit MutexGuard(Mutex<void> *m) noexcept : mutex_(m) {}
+    inline explicit MutexGuard(Mutex<void> *m) noexcept : mutex_(m) {}
 
     [[nodiscard]] inline detail::RawMutex *raw_mutex() const noexcept { return mutex_ ? loia::addressof(mutex_->raw_) : nullptr; }
 
@@ -1055,11 +1055,11 @@ struct Thread {
     Thread(const Thread &) = delete;
     Thread &operator=(const Thread &) = delete;
 
-    Thread(Thread &&other) noexcept
+    inline Thread(Thread &&other) noexcept
         : handle_(loia::exchange(other.handle_, 0)), id_(loia::exchange(other.id_, ThreadId{})),
           stop_source_(loia::exchange(other.stop_source_, StopSource::none())), joinable_(loia::exchange(other.joinable_, false)) {}
 
-    Thread &operator=(Thread &&other) noexcept {
+    inline Thread &operator=(Thread &&other) noexcept {
         if (this != loia::addressof(other)) {
             if (joinable_) {
                 request_stop();
@@ -1073,7 +1073,7 @@ struct Thread {
         return *this;
     }
 
-    ~Thread() noexcept {
+    inline ~Thread() noexcept {
         if (joinable_) {
             request_stop();
             join();
@@ -1099,7 +1099,7 @@ struct Thread {
 
     [[nodiscard]] inline u64 native_handle() const noexcept { return handle_; }
 
-    void swap(Thread &other) noexcept {
+    inline void swap(Thread &other) noexcept {
         loia::swap(handle_, other.handle_);
         loia::swap(id_, other.id_);
         loia::swap(stop_source_, other.stop_source_);
