@@ -1,5 +1,5 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
-load("//bazel:cc_modules.bzl", "cc_module_library", "cc_module_test")
+load("//bazel:cc_modules.bzl", "cc_module_binary", "cc_module_library", "cc_module_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -688,6 +688,54 @@ cc_module_test(
         ":core",
         ":text",
         ":xml",
+    ],
+)
+
+cc_library(
+    name = "xml_pugi_oracle",
+    testonly = True,
+    srcs = ["tests/xml_pugi_oracle.cpp"],
+    copts = STL_BRIDGE_COPTS,
+    visibility = ["//visibility:private"],
+    deps = ["@pugixml"],
+)
+
+cc_module_library(
+    name = "xml_diff_lib",
+    testonly = True,
+    interface = "tests/xml_diff.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.test_xml_diff",
+    visibility = ["//visibility:private"],
+    deps = [
+        ":containers_seq",
+        ":core",
+        ":text",
+        ":xml",
+        ":xml_pugi_oracle",
+    ],
+)
+
+cc_module_test(
+    name = "xml_diff_test",
+    size = "small",
+    srcs = ["tests/xml_diff_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [
+        ":test",
+        ":test_main",
+        ":xml_diff_lib",
+    ],
+)
+
+cc_module_binary(
+    name = "xml_diff_corpus",
+    testonly = True,
+    srcs = ["tests/xml_diff_corpus.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [
+        ":sys",
+        ":xml_diff_lib",
     ],
 )
 
