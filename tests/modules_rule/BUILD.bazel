@@ -1,0 +1,249 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bazel:cc_modules.bzl", "cc_module_binary", "cc_module_library", "cc_module_test")
+
+package(default_visibility = ["//visibility:public"])
+
+ARCH_IMPL_COPTS = select({
+    "@platforms//cpu:x86_64": [
+        "-msse4.2",
+        "-mpopcnt",
+        "-mcx16",
+        "-msahf",
+    ],
+    "//conditions:default": [],
+})
+
+STRICT_COPTS = [
+    "-Wall",
+    "-Wextra",
+    "-Wpedantic",
+    "-Werror",
+]
+
+# Stock cc_library C interop dependency
+cc_library(
+    name = "c_math",
+    srcs = ["c_math.c"],
+    hdrs = ["c_math.h"],
+)
+
+# Stock cc_library private header dependency (used ONLY via implementation_deps)
+cc_library(
+    name = "priv_dep_hdr",
+    hdrs = ["priv_dep_hdr.h"],
+)
+
+# Stock cc_library provider for export extern "C++" allocator-seam link interop
+cc_library(
+    name = "seam_provider",
+    srcs = ["seam_provider.cpp"],
+    copts = STRICT_COPTS,
+)
+
+cc_module_library(
+    name = "seam_api",
+    copts = STRICT_COPTS,
+    interface = "seam_api.cppm",
+    module_name = "modrule.seam",
+    deps = [":seam_provider"],
+)
+
+# Cross-target parallel partitions (part_a and part_b compile in parallel)
+cc_module_library(
+    name = "cross_part_a",
+    copts = STRICT_COPTS,
+    interface = "cross_part_a.cppm",
+    module_name = "modrule.cross:part_a",
+)
+
+cc_module_library(
+    name = "cross_part_b",
+    copts = STRICT_COPTS,
+    interface = "cross_part_b.cppm",
+    module_name = "modrule.cross:part_b",
+)
+
+# Primary module with:
+# - cross-target partitions in deps
+# - private header in srcs (private_helper.h)
+# - pure-macro companion header exported via hdrs
+# - C interop library via implementation_deps
+# - ARCH_COPTS strictly in impl_copts (never tainting .cppm BMI!)
+cc_module_library(
+    name = "cross",
+    srcs = [
+        "cross_impl.cpp",
+        "private_helper.h",
+    ],
+    hdrs = ["companion_macros.h"],
+    copts = STRICT_COPTS,
+    impl_copts = ARCH_IMPL_COPTS,
+    implementation_deps = [":c_math"],
+    interface = "cross_primary.cppm",
+    module_name = "modrule.cross",
+    deps = [
+        ":cross_part_a",
+        ":cross_part_b",
+    ],
+)
+
+# Intra-target chained partitions (:p2 imports :p1)
+cc_module_library(
+    name = "intra",
+    copts = STRICT_COPTS,
+    interface = "intra_primary.cppm",
+    module_name = "modrule.intra",
+    partitions = {
+        "intra_p1.cppm": "modrule.intra:p1",
+        "intra_p2.cppm": "modrule.intra:p2",
+    },
+)
+
+# Internal implementation partition (`module modrule.impldep:detail;`) consumed ONLY via implementation_deps
+cc_module_library(
+    name = "impldep_detail",
+    copts = STRICT_COPTS,
+    interface = "impldep_detail.cppm",
+    module_name = "modrule.impldep:detail",
+)
+
+cc_module_library(
+    name = "impldep",
+    srcs = ["impldep_impl.cpp"],
+    copts = STRICT_COPTS,
+    implementation_deps = [
+        ":impldep_detail",
+        ":priv_dep_hdr",
+    ],
+    interface = "impldep_primary.cppm",
+    module_name = "modrule.impldep",
+)
+
+# Two-phase BMI-first pipelining (reduced_bmi = True AND reduced_bmi = False)
+cc_module_library(
+    name = "twophase_reduced",
+    copts = STRICT_COPTS,
+    interface = "twophase_reduced.cppm",
+    module_name = "modrule.twophase_reduced",
+    reduced_bmi = True,
+    two_phase = True,
+)
+
+cc_module_library(
+    name = "twophase_full",
+    copts = STRICT_COPTS,
+    interface = "twophase_full.cppm",
+    module_name = "modrule.twophase_full",
+    reduced_bmi = False,
+    two_phase = True,
+    deps = [":twophase_reduced"],
+)
+
+cc_module_library(
+    name = "twophase_consumer",
+    copts = STRICT_COPTS,
+    interface = "twophase_consumer.cppm",
+    module_name = "modrule.twophase_consumer",
+    deps = [
+        ":twophase_full",
+        ":twophase_reduced",
+    ],
+)
+
+# cc_module_binary + staged_binary_group OutputGroupInfo parity (pdb_file + runtime_dynamic_libraries)
+cc_module_binary(
+    name = "sample_bin",
+    srcs = ["bin_main.cpp"],
+    copts = STRICT_COPTS,
+    deps = [
+        ":cross",
+        ":twophase_consumer",
+    ],
+)
+
+filegroup(
+    name = "sample_bin_pdb",
+    srcs = [":sample_bin"],
+    output_group = "pdb_file",
+)
+
+filegroup(
+    name = "sample_bin_runtime",
+    srcs = [":sample_bin"],
+    output_group = "runtime_dynamic_libraries",
+)
+
+filegroup(
+    name = "sample_bin_staged",
+    srcs = [
+        ":sample_bin",
+        ":sample_bin_pdb",
+        ":sample_bin_runtime",
+    ],
+)
+
+# Stock cc_library wrapping a cc_module_library: verifies _cc_module_propagation_aspect
+# propagates CcModuleInfo across stock cc_library intermediaries without leaking
+# implementation_deps.
+cc_library(
+    name = "cc_lib_wrapper",
+    implementation_deps = [":impldep_detail"],
+    deps = [":cross"],
+)
+
+cc_module_test(
+    name = "cc_lib_bridge_test",
+    size = "small",
+    srcs = ["cc_lib_bridge_test.cpp"],
+    copts = STRICT_COPTS,
+    deps = [":cc_lib_wrapper"],
+)
+
+# Non-embedded PCM provider imported by both a -g debug consumer (must stage .cppm source
+# for sandbox soundness) and a pure release consumer (must NOT stage .cppm source).
+cc_module_library(
+    name = "noembed_provider",
+    copts = STRICT_COPTS,
+    embed_sources = "never",
+    interface = "noembed_provider.cppm",
+    module_name = "modrule.noembed",
+)
+
+cc_module_library(
+    name = "debug_consumer",
+    srcs = ["debug_consumer.cpp"],
+    copts = STRICT_COPTS + ["-g"],
+    deps = [":noembed_provider"],
+)
+
+cc_module_library(
+    name = "release_consumer",
+    srcs = ["release_consumer.cpp"],
+    copts = STRICT_COPTS,
+    deps = [":noembed_provider"],
+)
+
+# Comprehensive cc_module_test with data, env, additional_compiler_inputs, and $(execpath ...)
+cc_module_test(
+    name = "modules_rule_test",
+    size = "small",
+    srcs = ["test_main.cpp"],
+    additional_compiler_inputs = ["extra_flag.inc"],
+    copts = STRICT_COPTS + [
+        "-include",
+        "$(execpath extra_flag.inc)",
+    ],
+    data = ["test_fixture.txt"],
+    env = {
+        "LOIA_MOD_RULE_ENV": "verified_42",
+    },
+    deps = [
+        ":cross",
+        ":debug_consumer",
+        ":impldep",
+        ":intra",
+        ":release_consumer",
+        ":seam_api",
+        ":twophase_consumer",
+    ],
+)

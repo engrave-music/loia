@@ -1,0 +1,1 @@
+loia_modules_rule_fixture_ok
