@@ -1,17 +1,9 @@
 #include <functional>
 
-#include <loia/alloc.h>
-#include <loia/array.h>
-#include <loia/box.h>
-#include <loia/expected.h>
-#include <loia/fn.h>
-#include <loia/optional.h>
-#include <loia/string.h>
-#include <loia/test.h>
-#include <loia/traits.h>
-#include <loia/unique_fn.h>
-#include <loia/utility.h>
-#include <loia/vec.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

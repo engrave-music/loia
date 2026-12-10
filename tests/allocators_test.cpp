@@ -1,17 +1,5 @@
 #include <map>
 
-#include <loia/algo.h>
-#include <loia/arena.h>
-#include <loia/array.h>
-#include <loia/limits.h>
-#include <loia/offset_allocator.h>
-#include <loia/span.h>
-#include <loia/str_view.h>
-#include <loia/test.h>
-#include <loia/traits.h>
-#include <loia/utility.h>
-#include <loia/vec.h>
-
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer)
 extern "C" int __asan_address_is_poisoned(void const volatile *addr);
@@ -19,6 +7,11 @@ extern "C" int __asan_address_is_poisoned(void const volatile *addr);
 #elif defined(__SANITIZE_ADDRESS__)
 extern "C" int __asan_address_is_poisoned(void const volatile *addr);
 #endif
+
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

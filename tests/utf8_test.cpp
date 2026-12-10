@@ -1,10 +1,10 @@
-#include <loia/utf8.h>
-
 #include <initializer_list>
 #include <ranges>
 
-#include <loia/fmt.h>
-#include <loia/test.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

@@ -1,8 +1,4 @@
-#include "loia/env.h"
-
-#include "loia/small_vec.h"
-#include "loia/sync.h"
-#include "os_error_internal.h"
+module;
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -27,6 +23,14 @@
 #include <mach-o/dyld.h>
 #endif
 #endif
+
+module loia.sys;
+
+import loia.core;
+import loia.mem;
+import loia.text;
+import loia.containers.seq;
+import loia.internal.os_error;
 
 namespace loia::env {
 

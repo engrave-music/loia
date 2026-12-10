@@ -2,13 +2,10 @@
 #include <cstddef>    // std::byte ADL-swap interop
 #include <functional> // std::ref/std::cref/std::reference_wrapper unwrapping interop
 
-#include <loia/algo.h>
-#include <loia/array.h>
-#include <loia/box.h>
-#include <loia/fn.h>
-#include <loia/str_view.h>
-#include <loia/test.h>
-#include <loia/vec.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

@@ -1,19 +1,22 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "loia/alloc.h"
-
 #if defined(_WIN32)
 #include <malloc.h>
 #endif
 
-namespace loia {
+import loia.core;
+import loia.alloc;
 
-namespace {
+namespace loia { namespace {
 
 constexpr bool is_power_of_two(usize x) noexcept { return x != 0 && (x & (x - 1)) == 0; }
 
-} // namespace
+}} // namespace loia
+
+extern "C++" {
+
+namespace loia {
 
 void *alloc_bytes(usize bytes, usize align) noexcept {
     if (bytes == 0) return nullptr;
@@ -69,3 +72,5 @@ void free_bytes(void *ptr, usize, usize align) noexcept {
 [[noreturn]] void oom_abort() noexcept { __builtin_trap(); }
 
 } // namespace loia
+
+} // extern "C++"

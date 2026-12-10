@@ -1,11 +1,9 @@
 #include <string_view>
 
-#include <loia/box.h>
-#include <loia/optional.h>
-#include <loia/small_vec.h>
-#include <loia/string.h>
-#include <loia/test.h>
-#include <loia/vec.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

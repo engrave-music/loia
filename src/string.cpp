@@ -1,4 +1,7 @@
-#include "loia/string.h"
+module loia.text;
+
+import loia.core;
+import loia.mem;
 
 namespace loia {
 

@@ -1,13 +1,13 @@
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bazel:cc_modules.bzl", "cc_module_library", "cc_module_test")
 
 package(default_visibility = ["//visibility:public"])
 
 exports_files(["LICENSE"])
 
 # Additive x86-64-v2 ISA baseline (SSE3/SSSE3/SSE4.1/SSE4.2/POPCNT/CX16/SAHF).
-# Uses additive -m* flags rather than -march=x86-64-v2 because Bazel places user
-# --copt flags before target copts, so -march= in copts would downgrade user
-# --copt=-march=x86-64-v3 / -march=native.
+# Applied strictly to .cpp implementation/test units (NEVER to .cppm BMIs, because Clang
+# checks FeaturesAsWritten literally across BMI import boundaries).
 ARCH_COPTS = select({
     "@platforms//cpu:x86_64": [
         "-msse4.2",
@@ -18,13 +18,29 @@ ARCH_COPTS = select({
     "//conditions:default": [],
 })
 
-LIB_COPTS = [
+INTERFACE_STRICT_COPTS = [
+    "-Wall",
+    "-Wextra",
+    "-Wpedantic",
+    "-Werror",
+    "-nostdinc",
+    "-nostdinc++",
+]
+
+IMPL_COPTS = [
     "-Wall",
     "-Wextra",
     "-Wpedantic",
     "-Werror",
     "-nostdinc++",
 ] + ARCH_COPTS
+
+STL_BRIDGE_COPTS = [
+    "-Wall",
+    "-Wextra",
+    "-Wpedantic",
+    "-Werror",
+]
 
 TEST_COPTS = [
     "-Wall",
@@ -33,21 +49,126 @@ TEST_COPTS = [
     "-Werror",
 ] + ARCH_COPTS
 
+STRICT_TEST_COPTS = TEST_COPTS + [
+    "-nostdinc",
+    "-nostdinc++",
+]
+
+# ---------------------------------------------------------------------------
+# Pure-#define companion macro headers (zero #includes, zero C++ decls)
+# ---------------------------------------------------------------------------
+
 cc_library(
-    name = "allocator_hdr",
+    name = "macros",
     hdrs = [
-        "include/loia/alloc.h",
-        "include/loia/traits.h",
-        "include/loia/types.h",
+        "include/loia/macros/assert.h",
+        "include/loia/macros/test.h",
+        "include/loia/macros/try.h",
     ],
     includes = ["include"],
 )
 
-cc_library(
+# ---------------------------------------------------------------------------
+# Layer 0: loia.core (5 private partitions + primary module + panic/time impls)
+# ---------------------------------------------------------------------------
+
+cc_module_library(
+    name = "core_lang",
+    interface = "modules/core_lang.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.core:lang",
+    visibility = ["//visibility:private"],
+)
+
+cc_module_library(
+    name = "core_num",
+    interface = "modules/core_num.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.core:num",
+    visibility = ["//visibility:private"],
+    deps = [":core_lang"],
+)
+
+cc_module_library(
+    name = "core_vocab",
+    interface = "modules/core_vocab.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.core:vocab",
+    visibility = ["//visibility:private"],
+    deps = [
+        ":core_lang",
+        ":core_num",
+    ],
+)
+
+cc_module_library(
+    name = "core_sum",
+    interface = "modules/core_sum.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.core:sum",
+    visibility = ["//visibility:private"],
+    deps = [
+        ":core_lang",
+        ":core_vocab",
+    ],
+)
+
+cc_module_library(
+    name = "core_fn",
+    interface = "modules/core_fn.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.core:fn",
+    visibility = ["//visibility:private"],
+    deps = [
+        ":core_lang",
+        ":core_vocab",
+    ],
+)
+
+cc_module_library(
+    name = "core",
+    srcs = [
+        "src/panic.cpp",
+        "src/time.cpp",
+    ],
+    hdrs = [
+        "include/loia/macros/assert.h",
+        "include/loia/macros/try.h",
+    ],
+    impl_copts = IMPL_COPTS,
+    includes = ["include"],
+    interface = "modules/loia.core.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.core",
+    deps = [
+        ":core_fn",
+        ":core_lang",
+        ":core_num",
+        ":core_sum",
+        ":core_vocab",
+    ],
+)
+
+# ---------------------------------------------------------------------------
+# Layer 1: loia.alloc, swappable :allocator label_flag, loia.mem
+# ---------------------------------------------------------------------------
+
+cc_module_library(
+    name = "alloc",
+    interface = "modules/loia.alloc.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.alloc",
+    deps = [":core"],
+)
+
+cc_module_library(
     name = "system_alloc",
     srcs = ["src/system_alloc.cpp"],
-    copts = LIB_COPTS,
-    deps = [":allocator_hdr"],
+    impl_copts = IMPL_COPTS,
+    deps = [
+        ":alloc",
+        ":core",
+    ],
 )
 
 label_flag(
@@ -55,104 +176,292 @@ label_flag(
     build_setting_default = ":system_alloc",
 )
 
-cc_library(
-    name = "loia",
+cc_module_library(
+    name = "mem",
+    srcs = ["src/offset_allocator.cpp"],
+    impl_copts = IMPL_COPTS,
+    interface = "modules/loia.mem.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.mem",
+    deps = [
+        ":alloc",
+        ":allocator",
+        ":core",
+    ],
+)
+
+# ---------------------------------------------------------------------------
+# Layer 2: loia.text, loia.containers.*, loia.json_meta
+# ---------------------------------------------------------------------------
+
+cc_module_library(
+    name = "charconv_internal",
+    srcs = ["src/zmij.cpp"],
+    impl_copts = IMPL_COPTS,
+    interface = "modules/internal/charconv_internal.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.internal.charconv",
+    visibility = ["//visibility:private"],
+    deps = [":core"],
+)
+
+cc_module_library(
+    name = "text",
     srcs = [
         "src/charconv.cpp",
-        "src/charconv_internal.h",
-        "src/env.cpp",
         "src/fmt.cpp",
-        "src/fs.cpp",
+        "src/string.cpp",
+        "src/utf8.cpp",
+    ],
+    impl_copts = IMPL_COPTS,
+    implementation_deps = [":charconv_internal"],
+    interface = "modules/loia.text.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.text",
+    deps = [
+        ":core",
+        ":mem",
+    ],
+)
+
+cc_module_library(
+    name = "containers_seq",
+    srcs = [
+        "src/rng.cpp",
+        "src/vec.cpp",
+    ],
+    impl_copts = IMPL_COPTS,
+    interface = "modules/containers_seq.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.containers.seq",
+    deps = [
+        ":core",
+        ":mem",
+    ],
+)
+
+cc_module_library(
+    name = "containers_tree",
+    interface = "modules/containers_tree.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.containers.tree",
+    deps = [
+        ":containers_seq",
+        ":core",
+        ":mem",
+    ],
+)
+
+cc_module_library(
+    name = "containers_hash",
+    srcs = [
         "src/hash.cpp",
         "src/hash_map.cpp",
+    ],
+    impl_copts = IMPL_COPTS,
+    interface = "modules/containers_hash.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.containers.hash",
+    deps = [
+        ":containers_seq",
+        ":core",
+        ":mem",
+        ":text",
+    ],
+)
+
+cc_module_library(
+    name = "containers",
+    interface = "modules/loia.containers.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.containers",
+    deps = [
+        ":containers_hash",
+        ":containers_seq",
+        ":containers_tree",
+    ],
+)
+
+cc_module_library(
+    name = "json_meta",
+    interface = "modules/loia.json_meta.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.json_meta",
+    deps = [
+        ":containers_seq",
+        ":core",
+        ":mem",
+        ":text",
+    ],
+)
+
+# ---------------------------------------------------------------------------
+# Layer 3: loia.json, loia.sys.*
+# ---------------------------------------------------------------------------
+
+cc_module_library(
+    name = "json",
+    srcs = ["src/json.cpp"],
+    impl_copts = IMPL_COPTS,
+    implementation_deps = [":charconv_internal"],
+    interface = "modules/loia.json.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.json",
+    two_phase = True,
+    deps = [
+        ":containers_seq",
+        ":core",
+        ":json_meta",
+        ":mem",
+        ":text",
+    ],
+)
+
+cc_module_library(
+    name = "sys_io_error",
+    interface = "modules/sys_io_error.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.sys.io_error",
+    deps = [
+        ":core",
+        ":text",
+    ],
+)
+
+cc_module_library(
+    name = "os_error_internal",
+    srcs = ["src/os_error.cpp"],
+    impl_copts = IMPL_COPTS,
+    interface = "modules/internal/os_error_internal.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.internal.os_error",
+    visibility = ["//visibility:private"],
+    deps = [
+        ":core",
+        ":sys_io_error",
+        ":text",
+    ],
+)
+
+cc_module_library(
+    name = "sys",
+    srcs = [
+        "src/env.cpp",
+        "src/fs.cpp",
         "src/io.cpp",
-        "src/json.cpp",
-        "src/offset_allocator.cpp",
-        "src/os_error.cpp",
-        "src/os_error_internal.h",
         "src/path.cpp",
-        "src/rng.cpp",
-        "src/string.cpp",
         "src/sync.cpp",
         "src/thread.cpp",
-        "src/time.cpp",
-        "src/utf8.cpp",
-        "src/vec.cpp",
-        "src/zmij_internal.h",
     ],
-    hdrs = [
-        "include/loia/algo.h",
-        "include/loia/aligned.h",
-        "include/loia/arc.h",
-        "include/loia/arena.h",
-        "include/loia/array.h",
-        "include/loia/ascii.h",
-        "include/loia/assert.h",
-        "include/loia/atomic.h",
-        "include/loia/bit.h",
-        "include/loia/bitset.h",
-        "include/loia/box.h",
-        "include/loia/btree.h",
-        "include/loia/charconv.h",
-        "include/loia/compare.h",
-        "include/loia/diag.h",
-        "include/loia/dyn.h",
-        "include/loia/effect.h",
-        "include/loia/env.h",
-        "include/loia/error_set.h",
-        "include/loia/expected.h",
-        "include/loia/flat_set.h",
-        "include/loia/fmt.h",
-        "include/loia/fn.h",
-        "include/loia/fs.h",
-        "include/loia/hash.h",
-        "include/loia/hash_map.h",
-        "include/loia/initializer_list.h",
-        "include/loia/io.h",
-        "include/loia/io_error.h",
-        "include/loia/json.h",
-        "include/loia/json_meta.h",
-        "include/loia/json_reflect.h",
-        "include/loia/limits.h",
-        "include/loia/loia.h",
-        "include/loia/macros/assert.h",
-        "include/loia/macros/try.h",
-        "include/loia/math.h",
-        "include/loia/new.h",
-        "include/loia/offset_allocator.h",
-        "include/loia/optional.h",
-        "include/loia/path.h",
-        "include/loia/reflect.h",
-        "include/loia/ring.h",
-        "include/loia/rng.h",
-        "include/loia/small_vec.h",
-        "include/loia/span.h",
-        "include/loia/str_view.h",
-        "include/loia/string.h",
-        "include/loia/sync.h",
-        "include/loia/thread.h",
-        "include/loia/time.h",
-        "include/loia/try.h",
-        "include/loia/tuple.h",
-        "include/loia/unique_fn.h",
-        "include/loia/utf8.h",
-        "include/loia/utility.h",
-        "include/loia/variant.h",
-        "include/loia/vec.h",
-    ],
-    copts = LIB_COPTS,
-    includes = ["include"],
+    impl_copts = IMPL_COPTS,
+    implementation_deps = [":os_error_internal"],
+    interface = "modules/loia.sys.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
     linkopts = select({
         "@platforms//os:linux": ["-lpthread"],
         "//conditions:default": [],
     }),
+    module_name = "loia.sys",
     deps = [
-        ":allocator",
-        ":allocator_hdr",
+        ":containers_seq",
+        ":core",
+        ":mem",
+        ":sys_io_error",
+        ":text",
     ],
 )
 
-cc_test(
+# ---------------------------------------------------------------------------
+# Layer 4: loia umbrella, loia.reflect, loia.test, STL bridge modules
+# ---------------------------------------------------------------------------
+
+cc_module_library(
+    name = "loia",
+    hdrs = [
+        "include/loia/macros/assert.h",
+        "include/loia/macros/try.h",
+    ],
+    includes = ["include"],
+    interface = "modules/loia.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia",
+    deps = [
+        ":containers",
+        ":core",
+        ":json",
+        ":mem",
+        ":sys",
+        ":text",
+    ],
+)
+
+cc_module_library(
+    name = "reflect",
+    interface = "modules/loia.reflect.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.reflect",
+    two_phase = True,
+    deps = [
+        ":containers_seq",
+        ":core",
+        ":json",
+        ":json_meta",
+        ":mem",
+        ":text",
+    ],
+)
+
+cc_module_library(
+    name = "test",
+    srcs = ["src/test.cpp"],
+    hdrs = ["include/loia/macros/test.h"],
+    impl_copts = IMPL_COPTS,
+    includes = ["include"],
+    interface = "modules/loia.test.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.test",
+    deps = [
+        ":containers_seq",
+        ":core",
+        ":mem",
+        ":sys",
+        ":text",
+    ],
+)
+
+cc_module_library(
+    name = "test_main",
+    srcs = ["src/test_main.cpp"],
+    impl_copts = IMPL_COPTS,
+    deps = [":test"],
+)
+
+cc_module_library(
+    name = "compare",
+    interface = "modules/loia.compare.cppm",
+    interface_copts = STL_BRIDGE_COPTS,
+    module_name = "loia.compare",
+)
+
+cc_module_library(
+    name = "initializer_list",
+    interface = "modules/loia.initializer_list.cppm",
+    interface_copts = STL_BRIDGE_COPTS,
+    module_name = "loia.initializer_list",
+)
+
+cc_module_library(
+    name = "new_ops",
+    interface = "modules/loia.new_ops.cppm",
+    interface_copts = STL_BRIDGE_COPTS,
+    module_name = "loia.new_ops",
+)
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+
+cc_module_test(
     name = "loia_test",
     size = "small",
     srcs = [
@@ -186,101 +495,120 @@ cc_test(
         "tests/variant_tuple_test.cpp",
         "tests/views_array_test.cpp",
     ],
-    copts = TEST_COPTS,
+    impl_copts = TEST_COPTS,
     deps = [
+        ":compare",
+        ":initializer_list",
         ":loia",
+        ":new_ops",
+        ":reflect",
+        ":test",
         ":test_main",
     ],
 )
 
-cc_library(
-    name = "test",
-    srcs = ["src/test.cpp"],
-    hdrs = [
-        "include/loia/macros/test.h",
-        "include/loia/test.h",
-    ],
-    copts = LIB_COPTS,
-    includes = ["include"],
-    deps = [":loia"],
-)
-
-cc_library(
-    name = "test_main",
-    srcs = ["src/test_main.cpp"],
-    copts = LIB_COPTS,
-    deps = [":test"],
-)
-
-cc_test(
+cc_module_test(
     name = "test_framework_test",
     size = "small",
     srcs = ["tests/test_framework_test.cpp"],
-    copts = TEST_COPTS + [
-        "-fno-exceptions",
-        "-nostdinc",
-        "-nostdinc++",
-    ],
-    deps = [
-        ":loia",
-        ":test_main",
-    ],
-)
-
-cc_test(
-    name = "aligned_test",
-    size = "small",
-    srcs = ["tests/aligned_test.cpp"],
-    copts = TEST_COPTS + [
-        "-fno-exceptions",
-        "-nostdinc",
-        "-nostdinc++",
-    ],
-    deps = [
-        ":loia",
-        ":test_main",
-    ],
-)
-
-cc_test(
-    name = "noexcept_zero_std_test",
-    size = "small",
-    srcs = ["tests/noexcept_zero_std_test.cpp"],
-    copts = TEST_COPTS + [
-        "-fno-exceptions",
-        "-nostdinc",
-        "-nostdinc++",
-    ],
-    deps = [":loia"],
-)
-
-cc_test(
-    name = "json_meta_standalone_test",
-    size = "small",
-    srcs = [
-        "tests/json_meta_standalone_codec_tu2.cpp",
-        "tests/json_meta_standalone_model.h",
-        "tests/json_meta_standalone_test.cpp",
-    ],
-    copts = TEST_COPTS + [
-        "-fno-exceptions",
-        "-nostdinc",
-        "-nostdinc++",
-    ],
-    deps = [":loia"],
-)
-
-cc_test(
-    name = "pure_macros_header_test",
-    size = "small",
-    srcs = ["tests/pure_macros_header_test.cpp"],
-    copts = TEST_COPTS + [
-        "-fno-exceptions",
-        "-nostdinc",
-        "-nostdinc++",
-    ],
+    impl_copts = STRICT_TEST_COPTS,
     deps = [
         ":loia",
         ":test",
+        ":test_main",
+    ],
+)
+
+cc_module_test(
+    name = "aligned_test",
+    size = "small",
+    srcs = ["tests/aligned_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [
+        ":containers_seq",
+        ":core",
+        ":mem",
+        ":test",
+        ":test_main",
+        ":text",
+    ],
+)
+
+cc_module_test(
+    name = "noexcept_zero_std_test",
+    size = "small",
+    srcs = ["tests/noexcept_zero_std_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [
+        ":loia",
+        ":reflect",
+    ],
+)
+
+cc_module_library(
+    name = "json_meta_standalone_model",
+    interface = "tests/json_meta_standalone_model.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.test_json_meta_model",
+    visibility = ["//visibility:private"],
+    deps = [
+        ":containers_seq",
+        ":core",
+        ":json_meta",
+        ":text",
+    ],
+)
+
+cc_module_library(
+    name = "json_meta_standalone_codec_tu2",
+    srcs = ["tests/json_meta_standalone_codec_tu2.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    visibility = ["//visibility:private"],
+    deps = [
+        ":json_meta_standalone_model",
+        ":reflect",
+    ],
+)
+
+cc_module_test(
+    name = "json_meta_standalone_test",
+    size = "small",
+    srcs = ["tests/json_meta_standalone_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    implementation_deps = [":json_meta_standalone_codec_tu2"],
+    deps = [
+        ":core",
+        ":json_meta_standalone_model",
+        ":mem",
+    ],
+)
+
+cc_module_test(
+    name = "pure_macros_header_test",
+    size = "small",
+    srcs = ["tests/pure_macros_header_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [":macros"],
+)
+
+# Stock cc_library custom allocator provider proving label_flag(":allocator") swap ABI
+# works across the `export extern "C++"` module boundary.
+cc_library(
+    name = "custom_alloc_provider",
+    srcs = ["tests/custom_allocator_provider.cpp"],
+    copts = IMPL_COPTS,
+)
+
+cc_module_test(
+    name = "custom_allocator_test",
+    size = "small",
+    srcs = ["tests/custom_allocator_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    tags = ["manual"],
+    deps = [
+        ":containers_seq",
+        ":core",
+        ":mem",
+        ":text",
     ],
 )

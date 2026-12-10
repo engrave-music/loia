@@ -4,15 +4,10 @@
 #include <set>
 #include <utility> // std::pair foreign-pair interop
 
-#include <loia/arc.h>
-#include <loia/box.h>
-#include <loia/btree.h>
-#include <loia/flat_set.h>
-#include <loia/rng.h>
-#include <loia/str_view.h>
-#include <loia/string.h>
-#include <loia/test.h>
-#include <loia/vec.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace loia::detail {
 

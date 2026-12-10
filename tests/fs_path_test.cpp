@@ -1,20 +1,12 @@
-#include <loia/array.h>
-#include <loia/fmt.h>
-#include <loia/fs.h>
-#include <loia/path.h>
-#include <loia/rng.h>
-#include <loia/span.h>
-#include <loia/str_view.h>
-#include <loia/string.h>
-#include <loia/utility.h>
-#include <loia/vec.h>
-
 #if !defined(_WIN32)
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
 
-#include <loia/test.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

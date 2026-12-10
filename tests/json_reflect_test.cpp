@@ -1,13 +1,14 @@
-#include <loia/json_reflect.h>
-
 #include <optional>
 #include <string>
 #include <utility>
 #include <variant>
 #include <vector>
 
-#include <loia/reflect.h>
-#include <loia/test.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.reflect;
+import loia.test;
 
 namespace reflect_link_test {
 

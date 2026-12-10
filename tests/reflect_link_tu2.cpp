@@ -1,7 +1,7 @@
-#include <loia/diag.h>
-#include <loia/effect.h>
-#include <loia/json_reflect.h>
-#include <loia/reflect.h>
+import loia.core;
+import loia.text;
+import loia.json;
+import loia.reflect;
 
 namespace reflect_link_test {
 

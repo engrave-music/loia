@@ -1,12 +1,7 @@
-#include <loia/algo.h>
-#include <loia/arc.h>
-#include <loia/box.h>
-#include <loia/limits.h>
-#include <loia/math.h>
-#include <loia/ring.h>
-#include <loia/rng.h>
-#include <loia/string.h>
-#include <loia/test.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

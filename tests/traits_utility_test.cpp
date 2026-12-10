@@ -1,9 +1,9 @@
 #include <functional>
 
-#include <loia/test.h>
-#include <loia/traits.h>
-#include <loia/types.h>
-#include <loia/utility.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

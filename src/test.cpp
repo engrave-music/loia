@@ -1,15 +1,4 @@
-#include "loia/test.h"
-
-#include "loia/algo.h"
-#include "loia/atomic.h"
-#include "loia/env.h"
-#include "loia/fs.h"
-#include "loia/io.h"
-#include "loia/rng.h"
-#include "loia/sync.h"
-#include "loia/thread.h"
-#include "loia/time.h"
-#include "loia/vec.h"
+module;
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -39,6 +28,14 @@
 #include <sys/prctl.h>
 #endif
 #endif
+
+module loia.test;
+
+import loia.core;
+import loia.mem;
+import loia.text;
+import loia.containers.seq;
+import loia.sys;
 
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
 #define LOIA_TEST_UNDER_SANITIZER 1

@@ -1,6 +1,4 @@
-#include "loia/sync.h"
-
-#include "loia/alloc.h"
+module;
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -16,6 +14,11 @@
 
 #include <pthread.h>
 #endif
+
+module loia.sys;
+
+import loia.core;
+import loia.mem;
 
 namespace loia {
 

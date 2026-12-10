@@ -1,5 +1,3 @@
-#include <loia/hash_map.h>
-
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -7,13 +5,10 @@
 #include <unordered_set>
 #include <vector>
 
-#include <loia/box.h>
-#include <loia/hash.h>
-#include <loia/limits.h>
-#include <loia/rng.h>
-#include <loia/string.h>
-#include <loia/test.h>
-#include <loia/tuple.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

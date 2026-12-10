@@ -1,4 +1,7 @@
-#include "loia/vec.h"
+module loia.containers.seq;
+
+import loia.core;
+import loia.mem;
 
 namespace loia::detail {
 

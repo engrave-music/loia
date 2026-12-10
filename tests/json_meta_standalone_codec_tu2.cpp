@@ -1,12 +1,11 @@
 // Second TU: includes the model header (which used ONLY <loia/json_meta.h>) alongside
 // <loia/json_reflect.h> to verify cross-TU specialization discovery and fast-path RawLayout codecs.
-#include <loia/json_reflect.h>
-
-#include "tests/json_meta_standalone_model.h"
+import loia.reflect;
+import loia.test_json_meta_model;
 
 namespace json_meta_standalone {
 
-int run_cross_tu_json_codec_checks() noexcept {
+extern "C++" int run_cross_tu_json_codec_checks() noexcept {
     // Full round-trip covering JsonEnum, JsonMeta (rename, null_policy, json_fields, json_range,
     // json_non_empty, json_max_chars, json_key, json_emit_null), JsonNullable, JsonRaw, JsonKvMap,
     // OptNestedObject, VecNestedObject, and Optional<EmptyMarker>.

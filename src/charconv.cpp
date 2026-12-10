@@ -1,7 +1,8 @@
-#include "loia/charconv.h"
+module loia.text;
 
-#include "charconv_internal.h"
-#include "loia/fmt.h"
+import loia.core;
+import loia.mem;
+import loia.internal.charconv;
 
 namespace loia {
 

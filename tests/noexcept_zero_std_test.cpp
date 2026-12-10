@@ -1,10 +1,11 @@
 // Deliberately includes ONLY <loia/*.h> with ZERO C/C++ standard library
 // headers and compiles under -fno-exceptions -Wall -Wextra -Wpedantic -Werror.
-#include <loia/charconv.h>
-#include <loia/json_reflect.h>
-#include <loia/loia.h>
-#include <loia/reflect.h>
-#include <loia/try.h>
+
+#include <loia/macros/assert.h>
+#include <loia/macros/try.h>
+
+import loia;
+import loia.reflect;
 
 namespace zero_std_test {
 

@@ -1,4 +1,4 @@
-#include "loia/rng.h"
+module;
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -20,6 +20,11 @@
 #include <sys/syscall.h>
 #endif
 #endif
+
+module loia.containers.seq;
+
+import loia.core;
+import loia.mem;
 
 namespace loia {
 

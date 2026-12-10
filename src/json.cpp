@@ -1,4 +1,4 @@
-#include "loia/json.h"
+module;
 
 #if defined(__AVX2__)
 #include <immintrin.h>
@@ -12,11 +12,13 @@
 #include <arm_neon.h>
 #endif
 
-#include "charconv_internal.h"
-#include "loia/algo.h"
-#include "loia/alloc.h"
-#include "loia/utf8.h"
-#include "loia/vec.h"
+module loia.json;
+
+import loia.core;
+import loia.mem;
+import loia.text;
+import loia.containers.seq;
+import loia.internal.charconv;
 
 namespace loia {
 

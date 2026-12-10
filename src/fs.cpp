@@ -1,13 +1,4 @@
-#include "loia/fs.h"
-
-#include "loia/array.h"
-#include "loia/atomic.h"
-#include "loia/env.h"
-#include "loia/fmt.h"
-#include "loia/limits.h"
-#include "loia/rng.h"
-#include "loia/utility.h"
-#include "os_error_internal.h"
+module;
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -32,6 +23,14 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 #endif
+
+module loia.sys;
+
+import loia.core;
+import loia.mem;
+import loia.text;
+import loia.containers.seq;
+import loia.internal.os_error;
 
 namespace loia::path::detail {
 

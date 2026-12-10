@@ -1,13 +1,11 @@
 // Zero-STL, -fno-exceptions self-test for <loia/test.h>.
-#include <loia/test.h>
 
-#include <loia/assert.h>
-#include <loia/atomic.h>
-#include <loia/box.h>
-#include <loia/expected.h>
-#include <loia/io.h>
-#include <loia/optional.h>
-#include <loia/vec.h>
+#include <loia/macros/test.h>
+
+#include <loia/macros/assert.h>
+
+import loia;
+import loia.test;
 
 namespace test_fw {
 

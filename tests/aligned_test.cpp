@@ -1,9 +1,12 @@
 // Zero-STL, -fno-exceptions tests for <loia/aligned.h> using <loia/test.h>.
-#include <loia/aligned.h>
 
-#include <loia/box.h>
-#include <loia/string.h>
-#include <loia/test.h>
+#include <loia/macros/test.h>
+
+import loia.core;
+import loia.mem;
+import loia.text;
+import loia.containers.seq;
+import loia.test;
 
 namespace {
 

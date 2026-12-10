@@ -4,11 +4,12 @@
 // - owner-defined loia::RawLayout<Vec<T>> and loia::RawLayout<Optional<T>> across trivial,
 //   non-trivial, empty, non-standard-layout, and niche-specialized types
 // - loia::macro_rt + LOIA_ASSERT / LOIA_TRY* macros
-#include <loia/assert.h>
-#include <loia/box.h>
-#include <loia/try.h>
+#include <loia/macros/assert.h>
+#include <loia/macros/try.h>
 
-#include "tests/json_meta_standalone_model.h"
+import loia.core;
+import loia.mem;
+import loia.test_json_meta_model;
 
 namespace {
 

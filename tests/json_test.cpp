@@ -1,5 +1,3 @@
-#include <loia/json.h>
-
 #include <cfenv>
 #include <charconv>
 #include <cmath>
@@ -7,10 +5,10 @@
 #include <string>
 #include <string_view>
 
-#include <loia/algo.h>
-#include <loia/test.h>
-#include <loia/thread.h>
-#include <loia/vec.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

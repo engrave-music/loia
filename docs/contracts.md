@@ -6,8 +6,8 @@
 
 | Rule | Who upholds it | Enforcement mechanism | Failure mode |
 | --- | --- | --- | --- |
-| Zero C++ stdlib headers in `include/loia/` & `src/` | `loia` authors | `-nostdinc -nostdinc++` on `noexcept_zero_std_test` | Build failure |
-| Zero public macros in umbrella `loia/loia.h` (opt-in `loia/try.h` only) | `loia` authors | Header policy (C++20/23 module-ready) | Module / hygiene failure |
+| Zero C++ stdlib headers in core `modules/` & `src/` | `loia` authors | `-nostdinc -nostdinc++` on all non-STL `.cppm` targets and strict tests | Build failure |
+| Zero macros in module interfaces (pure `#define` companions in `include/loia/macros/{assert,try,test}.h`) | `loia` authors | Pure C++23 module interfaces + zero-include macro headers | Module / hygiene failure |
 | No `operator<=>` / `<compare>` (`==`, `!=`, `<`, `<=`, `>`, `>=` only) | `loia` authors | Design rule (`<compare>` never included) | Compile overhead / ABI break |
 | `loia` never throws; OOM aborts on infallible APIs | `loia` authors | `noexcept`, `Expected` / `Optional` / `try_*`, `oom_abort()` | Process abort on OOM (use `try_*` to handle) |
 | Unwind safety for throwing consumer ctors, copies, conversions, unary predicates, visitors, monadic callbacks, and ADL `swap` | `loia` authors | Staging & cleanup guards on mutating paths | Exception propagates cleanly; invariants preserved |
@@ -20,8 +20,8 @@
 
 ## Zero-STL, Zero-Macro, and Comparison Surface (`<compare>` / `operator<=>`)
 
-- **Zero C++ standard library includes**: Headers under `include/loia/` and implementation files under `src/` never include C++ standard library headers. Type traits and primitives use compiler builtins directly; `src/` includes only minimal OS/C/SIMD headers.
-- **Zero public preprocessor macros in core headers**: All headers included by `<loia/loia.h>` define no macros so they can be wrapped cleanly in C++20/23 module units. `<loia/try.h>` is the sole opt-in macro header (`LOIA_TRY*`, `LOIA_CONSTEVAL_FAIL`, `LOIA_COLD_ERROR`, `LOIA_PRESERVE_MOST`) and is intentionally excluded from `<loia/loia.h>`.
+- **Zero C++ standard library includes**: All non-STL module interfaces under `modules/` and implementation files under `src/` never include C++ standard library headers. Type traits and primitives use compiler builtins directly; `src/` includes only minimal OS/C/SIMD headers in Global Module Fragments (`module;`).
+- **Zero macros in module interfaces**: Every `loia.*` module interface is macro-free C++23. Companion preprocessor macros live strictly in three zero-include headers under `include/loia/macros/{assert,try,test}.h` backed by exported `loia::macro_rt` / `loia::test::macro_rt`.
 - **Toolchain context**: `engrave-music` builds exclusively with hermetic `xclang` (Clang 23 + bundled `libc++` + `compiler-rt` + `lld`, Itanium ABI across both `x86_64-w64-mingw32` UCRT on Windows and `x86_64-unknown-linux-gnu` glibc on Linux — neither MSVC STL nor GCC `libstdc++` is used), while progressively migrating away from `libc++` to `loia`.
 - **Why `loia` exposes `==`, `!=`, `<`, `<=`, `>`, `>=` and no `operator<=>`**:
   1. Including `<compare>` in `xclang`'s bundled `libc++` pulls 82 headers, 1,896 preprocessed lines, and 1,660 macros (+60.7 ms/TU on Windows).
@@ -48,7 +48,7 @@ Use `std::weak_ordering` or `std::partial_ordering` when member types have weake
 `loia` itself never throws C++ exceptions and compiles cleanly with or without `-fno-exceptions`:
 
 - Expected/recoverable failures use `loia::Expected<T, E>`, `loia::IoResult<T>`, or `loia::Optional<T>`.
-- Heap allocations route through `<loia/alloc.h>` (`alloc_bytes`, `realloc_bytes`, `free_bytes`).
+- Heap allocations route through `loia.alloc` (`alloc_bytes`, `realloc_bytes`, `free_bytes`).
 - Infallible operations abort via `loia::oom_abort()` on allocation failure.
 - Fallible `try_*` APIs (`try_make_box`, `try_reserve`, `try_push`, `try_spawn`, `try_create`, etc.) return `bool`, `nullptr`, or `Optional` without throwing or aborting on OOM.
 
@@ -74,7 +74,7 @@ Mutating `loia` operations stage new elements or hold local cleanup guards (`Def
 
 Forbidding throwing destructors and throwing move operations eliminates `valueless_by_exception` in sum types, move-rollback branches during container growth/rehashing, and exception paths during teardown.
 
-`<loia/traits.h>` defines two admission concepts:
+`loia.core` defines two admission concepts:
 
 - **`NothrowMoveOrImmovable<T>`**: requires `is_nothrow_destructible_v<T>`, plus `is_nothrow_move_constructible_v<T>` if move-constructible, plus `is_nothrow_move_assignable_v<T>` if move-assignable. Immovable types (`= delete` move operations) satisfy this concept.
 - **`NothrowRelocatable<T>`**: requires `is_nothrow_destructible_v<T>`, `is_nothrow_move_constructible_v<T>`, and (if move-assignable) `is_nothrow_move_assignable_v<T>`. Used by containers that relocate elements on growth or erasure.
@@ -119,12 +119,12 @@ struct MyValue {
 
 Every binary ordering/equality operator, comparator, key-equality predicate, and hasher invoked by `loia` must be `noexcept`, including implicit conversion of the return value to `bool` or `u64`:
 
-- `<loia/traits.h>`:
+- `loia.core`:
   - `NothrowConvertibleTo<From, To>`
   - `NothrowEqComparable<T, U = T>`: `{ t == u } noexcept -> NothrowConvertibleTo<bool>`
   - `NothrowLtComparable<T, U = T>`: `{ t < u } noexcept -> NothrowConvertibleTo<bool>`
   - `NothrowBinaryPredicate<F, A, B = A>`: `{ f(a, b) } noexcept -> NothrowConvertibleTo<bool>`
-- `<loia/hash.h>`:
+- `loia.containers.hash`:
   - `NothrowHasher<H, K>`: `{ h(k) } noexcept -> NothrowConvertibleTo<u64>`
 
 Because proxy return types can have a `noexcept` conversion to `bool` paired with a throwing `operator!`, `loia` always converts predicate and comparison results with `static_cast<bool>(expr)` before negating.
@@ -133,7 +133,7 @@ Because proxy return types can have a `noexcept` conversion to `bool` paired wit
 
 - **Vocabulary & container comparisons**: `operator==`, `!=`, `<`, `<=`, `>`, `>=` on `Pair`, `Tuple`, `Optional`, `Expected`, `Variant`, `ErrorSet`, `Box`, `Array`, `Vec`, `SmallVec`, `Ring`, `FlatSet`, `FlatMap`, `BTree*`, `Hash*`, and `SegmentedHash*` are constrained by `NothrowEqComparable` / `NothrowLtComparable` and are unconditionally `noexcept`.
 - **Container lookups & comparator-only mutations**: `find`, `contains`, `count`, `lower_bound`, `upper_bound`, `equal_range`, `at`, `get`, `rehash`, `reserve`, `erase(key/pos/range)`, `BTree::merge`, and rvalue-key `insert` are unconditionally `noexcept` with no comparator/hasher rollback guards.
-- **Algorithms (`<loia/algo.h>`)**: `Less`, `min`, `max`, `clamp`, `find`, `find_index`, `contains`, `lower_bound`, `upper_bound`, `equal`, `lexicographical_compare`, `insertion_sort`, `sort`, `stable_sort`, and `unique` require `NothrowEqComparable`, `NothrowLtComparable`, or `NothrowBinaryPredicate` (both operand directions for `Tuple` `<`, `lexicographical_compare`, and sort comparators).
+- **Algorithms (`loia.containers.seq`)**: `Less`, `min`, `max`, `clamp`, `find`, `find_index`, `contains`, `lower_bound`, `upper_bound`, `equal`, `lexicographical_compare`, `insertion_sort`, `sort`, `stable_sort`, and `unique` require `NothrowEqComparable`, `NothrowLtComparable`, or `NothrowBinaryPredicate` (both operand directions for `Tuple` `<`, `lexicographical_compare`, and sort comparators).
 - **Lambdas & function pointers**:
   - Mark every comparator, equality, and hash lambda `noexcept`:
     ```cpp
@@ -151,14 +151,14 @@ Because proxy return types can have a `noexcept` conversion to `bool` paired wit
       bool operator==(const Node &) const noexcept = default;
   };
   ```
-- **Callables (`<loia/fn.h>`, `<loia/unique_fn.h>`)**: `FnRef<R(Args...) [const] [noexcept]>` and `UniqueFn<R(Args...) [const | &&] [noexcept], InlineBytes>` distinguish `noexcept` call signatures from throwing ones; non-`noexcept` signatures remain open to throwing consumer callbacks. Consuming `&&` / `&& noexcept` `UniqueFn` signatures destroy their stored target before returning and reject reference return types.
-- **Fat-pointer traits (`<loia/dyn.h>`)**: `DynTrait` requires a trivially destructible `VTable` and a stateless, trivially copyable/destructible, non-final `Interface`; `Box<Dyn<Trait>>` requires `is_nothrow_destructible_v<T>`.
+- **Callables (`loia.core`, `loia.mem`)**: `FnRef<R(Args...) [const] [noexcept]>` and `UniqueFn<R(Args...) [const | &&] [noexcept], InlineBytes>` distinguish `noexcept` call signatures from throwing ones; non-`noexcept` signatures remain open to throwing consumer callbacks. Consuming `&&` / `&& noexcept` `UniqueFn` signatures destroy their stored target before returning and reject reference return types.
+- **Fat-pointer traits (`loia.mem`)**: `DynTrait` requires a trivially destructible `VTable` and a stateless, trivially copyable/destructible, non-final `Interface`; `Box<Dyn<Trait>>` requires `is_nothrow_destructible_v<T>`.
 
 ---
 
 ## Trivial Relocatability
 
-`loia::TriviallyRelocatable<T>` (`loia::is_trivially_relocatable_v<T>` in `<loia/traits.h>`) enables `realloc_array`, `mem_copy`, and `mem_move` fast paths in `Vec`, `SmallVec`, and `Ring`.
+`loia::TriviallyRelocatable<T>` (`loia::is_trivially_relocatable_v<T>` in `loia.core`) enables `realloc_array`, `mem_copy`, and `mem_move` fast paths in `Vec`, `SmallVec`, and `Ring`.
 
 A type qualifies if any of the following hold:
 

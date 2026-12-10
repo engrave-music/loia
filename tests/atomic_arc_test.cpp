@@ -1,8 +1,7 @@
-#include <loia/arc.h>
-#include <loia/atomic.h>
-#include <loia/test.h>
-#include <loia/thread.h>
-#include <loia/vec.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

@@ -1,15 +1,8 @@
-#include <loia/box.h>
-#include <loia/diag.h>
-#include <loia/effect.h>
-#include <loia/error_set.h>
-#include <loia/expected.h>
-#include <loia/fn.h>
-#include <loia/io.h>
-#include <loia/string.h>
-#include <loia/test.h>
-#include <loia/thread.h>
-#include <loia/try.h>
-#include <loia/vec.h>
+#include <loia/macros/test.h>
+#include <loia/macros/try.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

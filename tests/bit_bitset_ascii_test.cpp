@@ -1,15 +1,10 @@
 #include <bit>
 #include <iterator>
 
-#include <loia/ascii.h>
-#include <loia/bit.h>
-#include <loia/bitset.h>
-#include <loia/btree.h>
-#include <loia/limits.h>
-#include <loia/math.h>
-#include <loia/ring.h>
-#include <loia/test.h>
-#include <loia/utility.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

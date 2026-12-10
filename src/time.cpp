@@ -1,4 +1,4 @@
-#include "loia/time.h"
+module;
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -11,6 +11,8 @@
 #else
 #include <time.h>
 #endif
+
+module loia.core;
 
 namespace loia {
 

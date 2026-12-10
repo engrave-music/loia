@@ -1,12 +1,15 @@
-#include "loia/utf8.h"
-
-#include "loia/fmt.h"
+module;
 
 #if defined(__SSE2__)
 #include <emmintrin.h>
 #elif defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
+
+module loia.text;
+
+import loia.core;
+import loia.mem;
 
 namespace loia::utf8 {
 

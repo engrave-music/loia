@@ -3,10 +3,10 @@
 #include <string_view>
 #include <vector>
 
-#include <loia/array.h>
-#include <loia/span.h>
-#include <loia/str_view.h>
-#include <loia/test.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

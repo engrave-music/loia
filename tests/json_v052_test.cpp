@@ -10,11 +10,11 @@
 #include <string_view>
 #include <vector>
 
-#include <loia/json.h>
-#include <loia/json_reflect.h>
-#include <loia/test.h>
-#include <loia/thread.h>
-#include <loia/vec.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.reflect;
+import loia.test;
 
 namespace {
 

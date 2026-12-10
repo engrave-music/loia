@@ -4,8 +4,10 @@
 #include <string_view>
 #include <vector>
 
-#include <loia/json.h>
-#include <loia/test.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

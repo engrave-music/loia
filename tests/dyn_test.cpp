@@ -1,11 +1,7 @@
-#include "loia/dyn.h"
+#include <loia/macros/test.h>
 
-#include <loia/test.h>
-
-#include "loia/expected.h"
-#include "loia/string.h"
-#include "loia/unique_fn.h"
-#include "loia/vec.h"
+import loia;
+import loia.test;
 
 namespace {
 

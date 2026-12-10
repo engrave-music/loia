@@ -6,10 +6,12 @@
 #include <string>
 #include <vector>
 
-#include <loia/compare.h>
-#include <loia/initializer_list.h>
-#include <loia/new.h>
-#include <loia/test.h>
+#include <loia/macros/test.h>
+
+import loia.compare;
+import loia.initializer_list;
+import loia.new_ops;
+import loia.test;
 
 namespace loia_compare_link_test {
 

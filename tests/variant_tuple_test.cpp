@@ -1,11 +1,7 @@
-#include <loia/box.h>
-#include <loia/error_set.h>
-#include <loia/expected.h>
-#include <loia/string.h>
-#include <loia/test.h>
-#include <loia/tuple.h>
-#include <loia/variant.h>
-#include <loia/vec.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

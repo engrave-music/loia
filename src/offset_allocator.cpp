@@ -1,7 +1,6 @@
-#include "loia/offset_allocator.h"
+module loia.mem;
 
-#include "loia/alloc.h"
-#include "loia/utility.h"
+import loia.core;
 
 namespace loia {
 

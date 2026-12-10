@@ -1,12 +1,7 @@
-#include <loia/arc.h>
-#include <loia/box.h>
-#include <loia/expected.h>
-#include <loia/fn.h>
-#include <loia/offset_allocator.h>
-#include <loia/optional.h>
-#include <loia/string.h>
-#include <loia/test.h>
-#include <loia/variant.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

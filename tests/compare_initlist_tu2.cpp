@@ -2,9 +2,9 @@
 // (zero other C++ standard library headers) to verify cross-TU ABI compatibility
 // with consumers that also include <compare>, <initializer_list>, and <loia/test.h>.
 
-#include <loia/compare.h>
-#include <loia/initializer_list.h>
-#include <loia/new.h>
+import loia.compare;
+import loia.initializer_list;
+import loia.new_ops;
 
 namespace loia_compare_link_test {
 

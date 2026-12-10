@@ -1,9 +1,9 @@
 // Include loia wrappers BEFORE STL/loia-test headers to verify coexistence in
 // loia-first order (and cross-TU linking against compare_initlist_tu2.cpp).
 // clang-format off
-#include <loia/compare.h>
-#include <loia/initializer_list.h>
-#include <loia/new.h>
+import loia.compare;
+import loia.initializer_list;
+import loia.new_ops;
 // clang-format on
 
 #include <compare>
@@ -15,9 +15,10 @@
 #include <variant>
 #include <vector>
 
-#include <loia/limits.h>
-#include <loia/test.h>
-#include <loia/traits.h>
+#include <loia/macros/test.h>
+
+import loia.core;
+import loia.test;
 
 namespace loia_compare_link_test {
 

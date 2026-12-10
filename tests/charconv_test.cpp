@@ -4,13 +4,10 @@
 #include <cfloat>
 #include <cmath>
 
-#include <loia/charconv.h>
-#include <loia/fmt.h>
-#include <loia/limits.h>
-#include <loia/string.h>
-#include <loia/test.h>
-#include <loia/utility.h>
-#include <loia/vec.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

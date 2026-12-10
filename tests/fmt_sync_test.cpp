@@ -1,14 +1,10 @@
 #include <string>
 #include <string_view>
 
-#include <loia/atomic.h>
-#include <loia/fmt.h>
-#include <loia/limits.h>
-#include <loia/sync.h>
-#include <loia/test.h>
-#include <loia/thread.h>
-#include <loia/time.h>
-#include <loia/vec.h>
+#include <loia/macros/test.h>
+
+import loia;
+import loia.test;
 
 namespace {
 

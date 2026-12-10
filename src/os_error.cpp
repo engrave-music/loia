@@ -1,5 +1,4 @@
-#include "loia/fmt.h"
-#include "os_error_internal.h"
+module;
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -13,6 +12,12 @@
 #include <errno.h>
 #include <string.h>
 #endif
+
+module loia.internal.os_error;
+
+import loia.core;
+import loia.text;
+import loia.sys.io_error;
 
 namespace loia::detail {
 
@@ -204,7 +209,7 @@ Unexpected<IoError> make_errno_error(int err, StrView context) {
 
 namespace loia {
 
-IoError io_error_from_os(i32 os_error, StrView context) noexcept {
+extern "C++" IoError io_error_from_os(i32 os_error, StrView context) noexcept {
 #if defined(_WIN32)
     return detail::make_win32_error(static_cast<u32>(os_error), context).error();
 #else
