@@ -25,8 +25,9 @@ See [docs/contracts.md](docs/contracts.md) for the full value, comparison, hashi
 | `loia.containers` (`//:containers`) | Re-exports `loia.containers.seq` (`//:containers_seq`: `Vec`, `SmallVec`, `Ring`, `AlignedArray`/`AlignedVec`, `algo`, `rng`), `loia.containers.tree` (`//:containers_tree`: `FlatSet`/`FlatMap`, `BTree*`), and `loia.containers.hash` (`//:containers_hash`: `Hash`, `HashMap`/`HashSet`, `SegmentedHashMap`/`SegmentedHashSet`). |
 | `loia.json_meta` (`//:json_meta`) | Lightweight JSON customization & metadata module (`JsonMeta<T>`, `JsonEnum<E>`, `JsonCodec<T>`, `JsonRaw`, `JsonNullable<T>`, `JsonKvMap<V>`, `JsonCase`, `JsonNullPolicy`, `JsonKindMask`, `json_fields`/`json_field`, and field modifiers) without pulling in `loia.json` or `loia.reflect`. |
 | `loia.json` (`//:json`) | Re-exports `loia.json_meta`; provides strict RFC 8259 streaming `JsonReader`/`JsonWriter`, 32-byte `Json` DOM, `JsonRef`, `JsonArray`, `JsonObject`, `parse_json`, `dump_json`, `format_json_error`, and `json_equal`. |
+| `loia.xml` (`//:xml`) | Opt-in zero-STL port of `pugixml 1.15` core DOM, in-situ parser, encoding transcoding (UTF-8/16/32/Latin-1), and serializer (`XmlDocument`, `XmlNode`, `XmlAttribute`, `XmlText`, `XmlWriter`, `XmlError`, `parse_xml`, `parse_xml_in_place`, `dump_xml`, `format_xml_error`). Routes all allocations through `loia.alloc`. |
 | `loia.sys` (`//:sys`) | Re-exports `loia.sys.io_error` (`//:sys_io_error`: `IoErrorCode`, `IoError`, `IoResult<T>`, `io_error_from_os`); provides `path`, `io` (`write_stdout`/`write_stderr`, `print`/`println`/`eprint`/`eprintln`), `env`, `fs`, `sync` (`Mutex`, `StopSource`/`StopToken`, `CondVar`, `OnceFlag`), and `thread` (`Thread`, `ThreadId`, `this_thread`). |
-| `loia` (`//:loia`) | Umbrella module re-exporting `loia.{core,mem,text,containers,json,sys}` (`-nostdinc -nostdinc++` clean) and exposing `include/loia/macros/{assert,try}.h`. Does **not** re-export `loia.reflect`, `loia.test`, or STL bridges. |
+| `loia` (`//:loia`) | Umbrella module re-exporting `loia.{core,mem,text,containers,json,sys}` (`-nostdinc -nostdinc++` clean) and exposing `include/loia/macros/{assert,try}.h`. Does **not** re-export `loia.xml`, `loia.reflect`, `loia.test`, or STL bridges. |
 | `loia.reflect` (`//:reflect`) | Opt-in zero-macro compile-time aggregate reflection (`loia::reflect::*`) and table-driven JSON reflection codec (`from_json`, `from_json_dom`, `to_json`, `to_json_dom`). |
 | `loia.test` (`//:test`, `//:test_main`) | Opt-in zero-STL, `-fno-exceptions`-native C++23 unit test framework (`loia::test::*`, `loia::test::macro_rt::*`) with companion `include/loia/macros/test.h`. |
 | `loia.compare` (`//:compare`) | Opt-in C++23 three-way comparison bridge (`PartialOrdering`, `WeakOrdering`, `StrongOrdering`) wrapping `libc++`'s `<__compare/ordering.h>` (fallback `<compare>`). |
@@ -89,4 +90,4 @@ bazel test --config=tsan //...
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) — see [THIRD_PARTY.md](THIRD_PARTY.md) for third-party attributions.

@@ -320,6 +320,22 @@ cc_module_library(
 )
 
 cc_module_library(
+    name = "xml",
+    srcs = ["src/xml.cpp"],
+    impl_copts = IMPL_COPTS,
+    interface = "modules/loia.xml.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.xml",
+    two_phase = True,
+    deps = [
+        ":alloc",
+        ":containers_seq",
+        ":core",
+        ":text",
+    ],
+)
+
+cc_module_library(
     name = "sys_io_error_iface",
     interface = "modules/sys_io_error.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
@@ -642,6 +658,37 @@ cc_library(
     copts = IMPL_COPTS,
     tags = ["manual"],
     visibility = ["//visibility:private"],
+)
+
+cc_module_test(
+    name = "xml_test",
+    size = "small",
+    srcs = ["tests/xml_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [
+        ":alloc",
+        ":containers_seq",
+        ":core",
+        ":test",
+        ":test_main",
+        ":text",
+        ":xml",
+    ],
+)
+
+cc_module_test(
+    name = "xml_custom_allocator_test",
+    size = "small",
+    srcs = ["tests/xml_custom_allocator_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    tags = ["manual"],
+    deps = [
+        ":alloc",
+        ":containers_seq",
+        ":core",
+        ":text",
+        ":xml",
+    ],
 )
 
 cc_module_test(
