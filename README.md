@@ -14,7 +14,7 @@ See [docs/contracts.md](docs/contracts.md) for the full value, comparison, hashi
 - **Centralized swappable allocator**: All owning types route heap allocations through `loia.alloc` (`export extern "C++"` `alloc_bytes`/`realloc_bytes`/`free_bytes`/`oom_abort` with `(size, align)`), backed by a Bazel `label_flag` (`//:allocator`, defaulting to `//:system_alloc`) so switching to `mimalloc` or a custom allocator requires a single flag. Infallible operations abort on OOM; fallible `try_*` APIs return `bool`/`nullptr`/`Optional` without throwing.
 - **Trivial relocatability**: `loia::TriviallyRelocatable<T>` / `loia::is_trivially_relocatable_v<T>` combines explicit trait specialization, inheritance-safe intrusive opt-in (`using trivially_relocatable_self = MyType;`), trivially copyable detection, container propagation, and zero-bloat Clang structured-binding-pack inspection for plain aggregates — enabling `realloc`/`memmove` fast paths in `Vec` and `SmallVec`.
 
-## Modules (`v0.19.0`)
+## Modules (`v0.20.0`)
 
 | Module (Bazel Target) | Contents |
 | --- | --- |
@@ -41,6 +41,11 @@ See [docs/contracts.md](docs/contracts.md) for the full value, comparison, hashi
 | `<loia/macros/assert.h>` | Pure-`#define` `LOIA_ASSERT` / `LOIA_DEBUG_ASSERT` backed by `::loia::macro_rt::assert_fail`. |
 | `<loia/macros/try.h>` | Pure-`#define` `LOIA_TRY`, `LOIA_TRY_VOID`, `LOIA_TRY_ASSIGN`, `LOIA_TRY_LET`, `LOIA_TRY_BORROW`, `LOIA_CONSTEVAL_FAIL`, `LOIA_COLD_ERROR`, `LOIA_PRESERVE_MOST` backed by `::loia::macro_rt`. |
 | `<loia/macros/test.h>` | Pure-`#define` `TEST`, `CHECK`, `REQUIRE`, `CHECK_NEAR`, `CHECK_OK`, `REQUIRE_UNWRAP`, `SUBCASE`, `INFO`, `CAPTURE`, `CHECK_DEATH` backed by `::loia::test::macro_rt`. |
+
+## v0.20.0
+
+- **Pure C++23 XML module (`loia.xml` / `@loia//:xml`)**: Opt-in zero-STL port of `pugixml 1.15` core DOM, in-situ parser, encoding transcoding (UTF-8/16/32/Latin-1), and serializer routing all allocations through `loia.alloc` (MIT notice preserved in `THIRD_PARTY.md`; `@pugixml` kept `dev_dependency = True` solely for differential oracle testing).
+- **Depfile-driven BMI input pruning (`//bazel/depprune` + `unused_inputs_list`)**: `cc_modules.bzl` prunes unused transitive `.pcm` BMIs per TU by default (`--@loia//bazel:prune_module_inputs`, opt-in textual header pruning via `--@loia//bazel:prune_header_inputs` to preserve `.incbin`/`.include` safety), supports `internal_partitions = {...}` and partition-scoped `.cpp` implementation units (`module M:impl_part;`), and safely retains non-ASCII case variants on Windows.
 
 ## v0.19.0
 
