@@ -4,6 +4,12 @@ import :lang;
 import :vocab;
 
 // === tuple ===
+#if defined(_MSC_VER) && !defined(__MINGW32__)
+#define LOIA_NO_UNIQUE_ADDRESS [[msvc::no_unique_address]]
+#else
+#define LOIA_NO_UNIQUE_ADDRESS [[no_unique_address]]
+#endif
+
 export namespace loia {
 
 template <class... Ts>
@@ -107,7 +113,7 @@ struct TupleLeaf {
 
     [[nodiscard]] constexpr const T &get_const() const noexcept { return value_; }
 
-    [[no_unique_address]] T value_;
+    LOIA_NO_UNIQUE_ADDRESS T value_;
 };
 
 template <usize I, class T>
@@ -1743,7 +1749,7 @@ struct VariantStorage<VariantStorageMode::PtrNiche, Ts...> {
     using StoredEmpty = conditional_t<is_void_v<EmptyAlt>, Void, remove_const_t<EmptyAlt>>;
 
     RefTarget *ptr_ = nullptr;
-    [[no_unique_address]] StoredEmpty empty_{};
+    LOIA_NO_UNIQUE_ADDRESS StoredEmpty empty_{};
 
     constexpr VariantStorage() noexcept = default;
 
@@ -1876,7 +1882,7 @@ struct VariantStorage<VariantStorageMode::AllEmpty, Ts...> {
     using IndexType = typename Meta::IndexType;
     using Bag = EmptyAltBag<typename Meta::UniqueEmpties>;
 
-    [[no_unique_address]] Bag bag_{};
+    LOIA_NO_UNIQUE_ADDRESS Bag bag_{};
     IndexType index_ = 0;
 
     constexpr VariantStorage() noexcept = default;
@@ -3999,7 +4005,7 @@ struct ExpectedValStorage<T, E, ExpectedValMode::VoidErr> {
     static constexpr bool kEmptyVal = is_stateless_empty_v<T> && !is_final_v<T>;
     using Inner = OptionalStorage<T, kEmptyVal>;
 
-    [[no_unique_address]] Inner inner_{};
+    LOIA_NO_UNIQUE_ADDRESS Inner inner_{};
     bool has_val_ = false;
 
     constexpr explicit ExpectedValStorage(ExpectedUninitTag, bool hv = false) noexcept : inner_(), has_val_(hv) {}
@@ -4084,7 +4090,7 @@ struct ExpectedValStorage<T, E, ExpectedValMode::VoidErr> {
 // Expected<EmptyOk, EmptyErr>: sizeof == 1.
 template <class T, class E>
 struct ExpectedValStorage<T, E, ExpectedValMode::BothEmpty> {
-    [[no_unique_address]] ExpectedEmptyPairBase<T, E> pair_{};
+    LOIA_NO_UNIQUE_ADDRESS ExpectedEmptyPairBase<T, E> pair_{};
     bool has_val_ = false;
 
     constexpr explicit ExpectedValStorage(ExpectedUninitTag, bool hv = false) noexcept : pair_{}, has_val_(hv) {}
@@ -4334,7 +4340,7 @@ struct ExpectedVoidStorage<E, ExpectedErrMode::VoidErr> {
 
 template <class E>
 struct ExpectedVoidStorage<E, ExpectedErrMode::EmptyErr> {
-    [[no_unique_address]] ExpectedEmptyErrBase<E> err_{};
+    LOIA_NO_UNIQUE_ADDRESS ExpectedEmptyErrBase<E> err_{};
     bool has_val_ = true;
 
     constexpr ExpectedVoidStorage() noexcept = default;
@@ -4512,7 +4518,7 @@ struct ExpectedRefStorage<T, E, ExpectedErrMode::VoidErr> {
 template <class T, class E>
 struct ExpectedRefStorage<T, E, ExpectedErrMode::EmptyErr> {
     T *ptr_ = nullptr;
-    [[no_unique_address]] ExpectedEmptyErrBase<E> err_{};
+    LOIA_NO_UNIQUE_ADDRESS ExpectedEmptyErrBase<E> err_{};
 
     constexpr explicit ExpectedRefStorage(ExpectedUninitTag, bool = false) noexcept {}
 
@@ -7311,3 +7317,5 @@ using macro_rt::try_error;
 using macro_rt::try_stage_owned;
 
 } // namespace loia::detail
+
+#undef LOIA_NO_UNIQUE_ADDRESS

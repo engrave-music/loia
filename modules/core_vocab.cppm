@@ -4,6 +4,12 @@ import :lang;
 import :num;
 
 // === optional ===
+#if defined(_MSC_VER) && !defined(__MINGW32__)
+#define LOIA_NO_UNIQUE_ADDRESS [[msvc::no_unique_address]]
+#else
+#define LOIA_NO_UNIQUE_ADDRESS [[no_unique_address]]
+#endif
+
 export namespace loia {
 
 struct NullOptT {
@@ -553,7 +559,7 @@ private:
         }
     }
 
-    [[no_unique_address]] Storage storage_{};
+    LOIA_NO_UNIQUE_ADDRESS Storage storage_{};
     bool engaged_ = false;
 };
 
@@ -2074,3 +2080,5 @@ export namespace loia {
 [[noreturn]] void panic(StrView msg) noexcept;
 
 } // namespace loia
+
+#undef LOIA_NO_UNIQUE_ADDRESS

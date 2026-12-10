@@ -10,6 +10,12 @@ export extern "C++" {
     } // namespace loia::detail
 }
 
+#if defined(_MSC_VER) && !defined(__MINGW32__)
+#define LOIA_NO_UNIQUE_ADDRESS [[msvc::no_unique_address]]
+#else
+#define LOIA_NO_UNIQUE_ADDRESS [[no_unique_address]]
+#endif
+
 export namespace loia {
 
 namespace detail::flat_detail {
@@ -561,7 +567,7 @@ private:
     }
 
     Vec<K> data_{};
-    [[no_unique_address]] Compare comp_{};
+    LOIA_NO_UNIQUE_ADDRESS Compare comp_{};
 };
 
 template <class K, class Compare>
@@ -1365,7 +1371,7 @@ private:
     }
 
     Vec<value_type> data_{};
-    [[no_unique_address]] Compare comp_{};
+    LOIA_NO_UNIQUE_ADDRESS Compare comp_{};
 };
 
 template <class K, class V, class Compare>
@@ -2825,7 +2831,7 @@ private:
     Node *leftmost_ = nullptr;
     Node *rightmost_ = nullptr;
     usize size_ = 0;
-    [[no_unique_address]] key_compare comp_{};
+    LOIA_NO_UNIQUE_ADDRESS key_compare comp_{};
 };
 
 } // namespace detail::btree_detail
@@ -4240,3 +4246,5 @@ template <class K, class Compare>
 struct IsTriviallyRelocatable<BTreeMultiSet<K, Compare>> : bool_constant<is_trivially_relocatable_v<Compare>> {};
 
 } // namespace loia
+
+#undef LOIA_NO_UNIQUE_ADDRESS

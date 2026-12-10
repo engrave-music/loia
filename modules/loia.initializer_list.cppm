@@ -15,8 +15,10 @@ export module loia.initializer_list;
 
 export namespace std {
 
+#if !defined(_MSVC_STL_VERSION)
 using std::begin;
 using std::end;
+#endif
 using std::initializer_list;
 
 } // namespace std
