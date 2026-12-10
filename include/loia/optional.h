@@ -59,8 +59,6 @@ struct OptionalExpectedParts<Expected<U, E>> {
 
 struct OptionalTransformTag {};
 
-struct OptionalLayoutAccess;
-
 template <class Self>
 inline constexpr bool is_rvalue_self_v = !is_lvalue_reference_v<Self> && !is_const_v<remove_reference_t<Self>>;
 
@@ -170,7 +168,9 @@ class Optional {
 
     template <class U>
     friend class Optional;
-    friend struct detail::OptionalLayoutAccess;
+    friend struct RawLayout<Optional<T>>;
+
+    static constexpr bool kHasRawBoolTagLayout = true;
 
     static constexpr bool kEmptyOpt = detail::is_stateless_empty_v<T> && !is_final_v<T>;
     using Storage = detail::OptionalStorage<T, kEmptyOpt>;
@@ -919,5 +919,29 @@ struct IsTriviallyRelocatable<Optional<T &>> : true_type {};
 
 template <>
 struct IsTriviallyRelocatable<Optional<void>> : true_type {};
+
+template <class T>
+struct RawLayout<Optional<T>> {
+    static constexpr bool has_bool_tag = requires { Optional<T>::kHasRawBoolTagLayout; };
+    static constexpr bool has_static_offsets = has_bool_tag && __is_standard_layout(Optional<T>);
+
+    static constexpr bool engaged_offset(usize &out_off) noexcept {
+        if constexpr (!has_static_offsets) {
+            return false;
+        } else {
+            static_assert(is_same_v<decltype(Optional<T>::engaged_), bool>, "loia::Optional<T>::engaged_ must be bool");
+            constexpr usize val_off = __builtin_offsetof(Optional<T>, storage_);
+            constexpr usize eng_off = __builtin_offsetof(Optional<T>, engaged_);
+            if constexpr (val_off != 0) {
+                return false;
+            } else {
+                out_off = eng_off;
+                return true;
+            }
+        }
+    }
+
+    static constexpr bool engaged_offset(const Optional<T> &, usize &out_off) noexcept { return engaged_offset(out_off); }
+};
 
 } // namespace loia

@@ -1,6 +1,7 @@
 // Zero-STL, -fno-exceptions self-test for <loia/test.h>.
 #include <loia/test.h>
 
+#include <loia/assert.h>
 #include <loia/atomic.h>
 #include <loia/box.h>
 #include <loia/expected.h>
@@ -314,7 +315,10 @@ void verify_child_coredump_disabled() noexcept {
 #endif
 
 TEST("death/panic_and_trap") {
+    static_assert(loia::macro_rt::abi_version == 1);
+    static_assert(loia::test::macro_rt::abi_version == 1);
     CHECK_DEATH(loia::panic("expected panic needle"), "expected panic needle");
+    CHECK_DEATH(LOIA_ASSERT(false && "expected assert needle"), "loia assert failed:");
     CHECK_DEATH(loia::oom_abort(), "");
 }
 

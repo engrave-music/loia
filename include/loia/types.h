@@ -21,7 +21,20 @@ using f64 = double;
 
 } // namespace types
 
-using namespace types;
+using types::i8;
+using types::i16;
+using types::i32;
+using types::i64;
+using types::u8;
+using types::u16;
+using types::u32;
+using types::u64;
+using types::isize;
+using types::usize;
+using types::iptr;
+using types::uptr;
+using types::f32;
+using types::f64;
 
 using size_t = usize;
 using ptrdiff_t = isize;

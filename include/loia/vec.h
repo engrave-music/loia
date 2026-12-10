@@ -9,7 +9,6 @@
 namespace loia {
 
 namespace detail {
-struct VecLayoutAccess;
 [[nodiscard]] bool vec_reallocate_trivial(void *&data, usize &cap, usize new_cap, usize elem_size, usize elem_align) noexcept;
 [[nodiscard]] usize vec_grow_capacity(usize cap, usize min_cap, usize max_sz, usize init_cap) noexcept;
 } // namespace detail
@@ -790,10 +789,23 @@ private:
         }
     }
 
-    friend struct detail::VecLayoutAccess;
+    friend struct RawLayout<Vec<T>>;
     T *data_ = nullptr;
     usize size_ = 0;
     usize cap_ = 0;
+};
+
+template <class T>
+struct RawLayout<Vec<T>> {
+    static_assert(__is_standard_layout(Vec<T>), "loia::Vec<T> must be standard-layout");
+    static_assert(is_same_v<decltype(Vec<T>::data_), T *>, "loia::Vec<T>::data_ must be T *");
+    static_assert(is_same_v<decltype(Vec<T>::size_), usize>, "loia::Vec<T>::size_ must be usize");
+
+    static constexpr usize data_offset = __builtin_offsetof(Vec<T>, data_);
+    static constexpr usize size_offset = __builtin_offsetof(Vec<T>, size_);
+    static constexpr bool is_compact = (data_offset == 0) && (size_offset == sizeof(void *));
+
+    static_assert(is_compact, "loia::Vec<T> compact layout invariant violated");
 };
 
 template <class T>

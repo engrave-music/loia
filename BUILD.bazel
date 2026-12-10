@@ -111,9 +111,12 @@ cc_library(
         "include/loia/io.h",
         "include/loia/io_error.h",
         "include/loia/json.h",
+        "include/loia/json_meta.h",
         "include/loia/json_reflect.h",
         "include/loia/limits.h",
         "include/loia/loia.h",
+        "include/loia/macros/assert.h",
+        "include/loia/macros/try.h",
         "include/loia/math.h",
         "include/loia/new.h",
         "include/loia/offset_allocator.h",
@@ -193,7 +196,10 @@ cc_test(
 cc_library(
     name = "test",
     srcs = ["src/test.cpp"],
-    hdrs = ["include/loia/test.h"],
+    hdrs = [
+        "include/loia/macros/test.h",
+        "include/loia/test.h",
+    ],
     copts = LIB_COPTS,
     includes = ["include"],
     deps = [":loia"],
@@ -246,4 +252,35 @@ cc_test(
         "-nostdinc++",
     ],
     deps = [":loia"],
+)
+
+cc_test(
+    name = "json_meta_standalone_test",
+    size = "small",
+    srcs = [
+        "tests/json_meta_standalone_codec_tu2.cpp",
+        "tests/json_meta_standalone_model.h",
+        "tests/json_meta_standalone_test.cpp",
+    ],
+    copts = TEST_COPTS + [
+        "-fno-exceptions",
+        "-nostdinc",
+        "-nostdinc++",
+    ],
+    deps = [":loia"],
+)
+
+cc_test(
+    name = "pure_macros_header_test",
+    size = "small",
+    srcs = ["tests/pure_macros_header_test.cpp"],
+    copts = TEST_COPTS + [
+        "-fno-exceptions",
+        "-nostdinc",
+        "-nostdinc++",
+    ],
+    deps = [
+        ":loia",
+        ":test",
+    ],
 )

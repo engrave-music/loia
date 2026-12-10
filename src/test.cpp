@@ -330,7 +330,7 @@ CaseResult run_single_case(const TestCase &tc, bool fail_fast) noexcept {
             try {
                 tc.fn();
             } catch (...) {
-                detail::record_failure(tc.file.data(), tc.line, StrView("unexpected C++ exception"), StrView(), StrView(), true);
+                macro_rt::record_failure(tc.file.data(), tc.line, StrView("unexpected C++ exception"), StrView(), StrView(), true);
             }
 #else
             tc.fn();
@@ -658,7 +658,7 @@ RunSummary execute_filtered_cases(const Vec<TestCase> &cases, const RunOptions &
 
 } // namespace
 
-namespace detail {
+namespace macro_rt {
 
 void register_test(TestCase *tc) noexcept {
     auto &head = global_registry().head;
@@ -1016,7 +1016,7 @@ void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView
     record_failure(file, line, expr, expanded.view(), msg, false);
 }
 
-} // namespace detail
+} // namespace macro_rt
 
 bool current_failed() noexcept { return t_ctx != nullptr && !t_ctx->failures.empty(); }
 
@@ -1036,7 +1036,7 @@ int run_all(int argc, char **argv) noexcept {
 
 #if defined(_WIN32)
     if (auto dt = env::get(StrView("LOIA_TEST_DEATH_TARGET"))) {
-        auto &cfg = detail::death_child_config();
+        auto &cfg = macro_rt::death_child_config();
         cfg.active = true;
         cfg.target_name = loia::move(*dt);
         if (auto df = env::get(StrView("LOIA_TEST_DEATH_FILE"))) cfg.target_file = loia::move(*df);

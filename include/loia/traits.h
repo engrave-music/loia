@@ -752,4 +752,11 @@ struct IsTriviallyRelocatable : bool_constant<detail::eval_trivially_relocatable
 template <class T, usize N>
 struct IsTriviallyRelocatable<T[N]> : bool_constant<is_trivially_relocatable_v<T>> {};
 
+// Owner-defined low-level memory layout contract for containers and wrappers that
+// opt into fast-path type-erased inspection (such as JSON reflection codecs).
+// Types specialize `RawLayout<T>` alongside their class definition rather than
+// granting cross-header friend access to private internals.
+template <class T>
+struct RawLayout {};
+
 } // namespace loia

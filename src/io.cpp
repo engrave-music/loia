@@ -200,6 +200,10 @@ namespace detail {
 
 [[noreturn]] void panic_cstr(const char *msg) noexcept { panic(StrView(msg ? msg : "")); }
 
+} // namespace detail
+
+namespace macro_rt {
+
 [[noreturn]] void assert_fail(const char *expr, const char *file, int line) noexcept {
     constexpr StrView kPrefix = "loia assert failed: ";
     const StrView f = file ? StrView(file) : StrView("<unknown>");
@@ -252,6 +256,12 @@ namespace detail {
     }
     __builtin_trap();
 }
+
+} // namespace macro_rt
+
+namespace detail {
+
+[[noreturn]] void assert_fail(const char *expr, const char *file, int line) noexcept { macro_rt::assert_fail(expr, file, line); }
 
 } // namespace detail
 
