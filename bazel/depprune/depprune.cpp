@@ -272,7 +272,11 @@ int main(int argc, char **argv) {
     }
     if (!depfile.empty()) remove_file(depfile);
 
-    std::vector<std::string> child(args.begin() + 2, args.end());
+    size_t child_start = 2;
+    if (args.size() > 3 && args[2] == "--") {
+        child_start = 3;
+    }
+    std::vector<std::string> child(args.begin() + static_cast<std::ptrdiff_t>(child_start), args.end());
     int rc = run_child(child);
     if (rc != 0) {
         if (!depfile.empty()) remove_file(depfile);

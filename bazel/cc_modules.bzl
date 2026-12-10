@@ -391,7 +391,7 @@ def _run_compile(
 
         ctx.actions.run(
             executable = ctx.executable._depprune,
-            arguments = [wrapper_args, compiler] + cmd_line,
+            arguments = [wrapper_args, "--", compiler] + cmd_line,
             env = env,
             inputs = depset(direct = [unused_from], transitive = [inputs]),
             outputs = outputs + [unused],
@@ -421,7 +421,7 @@ def _run_compile(
 
     ctx.actions.run(
         executable = ctx.executable._depprune,
-        arguments = [wrapper_args, compiler] + cmd_line + dep_flags,
+        arguments = [wrapper_args, "--", compiler] + cmd_line + dep_flags,
         env = env,
         inputs = inputs,
         outputs = outputs + [unused],
