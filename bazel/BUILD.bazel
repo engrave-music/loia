@@ -1,6 +1,15 @@
+load(":cc_modules.bzl", "prune_inputs_flag")
+
 package(default_visibility = ["//visibility:public"])
 
 exports_files(
     ["cc_modules.bzl"],
     visibility = ["//visibility:public"],
+)
+
+# --@loia//bazel:prune_module_inputs=false disables unused_inputs_list pruning
+# on cc_module_* compile actions (for A/B measurement or debugging).
+prune_inputs_flag(
+    name = "prune_module_inputs",
+    build_setting_default = True,
 )

@@ -87,6 +87,11 @@ bazel test --config=asan //...
 bazel test --config=tsan //...
 ```
 
+### `cc_modules.bzl` input pruning and internal partitions
+
+- Each `cc_module_*` compile action (`CppCompile`, `CppModulePrecompile`, `CppModuleCodegen`) runs under the `//bazel/depprune` wrapper. The wrapper turns Clang's `-MD -fmodule-file-deps` dependency file into a Bazel `unused_inputs_list`, so editing a transitive BMI, unembedded module source, or header that a compile never read does not re-run that compile. If the dependency file is missing or cannot be parsed, nothing is pruned. To turn pruning off, pass `--@loia//bazel:prune_module_inputs=false`. `tests/modules_rule/verify_depprune.py` checks this end to end in an external `bazel_dep` consumer, and `tests/modules_rule/measure_fanout.py` measures incremental action fan-out after targeted edits.
+- `internal_partitions = {"x.cppm": "M:part"}` builds non-exported implementation partitions (`module M:part;`) inside one target. These partitions are visible to later internal partitions and to `srcs`, and never appear in `CcModuleInfo`. Partition-scoped implementation units (`module M:unit_impl;` `.cpp` files in `srcs`) also compile directly without implicitly importing primary `M`, so `depprune` prunes all unimported partition BMIs. If a non-exported partition belongs to a different target, use a separate `cc_module_library` consumed through `implementation_deps` (see `tests/modules_rule:impldep`).
+
 ## License
 
 [MIT](LICENSE)

@@ -1,0 +1,35 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
+
+package(default_visibility = ["//visibility:public"])
+
+_COPTS = [
+    "-Wall",
+    "-Wextra",
+    "-Wpedantic",
+    "-Werror",
+]
+
+# Compile wrapper used by cc_modules.bzl to emit Bazel `unused_inputs_list`s
+# from Clang dependency files.
+cc_binary(
+    name = "depprune",
+    srcs = [
+        "depfile.h",
+        "depprune.cpp",
+    ],
+    copts = _COPTS,
+    linkopts = select({
+        "@platforms//os:windows": ["-lshell32"],
+        "//conditions:default": [],
+    }),
+)
+
+cc_test(
+    name = "depprune_test",
+    size = "small",
+    srcs = [
+        "depfile.h",
+        "depprune_test.cpp",
+    ],
+    copts = _COPTS,
+)

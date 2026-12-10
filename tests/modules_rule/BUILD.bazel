@@ -99,6 +99,29 @@ cc_module_library(
     },
 )
 
+# Intra-target internal (non-exported) implementation partitions (`module M:priv*;`)
+# with two_phase = True and implementation_deps access, hidden from CcModuleInfo
+cc_module_library(
+    name = "intpart",
+    srcs = [
+        "intpart_impl.cpp",
+        "intpart_pub_impl.cpp",
+    ],
+    copts = STRICT_COPTS,
+    implementation_deps = [":priv_dep_hdr"],
+    interface = "intpart_primary.cppm",
+    internal_partitions = {
+        "intpart_priv1.cppm": "modrule.intpart:priv1",
+        "intpart_priv2.cppm": "modrule.intpart:priv2",
+    },
+    module_name = "modrule.intpart",
+    partitions = {
+        "intpart_pub.cppm": "modrule.intpart:pub",
+    },
+    reduced_bmi = True,
+    two_phase = True,
+)
+
 # Internal implementation partition (`module modrule.impldep:detail;`) consumed ONLY via implementation_deps
 cc_module_library(
     name = "impldep_detail",
@@ -241,6 +264,7 @@ cc_module_test(
         ":cross",
         ":debug_consumer",
         ":impldep",
+        ":intpart",
         ":intra",
         ":release_consumer",
         ":seam_api",

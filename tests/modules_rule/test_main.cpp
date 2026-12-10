@@ -6,6 +6,7 @@
 
 import modrule.cross;
 import modrule.intra;
+import modrule.intpart;
 import modrule.impldep;
 import modrule.seam;
 import modrule.twophase_consumer;
@@ -34,6 +35,11 @@ int main() {
 
     // (b) Intra-target chained partitions
     fails += check_eq("intra_total", modrule::intra::intra_total(2), 7 + 21);
+
+    // (b2) Intra-target internal (non-exported) implementation partitions + partition-scoped impl unit
+    fails += check_eq("intpart_pub", modrule::intpart::pub_scale(4), 8);
+    fails += check_eq("intpart_pub_only", modrule::intpart::pub_only_impl(4), 11);
+    fails += check_eq("intpart_internal", modrule::intpart::compute_internal(4), 8 + 100 + 11);
 
     // (c) implementation_deps (private header lib + internal partition module M:detail)
     fails += check_eq("impldep", modrule::impldep::compute_with_private_deps(6), (6 * 4 + 2) + 100);
