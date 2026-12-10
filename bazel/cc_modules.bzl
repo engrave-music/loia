@@ -326,6 +326,9 @@ def _strip_dash_c(cmd_line, src_path):
 def _prune_enabled(ctx):
     return ctx.attr._prune_inputs[_PruneInputsInfo].enabled
 
+def _prune_headers_enabled(ctx):
+    return ctx.attr._prune_headers[_PruneInputsInfo].enabled
+
 def _run_compile(
         ctx,
         compiler,
@@ -356,7 +359,7 @@ def _run_compile(
 
     Returns the unused-inputs file, or None when pruning is off or inapplicable.
     """
-    if not _prune_enabled(ctx):
+    if not _prune_enabled(ctx) or (not prune_files and not prune_sets):
         ctx.actions.run(
             executable = compiler,
             arguments = cmd_line,
@@ -369,17 +372,6 @@ def _run_compile(
         return None
 
     if unused_from != None:
-        if not prune_files and not prune_sets:
-            ctx.actions.run(
-                executable = compiler,
-                arguments = cmd_line,
-                env = env,
-                inputs = inputs,
-                outputs = outputs,
-                mnemonic = mnemonic,
-                progress_message = progress_message,
-            )
-            return None
         unused = ctx.actions.declare_file(outputs[0].basename + ".unused", sibling = outputs[0])
         wrapper_args = ctx.actions.args()
         wrapper_args.use_param_file("@%s", use_always = True)
@@ -414,10 +406,12 @@ def _run_compile(
     wrapper_args.add("--output=" + unused.path)
     wrapper_args.add_all(prune_files)
     wrapper_args.add_all(depset(transitive = prune_sets))
+    prune_hdrs = _prune_headers_enabled(ctx)
     for entry in paired_entries:
         wrapper_args.add("--keep-if-used=" + entry.pcm.path + "=" + entry.src.path)
-        for hdr in entry.headers.to_list():
-            wrapper_args.add("--keep-if-used=" + entry.pcm.path + "=" + hdr.path)
+        if prune_hdrs:
+            for hdr in entry.headers.to_list():
+                wrapper_args.add("--keep-if-used=" + entry.pcm.path + "=" + hdr.path)
 
     ctx.actions.run(
         executable = ctx.executable._depprune,
@@ -457,10 +451,11 @@ def _compile_source_unit(
         lang_flags = list(ctx.fragments.cpp.copts) + list(ctx.fragments.cpp.cxxopts)
 
     mod_flags = []
+    prune_hdrs = _prune_headers_enabled(ctx)
     direct_inputs = [src_file] + private_hdrs + ctx.files.additional_compiler_inputs
     transitive_inputs = [cc_toolchain.all_files, comp_ctx.headers]
-    prune_files = list(private_hdrs)
-    prune_sets = [comp_ctx.headers]
+    prune_files = list(private_hdrs) if prune_hdrs else []
+    prune_sets = [comp_ctx.headers] if prune_hdrs else []
     unembedded_entries = []
 
     user_flags = lang_flags + expanded_copts + extra_copts
@@ -476,7 +471,8 @@ def _compile_source_unit(
         direct_inputs.extend(src_direct)
         transitive_inputs.extend(src_trans)
         prune_files.extend(src_direct)
-        prune_sets.extend(src_trans)
+        if prune_hdrs:
+            prune_sets.extend(src_trans)
 
     user_flags = user_flags + mod_flags
 
@@ -562,6 +558,9 @@ def _compile_interface_unit(
 
     src_direct, src_trans = _collect_unembedded_source_inputs(module_entries)
     embed_flags = ["-Xclang", "-fmodules-embed-all-files"] if embedded else []
+    prune_hdrs = _prune_headers_enabled(ctx)
+    iface_prune_files = prune_pcms + src_direct + (list(private_hdrs) if prune_hdrs else [])
+    iface_prune_sets = ([comp_ctx.headers] + src_trans) if prune_hdrs else []
 
     if not ctx.attr.two_phase:
         # Single-pass: emit both .pcm (Reduced BMI by default on Clang 23) and .o in one Clang call.
@@ -612,8 +611,8 @@ def _compile_interface_unit(
             outputs = [obj_file, pcm_file],
             mnemonic = "CppCompile",
             progress_message = "Compiling C++ module " + src_file.short_path,
-            prune_files = prune_pcms + private_hdrs + src_direct,
-            prune_sets = [comp_ctx.headers] + src_trans,
+            prune_files = iface_prune_files,
+            prune_sets = iface_prune_sets,
             paired_entries = unembedded_entries,
         )
         return
@@ -684,8 +683,8 @@ def _compile_interface_unit(
         outputs = precompile_outputs,
         mnemonic = "CppModulePrecompile",
         progress_message = "Precompiling C++ module " + src_file.short_path,
-        prune_files = prune_pcms + private_hdrs + src_direct,
-        prune_sets = [comp_ctx.headers] + src_trans,
+        prune_files = iface_prune_files,
+        prune_sets = iface_prune_sets,
         paired_entries = unembedded_entries,
     )
 
@@ -712,17 +711,21 @@ def _compile_interface_unit(
     codegen_direct = [full_pcm_file] + pcm_inputs + src_direct
     codegen_transitive = [cc_toolchain.all_files] + src_trans
     codegen_prune_files = list(prune_pcms) + list(src_direct)
-    codegen_prune_sets = list(src_trans)
+    codegen_prune_sets = list(src_trans) if prune_hdrs else []
     if not embedded:
         codegen_direct.extend([src_file] + private_hdrs + ctx.files.additional_compiler_inputs)
         codegen_transitive.append(comp_ctx.headers)
-        codegen_prune_files.extend(private_hdrs)
-        codegen_prune_sets.append(comp_ctx.headers)
+        if prune_hdrs:
+            codegen_prune_files.extend(private_hdrs)
+            codegen_prune_sets.append(comp_ctx.headers)
 
     # Codegen from a BMI emits no dependency file, but it loads exactly the module
     # files recorded in the full BMI, i.e. the ones the precompile loaded, and reads
     # sources only for what the precompile read. Intersect the precompile's unused
     # list with codegen's prunable inputs to write codegen's own unused_inputs_list.
+    if precompile_unused == None:
+        codegen_prune_files = []
+        codegen_prune_sets = []
     _run_compile(
         ctx,
         compiler = compiler,
@@ -1156,6 +1159,10 @@ _COMMON_ATTRS = {
         default = Label("//bazel:prune_module_inputs"),
         providers = [_PruneInputsInfo],
     ),
+    "_prune_headers": attr.label(
+        default = Label("//bazel:prune_header_inputs"),
+        providers = [_PruneInputsInfo],
+    ),
     "additional_compiler_inputs": attr.label_list(
         allow_files = True,
         doc = "Extra input files available to compile/precompile actions and $(location)/$(execpath).",
@@ -1178,7 +1185,7 @@ _COMMON_ATTRS = {
     "embed_sources": attr.string(
         default = "auto",
         values = ["auto", "never", "always"],
-        doc = "Whether to pass -Xclang -fmodules-embed-all-files ('auto' disables in opt/fastbuild and enables in dbg; debug consumers importing non-embedded PCMs automatically stage source+header inputs for sandbox soundness).",
+        doc = "Whether to pass -Xclang -fmodules-embed-all-files ('auto' and 'always' embed sources in BMIs for debug/sandbox parity; 'never' omits embedding while automatically staging unembedded source+header inputs for sandbox soundness).",
     ),
     "hdrs": attr.label_list(
         allow_files = True,

@@ -13,3 +13,12 @@ prune_inputs_flag(
     name = "prune_module_inputs",
     build_setting_default = True,
 )
+
+# --@loia//bazel:prune_header_inputs=true also prunes unused textual headers via
+# Clang's -MD depfile. Defaults to False so inline-assembly .incbin/.include
+# inputs (which Clang omits from -MD) are never dropped from Bazel's cache key;
+# C++20/23 module BMIs (.pcm) are always pruned when prune_module_inputs=True.
+prune_inputs_flag(
+    name = "prune_header_inputs",
+    build_setting_default = False,
+)

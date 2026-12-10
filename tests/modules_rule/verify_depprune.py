@@ -149,6 +149,17 @@ cc_module_test(
         ":consumer_twophase",
     ],
 )
+
+cc_module_test(
+    name = "incbin_test",
+    size = "small",
+    srcs = [
+        "asset.h",
+        "incbin_test.cpp",
+    ],
+    copts = STRICT_COPTS,
+    deps = [":hub"],
+)
 ''',
         encoding="utf-8",
     )
@@ -206,6 +217,36 @@ int main() {
         return 1;
     }
     std::printf("OK: cs=%d ct=%d\\n", a, b);
+    return 0;
+}
+""",
+        encoding="utf-8",
+    )
+
+    (ws / "asset.h").write_text("A", encoding="utf-8")
+    (ws / "incbin_test.cpp").write_text(
+        """#include <cstdio>
+#include <cstdlib>
+
+import smoke.hub;
+
+extern "C" const unsigned char kAssetByte[];
+__asm__(
+    ".section .rodata\\n"
+    ".globl kAssetByte\\n"
+    "kAssetByte:\\n"
+    ".incbin \\"asset.h\\"\\n"
+    ".text\\n"
+);
+
+int main() {
+    const char *env = std::getenv("EXPECTED_ASSET");
+    unsigned char expected = env ? static_cast<unsigned char>(env[0]) : 'A';
+    if (kAssetByte[0] != expected || smoke::hub_val() <= 0) {
+        std::fprintf(stderr, "FAIL: asset=%u expected=%u\\n", kAssetByte[0], expected);
+        return 1;
+    }
+    std::printf("OK: asset=%c\\n", kAssetByte[0]);
     return 0;
 }
 """,
@@ -420,6 +461,37 @@ def main() -> int:
                 f"expected {req} to recompile with prune=False when unused BMI changed, got {unpruned_unused_actions}",
                 out,
             )
+
+        # 5. Verify inline-assembly .incbin headers are NOT pruned by default
+        rc, out = run_bazel(
+            ws,
+            output_base,
+            repo_cache,
+            ["test", "--config=release", "-s", "--test_env=EXPECTED_ASSET=A", "//:incbin_test"],
+            args.jobs,
+        )
+        assert_cond(rc == 0, "incbin initial build failed", out)
+        incbin_unused = {p.name: p.read_text(encoding="utf-8") for p in bazel_bin.rglob("src_incbin_test_cpp.o.unused")}
+        assert_cond("src_incbin_test_cpp.o.unused" in incbin_unused, "missing src_incbin_test_cpp.o.unused")
+        assert_cond(
+            "asset.h" not in incbin_unused["src_incbin_test_cpp.o.unused"],
+            "asset.h must not be pruned when prune_header_inputs=false",
+            incbin_unused["src_incbin_test_cpp.o.unused"],
+        )
+        assert_cond(
+            "smoke_unused.pcm" in incbin_unused["src_incbin_test_cpp.o.unused"],
+            "incbin_test should still prune unused BMI smoke_unused.pcm",
+            incbin_unused["src_incbin_test_cpp.o.unused"],
+        )
+        (ws / "asset.h").write_text("B", encoding="utf-8")
+        rc, out = run_bazel(
+            ws,
+            output_base,
+            repo_cache,
+            ["test", "--config=release", "-s", "--test_env=EXPECTED_ASSET=B", "//:incbin_test"],
+            args.jobs,
+        )
+        assert_cond(rc == 0, "incbin updated asset.h test failed (stale cache hazard)", out)
 
         print("DEPPRUNE_INCREMENTAL_PROOF_PASSED")
         print(

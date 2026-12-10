@@ -3,7 +3,7 @@ load("//bazel:cc_modules.bzl", "cc_module_binary", "cc_module_library", "cc_modu
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["LICENSE"])
+exports_files(["LICENSE", "THIRD_PARTY.md"])
 
 # Additive x86-64-v2 ISA baseline (SSE3/SSSE3/SSE4.1/SSE4.2/POPCNT/CX16/SAHF).
 # Applied strictly to .cpp implementation/test units (NEVER to .cppm BMIs, because Clang

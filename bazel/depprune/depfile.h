@@ -19,6 +19,16 @@ inline bool is_drive_segment(std::string_view seg) {
     return seg.size() == 2 && seg[1] == ':' && ((seg[0] >= 'a' && seg[0] <= 'z') || (seg[0] >= 'A' && seg[0] <= 'Z'));
 }
 
+// Returns true if `s` contains any non-ASCII byte (>= 0x80). On case-insensitive
+// filesystems (Windows NTFS), ASCII-only folding cannot equate non-ASCII case
+// variants (e.g. 'É' vs 'é'), so non-ASCII candidates are conservatively kept.
+inline bool has_non_ascii(std::string_view s) {
+    for (unsigned char ch : s) {
+        if (ch >= 0x80) return true;
+    }
+    return false;
+}
+
 // Lexically normalizes a path for comparison: '/' separators, optional ASCII
 // case folding (Windows), stripped extended-length '\\?\' prefix, resolved '.'
 // and '..' segments, and stripped `cwd` prefix when `cwd` is non-empty.
@@ -155,11 +165,12 @@ inline bool select_unused_from_depfile(std::string_view depfile_text, std::strin
     std::unordered_set<std::string> deps;
     if (!parse_depfile(depfile_text, cwd, case_insensitive, deps)) return false;
     for (const auto &kv : keep_if_used) {
-        if (deps.find(normalize_path(kv.first, cwd, case_insensitive)) != deps.end()) {
+        if ((case_insensitive && has_non_ascii(kv.first)) || deps.find(normalize_path(kv.first, cwd, case_insensitive)) != deps.end()) {
             deps.insert(normalize_path(kv.second, cwd, case_insensitive));
         }
     }
     for (const std::string &c : candidates) {
+        if (case_insensitive && has_non_ascii(c)) continue;
         if (deps.find(normalize_path(c, cwd, case_insensitive)) == deps.end()) {
             unused_out.push_back(c);
         }
@@ -177,6 +188,7 @@ inline void filter_unused_candidates(std::string_view upstream_text, std::string
         upstream.insert(normalize_path(line, cwd, case_insensitive));
     }
     for (const std::string &c : candidates) {
+        if (case_insensitive && has_non_ascii(c)) continue;
         if (upstream.find(normalize_path(c, cwd, case_insensitive)) != upstream.end()) {
             unused_out.push_back(c);
         }

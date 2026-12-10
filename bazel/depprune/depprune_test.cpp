@@ -151,6 +151,23 @@ void test_keep_if_used_pairing() {
     check_vec_eq(unused, {"bazel-out/opt/bin/unused.pcm", "src/unused.cppm"}, "keeps paired source iff pcm used");
 }
 
+void test_windows_non_ascii_retained() {
+    // Windows NTFS folds non-ASCII case variants ('\xC3\x89' É vs '\xC3\xA9' é),
+    // which ASCII-only case folding cannot match; depprune must conservatively retain
+    // non-ASCII candidates under case_insensitive=true.
+    const std::string etage_upper = "inc/\xC3\x89tage.h";
+    const std::string etage_lower = "inc/\xC3\xA9tage.h";
+    const std::string dep = "a.o: src/main.cpp " + etage_lower + "\n";
+    std::vector<std::string> candidates = {etage_upper, "inc/unused.h"};
+    std::vector<std::string> unused;
+    check(depprune::select_unused_from_depfile(dep, "", true, candidates, unused), "non-ascii windows parse");
+    check_vec_eq(unused, {"inc/unused.h"}, "windows retains non-ascii candidate");
+
+    // On POSIX (case-sensitive), exact byte matching applies.
+    check(depprune::select_unused_from_depfile(dep, "", false, candidates, unused), "non-ascii posix parse");
+    check_vec_eq(unused, {etage_upper, "inc/unused.h"}, "posix exact match for non-ascii");
+}
+
 } // namespace
 
 int main() {
@@ -161,6 +178,7 @@ int main() {
     test_fail_open_on_corrupt_depfile();
     test_filter_unused_candidates();
     test_keep_if_used_pairing();
+    test_windows_non_ascii_retained();
     if (g_failures == 0) {
         std::printf("ALL_DEPPRUNE_UNIT_TESTS_PASSED\n");
     }

@@ -186,7 +186,7 @@ public:
 // Writer implementation appending directly into a loia::StrBuf
 class XmlStrBufWriter final : public XmlWriter {
 public:
-    explicit XmlStrBufWriter(StrBuf &out) noexcept : out_(out) {}
+    inline explicit XmlStrBufWriter(StrBuf &out) noexcept : out_(out) {}
 
     void write(Span<const u8> data) noexcept override {
         if (!data.empty()) {
@@ -355,9 +355,9 @@ private:
 public:
     constexpr XmlText() noexcept = default;
 
-    [[nodiscard]] explicit operator bool() const noexcept { return data_node() != nullptr; }
+    [[nodiscard]] inline explicit operator bool() const noexcept { return data_node() != nullptr; }
 
-    [[nodiscard]] bool empty() const noexcept { return data_node() == nullptr; }
+    [[nodiscard]] inline bool empty() const noexcept { return data_node() == nullptr; }
 
     [[nodiscard]] StrView get() const noexcept;
     [[nodiscard]] const char *get_cstr() const noexcept;
