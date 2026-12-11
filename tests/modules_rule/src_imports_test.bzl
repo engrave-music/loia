@@ -55,6 +55,50 @@ src_inputs_test = rule(
     exec_groups = _EXEC_GROUPS,
 )
 
+def _source_modmaps(target):
+    writes = {}
+    compile_inputs = {}
+    for action in target.actions:
+        if action.mnemonic == "FileWrite":
+            for output in action.outputs.to_list():
+                if output.basename.endswith(".modmap.rsp"):
+                    writes[output.path] = (output.basename, action.content)
+        elif action.mnemonic == "CppCompile":
+            inputs = action.inputs.to_list()
+            srcs = [f.basename for f in inputs if f.extension == "cpp"]
+            rsps = _rsp_paths(inputs)
+            if len(srcs) == 1 and len(rsps) == 1:
+                compile_inputs[srcs[0]] = rsps[0]
+    return {src: writes[path] for src, path in compile_inputs.items()}
+
+def _src_modmap_stability_test_impl(ctx):
+    before = _source_modmaps(ctx.attr.before)
+    after = _source_modmaps(ctx.attr.after)
+    errors = []
+    for src in [ctx.attr.changed_src] + ctx.attr.unchanged_srcs:
+        if src not in before or src not in after:
+            errors.append("%s: missing compile action or modmap" % src)
+        elif not before[src][1] or not after[src][1]:
+            errors.append("%s: missing modmap content" % src)
+        elif src == ctx.attr.changed_src:
+            if before[src][1] == after[src][1]:
+                errors.append("%s: import edit did not change modmap content" % src)
+        elif before[src] != after[src]:
+            errors.append("%s: modmap changed from %s to %s" % (src, before[src], after[src]))
+    return [AnalysisTestResultInfo(success = not errors, message = "\n".join(errors))]
+
+src_modmap_stability_test = rule(
+    implementation = _src_modmap_stability_test_impl,
+    attrs = {
+        "after": attr.label(mandatory = True),
+        "before": attr.label(mandatory = True),
+        "changed_src": attr.string(mandatory = True),
+        "unchanged_srcs": attr.string_list(mandatory = True),
+    },
+    analysis_test = True,
+    exec_groups = _EXEC_GROUPS,
+)
+
 def _analysis_failure_test_impl(ctx):
     target = ctx.attr.target_under_test[0]
     if AnalysisFailureInfo not in target:

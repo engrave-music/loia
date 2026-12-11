@@ -135,14 +135,16 @@ def _declare_pcm(ctx, module_name):
 def _declare_full_pcm(ctx, module_name):
     return ctx.actions.declare_file("_pcms/%s/%s.full.pcm" % (ctx.label.name, _sanitize_name(module_name)))
 
-def _write_modmap_rsp(ctx, tag, module_entries):
-    if not module_entries:
-        return None
-    rsp = ctx.actions.declare_file("_modmaps/%s/%s.modmap.rsp" % (ctx.label.name, _sanitize_name(tag)))
-    lines = [
+def _modmap_lines(module_entries):
+    return [
         "-fmodule-file=%s=%s" % (entry.name, entry.pcm.path.replace("\\", "/"))
         for entry in module_entries
     ]
+
+def _write_modmap_rsp(ctx, tag, lines):
+    if not lines:
+        return None
+    rsp = ctx.actions.declare_file("_modmaps/%s/%s.modmap.rsp" % (ctx.label.name, _sanitize_name(tag)))
     ctx.actions.write(output = rsp, content = "\n".join(lines) + "\n")
     return rsp
 
@@ -601,7 +603,7 @@ def _resolve_src_imports(ctx, compilable_srcs, visible_modules):
                 ", ".join(sorted(cpp_srcs)),
             ))
     by_name = {entry.name: entry for entry in visible_modules}
-    rsp_by_closure = {}
+    rsp_by_digest = {}
     result = {}
     for key, src_file in cpp_srcs.items():
         if key not in src_imports:
@@ -622,10 +624,20 @@ def _resolve_src_imports(ctx, compilable_srcs, visible_modules):
             depset(direct = imported, transitive = [e.module_deps for e in imported], order = "postorder").to_list(),
             ctx.label,
         )
-        closure_key = "\n".join(sorted([e.pcm.path for e in closure]))
-        if closure_key not in rsp_by_closure:
-            rsp_by_closure[closure_key] = _write_modmap_rsp(ctx, "src_%d" % len(rsp_by_closure), closure)
-        result[src_file.path] = (closure, rsp_by_closure[closure_key])
+        if not closure:
+            result[src_file.path] = (closure, None)
+            continue
+
+        lines = sorted(_modmap_lines(closure))
+        digest = hash("\n".join(lines)) & 0xffffffff
+        if digest not in rsp_by_digest:
+            rsp = _write_modmap_rsp(ctx, "src_%x" % digest, lines)
+            rsp_by_digest[digest] = (lines, rsp)
+        else:
+            previous_lines, rsp = rsp_by_digest[digest]
+            if previous_lines != lines:
+                fail("Module map hash collision on %s for src_%x: %s vs %s" % (ctx.label, digest, previous_lines, lines))
+        result[src_file.path] = (closure, rsp)
     return result
 
 def _compile_all_units(ctx, cc_toolchain, feature_configuration, exported_comp_ctx, impl_comp_ctx, location_targets):
@@ -689,7 +701,7 @@ def _compile_all_units(ctx, cc_toolchain, feature_configuration, exported_comp_c
             part_pcm = _declare_pcm(ctx, part_name)
             part_obj = _declare_obj(ctx, "part", part_src)
             part_dep_mods = _dedupe_modules(dep_modules + partition_modules, ctx.label)
-            part_rsp = _write_modmap_rsp(ctx, "part_" + part_name, part_dep_mods)
+            part_rsp = _write_modmap_rsp(ctx, "part_" + part_name, _modmap_lines(part_dep_mods))
             _compile_interface_unit(
                 ctx = ctx,
                 cc_toolchain = cc_toolchain,
@@ -734,7 +746,7 @@ def _compile_all_units(ctx, cc_toolchain, feature_configuration, exported_comp_c
         iface_pcm = _declare_pcm(ctx, mod_name)
         iface_obj = _declare_obj(ctx, "iface", iface_file)
         iface_dep_mods = _dedupe_modules(dep_modules + partition_modules, ctx.label)
-        iface_rsp = _write_modmap_rsp(ctx, "iface_" + mod_name, iface_dep_mods)
+        iface_rsp = _write_modmap_rsp(ctx, "iface_" + mod_name, _modmap_lines(iface_dep_mods))
         _compile_interface_unit(
             ctx = ctx,
             cc_toolchain = cc_toolchain,
@@ -816,7 +828,7 @@ def _compile_all_units(ctx, cc_toolchain, feature_configuration, exported_comp_c
                 dep_modules + impl_only_modules + partition_modules + internal_partition_modules,
                 ctx.label,
             )
-            part_rsp = _write_modmap_rsp(ctx, "intpart_" + part_name, part_dep_mods)
+            part_rsp = _write_modmap_rsp(ctx, "intpart_" + part_name, _modmap_lines(part_dep_mods))
             _compile_interface_unit(
                 ctx = ctx,
                 cc_toolchain = cc_toolchain,
@@ -863,7 +875,7 @@ def _compile_all_units(ctx, cc_toolchain, feature_configuration, exported_comp_c
     if ctx.attr.src_imports:
         src_modmaps = _resolve_src_imports(ctx, compilable_srcs, impl_module_entries)
     elif any([f.extension != "c" for f in compilable_srcs]):
-        impl_rsp = _write_modmap_rsp(ctx, "impls", impl_module_entries)
+        impl_rsp = _write_modmap_rsp(ctx, "impls", _modmap_lines(impl_module_entries))
 
     for src_file in compilable_srcs:
         is_c = src_file.extension == "c"

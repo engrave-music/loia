@@ -1,6 +1,6 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//bazel:cc_modules.bzl", "cc_module_binary", "cc_module_library", "cc_module_test")
-load(":src_imports_test.bzl", "analysis_failure_test", "src_inputs_test")
+load(":src_imports_test.bzl", "analysis_failure_test", "src_inputs_test", "src_modmap_stability_test")
 
 package(default_visibility = ["//visibility:private"])
 
@@ -358,6 +358,38 @@ src_inputs_test(
         ],
     },
     target_under_test = ":srcimp_user",
+)
+
+# Only the first source changes. Its old closure is also used later, in reverse import order.
+[
+    cc_module_library(
+        name = "srcimp_stability_" + variant,
+        srcs = [
+            "srcimp_none.cpp",
+            "srcimp_only_b.cpp",
+            "srcimp_only_c.cpp",
+            "srcimp_only_c2.cpp",
+        ],
+        src_imports = {
+            "srcimp_none.cpp": first_imports,
+            "srcimp_only_b.cpp": ["modrule.srcimp.b"],
+            "srcimp_only_c.cpp": ["modrule.srcimp.a", "modrule.srcimp.c"],
+            "srcimp_only_c2.cpp": ["modrule.srcimp.c"],
+        },
+        deps = [":srcimp_b", ":srcimp_c"],
+    )
+    for variant, first_imports in [
+        ("before", ["modrule.srcimp.c", "modrule.srcimp.a"]),
+        ("after", ["modrule.srcimp.b", "modrule.srcimp.c"]),
+    ]
+]
+
+src_modmap_stability_test(
+    name = "srcimp_modmap_stability_test",
+    after = ":srcimp_stability_after",
+    before = ":srcimp_stability_before",
+    changed_src = "srcimp_none.cpp",
+    unchanged_srcs = ["srcimp_only_b.cpp", "srcimp_only_c.cpp", "srcimp_only_c2.cpp"],
 )
 
 cc_module_test(
