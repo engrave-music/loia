@@ -8,6 +8,7 @@ common --cxxopt=-std=c++23 --host_cxxopt=-std=c++23
 build:windows --platforms=@xclang//platforms:x86_64-w64-mingw32
 
 build --incompatible_strict_action_env
+build --experimental_convenience_symlinks=ignore
 
 build:release -c opt
 build:noexcept --cxxopt=-fno-exceptions --per_file_copt=(pugixml\.cpp|xml_pugi_oracle\.cpp)@-DPUGIXML_NO_EXCEPTIONS
