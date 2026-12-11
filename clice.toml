@@ -1,0 +1,13 @@
+#:schema https://docs.clice.io/clice-config.schema.json
+
+# clice configuration for standalone loia development.
+# Generate compile_commands.json with: python scripts/compdb.py
+
+[[rules]]
+compile_commands = ["compile_commands.json"]
+
+# Keep external Bazel dependencies (e.g. @pugixml, @xclang) indexed, never linted/formatted.
+[[rules]]
+patterns = ["**/external/**"]
+lint = false
+format = false
