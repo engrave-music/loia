@@ -93,10 +93,10 @@ bazel test --config=asan //...
 bazel test --config=tsan //...
 ```
 
-### `cc_modules.bzl` input pruning and internal partitions
+### `cc_modules.bzl` per-source imports and internal partitions
 
-- Each `cc_module_*` compile action (`CppCompile`, `CppModulePrecompile`, `CppModuleCodegen`) runs under the `//bazel/depprune` wrapper. The wrapper turns Clang's `-MD -fmodule-file-deps` dependency file into a Bazel `unused_inputs_list`, so editing a transitive BMI, unembedded module source, or header that a compile never read does not re-run that compile. If the dependency file is missing or cannot be parsed, nothing is pruned. To turn pruning off, pass `--@loia//bazel:prune_module_inputs=false`. `tests/modules_rule/verify_depprune.py` checks this end to end in an external `bazel_dep` consumer, and `tests/modules_rule/measure_fanout.py` measures incremental action fan-out after targeted edits.
-- `internal_partitions = {"x.cppm": "M:part"}` builds non-exported implementation partitions (`module M:part;`) inside one target. These partitions are visible to later internal partitions and to `srcs`, and never appear in `CcModuleInfo`. Partition-scoped implementation units (`module M:unit_impl;` `.cpp` files in `srcs`) also compile directly without implicitly importing primary `M`, so `depprune` prunes all unimported partition BMIs. If a non-exported partition belongs to a different target, use a separate `cc_module_library` consumed through `implementation_deps` (see `tests/modules_rule:impldep`).
+- `src_imports = {"a.cpp": ["M", "N:part"], "b.cpp": []}` gives each C++ source in `srcs` only the BMIs of the import closure of the modules it lists, resolved across `deps` (including stock `cc_library`/`alias`/`label_flag` wrappers), `implementation_deps`, and the target's own primary module, partitions, and internal partitions. Keys are package-relative source paths; a `module M;` unit lists `M`; `[]` means no module inputs. Once `src_imports` is set, every C++ source needs an entry, and unknown keys or modules fail analysis. Without it, every source sees all of those modules. Sources with the same closure share one `.modmap.rsp`.
+- `internal_partitions = {"x.cppm": "M:part"}` builds non-exported implementation partitions (`module M:part;`) inside one target. These partitions are visible to later internal partitions and to `srcs`, and never appear in `CcModuleInfo`. Partition-scoped implementation units (`module M:unit_impl;` `.cpp` files in `srcs`) compile without implicitly importing primary `M`. If a non-exported partition belongs to a different target, use a separate `cc_module_library` consumed through `implementation_deps` (see `tests/modules_rule:impldep`).
 
 ## License
 

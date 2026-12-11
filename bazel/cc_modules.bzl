@@ -14,10 +14,9 @@ Design goals:
   partition PCMs visible only to `.cpp` impl units, `internal_partitions`, and linking),
   intra-target `partitions` (public/interface) and `internal_partitions` (non-exported
   implementation partitions `module M:part;` hidden from `CcModuleInfo`), `interface_copts` / `impl_copts`,
-- Precise BMI & header input pruning via `depprune` + Bazel `unused_inputs_list` (controlled by
-  `--@loia//bazel:prune_module_inputs`, default `True`), skipping recompilation when unused
-  transitive BMIs or headers change across `CppCompile`, `CppModulePrecompile`, and `CppModuleCodegen`.
-  `embed_sources = "auto"|"never"|"always"` (`"auto"` embeds sources via
+- Optional per-source module inputs via `src_imports = {"a.cpp": ["M", ...]}`: each listed
+  `.cpp` compiles against the import closure of its listed modules only.
+- `embed_sources = "auto"|"never"|"always"` (`"auto"` embeds sources via
   `-fmodules-embed-all-files` for sandbox/diagnostic soundness; `"never"` stages
   non-embedded sources onto consuming actions), `additional_compiler_inputs`, `additional_linker_inputs`, `data`, `env`/`env_inherit`,
   `$(location)`/`$(execpath)` expansion, ASan runtime DLL toolchain wiring, PDB output detection,
@@ -32,8 +31,8 @@ load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cc_toolchain", "use_cc_toolcha
 CcModuleInfo = provider(
     doc = "Propagates transitive C++20/23 module BMI (.pcm) artifacts without dynamic dependency scanning.",
     fields = {
-        "direct_modules": "List of struct(name, pcm, src, embedded, headers) produced directly by this target.",
-        "transitive_modules": "Postorder depset of struct(name, pcm, src, embedded, headers) for all transitive module dependencies.",
+        "direct_modules": "List of struct(name, pcm, src, embedded, headers, module_deps) produced directly by this target.",
+        "transitive_modules": "Postorder depset of struct(name, pcm, src, embedded, headers, module_deps) for all transitive module dependencies. `module_deps` is the postorder depset of entries the module was compiled against (its own import closure, excluding itself).",
     },
 )
 
@@ -90,20 +89,6 @@ _SRC_EXTENSIONS = [
 
 _CC_RUNTIMES_TOOLCHAIN = "@bazel_tools//tools/cpp:cc_runtimes_toolchain_type"
 _CC_TEST_TOOLCHAIN_TYPE = "@bazel_tools//tools/cpp:test_runner_toolchain_type"
-
-_PruneInputsInfo = provider(
-    doc = "Value of the `prune_module_inputs` build setting.",
-    fields = {"enabled": "Whether compile actions emit unused_inputs_list."},
-)
-
-def _prune_inputs_flag_impl(ctx):
-    return [_PruneInputsInfo(enabled = ctx.build_setting_value)]
-
-prune_inputs_flag = rule(
-    implementation = _prune_inputs_flag_impl,
-    build_setting = config.bool(flag = True),
-    doc = "Boolean flag: prune unused BMIs/headers from compile action cache keys.",
-)
 
 def _sanitize_name(name):
     return (
@@ -323,108 +308,6 @@ def _strip_dash_c(cmd_line, src_path):
         out.append(cmd_line[i])
     return out
 
-def _prune_enabled(ctx):
-    return ctx.attr._prune_inputs[_PruneInputsInfo].enabled
-
-def _prune_headers_enabled(ctx):
-    return ctx.attr._prune_headers[_PruneInputsInfo].enabled
-
-def _run_compile(
-        ctx,
-        compiler,
-        cmd_line,
-        env,
-        inputs,
-        outputs,
-        mnemonic,
-        progress_message,
-        prune_files = [],
-        prune_sets = [],
-        paired_entries = [],
-        unused_from = None,
-        module_file_deps = True):
-    """Registers one compiler action, pruning unused BMIs/headers when enabled.
-
-    With pruning, the compile runs under `depprune`, which adds Clang's `-MD`
-    dependency file and reports every `prune_files`/`prune_sets` input absent
-    from it as a Bazel `unused_inputs_list`. Bazel then skips re-running the
-    action when only those inputs change. Clang loads `-fmodule-file=` BMIs
-    lazily, so the dependency file lists exactly the BMIs this compile read
-    (direct imports plus everything they import, exported or not).
-
-    `unused_from` instead intersects another action's unused list with this
-    action's `prune_files`/`prune_sets` to emit this action's own declared
-    `unused_inputs_list` output, for actions (BMI codegen) that cannot emit a
-    dependency file themselves but read a subset of that action's inputs.
-
-    Returns the unused-inputs file, or None when pruning is off or inapplicable.
-    """
-    if not _prune_enabled(ctx) or (not prune_files and not prune_sets):
-        ctx.actions.run(
-            executable = compiler,
-            arguments = cmd_line,
-            env = env,
-            inputs = inputs,
-            outputs = outputs,
-            mnemonic = mnemonic,
-            progress_message = progress_message,
-        )
-        return None
-
-    if unused_from != None:
-        unused = ctx.actions.declare_file(outputs[0].basename + ".unused", sibling = outputs[0])
-        wrapper_args = ctx.actions.args()
-        wrapper_args.use_param_file("@%s", use_always = True)
-        wrapper_args.set_param_file_format("multiline")
-        wrapper_args.add("--unused-from=" + unused_from.path)
-        wrapper_args.add("--output=" + unused.path)
-        wrapper_args.add_all(prune_files)
-        wrapper_args.add_all(depset(transitive = prune_sets))
-
-        ctx.actions.run(
-            executable = ctx.executable._depprune,
-            arguments = [wrapper_args, "--", compiler] + cmd_line,
-            env = env,
-            inputs = depset(direct = [unused_from], transitive = [inputs]),
-            outputs = outputs + [unused],
-            mnemonic = mnemonic,
-            progress_message = progress_message,
-            unused_inputs_list = unused,
-        )
-        return unused
-
-    unused = ctx.actions.declare_file(outputs[0].basename + ".unused", sibling = outputs[0])
-    depfile = unused.path + ".d"
-    dep_flags = ["-MD", "-MF", depfile]
-    if module_file_deps:
-        dep_flags.append("-fmodule-file-deps")
-
-    wrapper_args = ctx.actions.args()
-    wrapper_args.use_param_file("@%s", use_always = True)
-    wrapper_args.set_param_file_format("multiline")
-    wrapper_args.add("--depfile=" + depfile)
-    wrapper_args.add("--output=" + unused.path)
-    wrapper_args.add_all(prune_files)
-    wrapper_args.add_all(depset(transitive = prune_sets))
-    prune_hdrs = _prune_headers_enabled(ctx)
-    for entry in paired_entries:
-        wrapper_args.add("--keep-if-used=" + entry.pcm.path + "=" + entry.src.path)
-        if prune_hdrs:
-            for hdr in entry.headers.to_list():
-                wrapper_args.add("--keep-if-used=" + entry.pcm.path + "=" + hdr.path)
-
-    ctx.actions.run(
-        executable = ctx.executable._depprune,
-        arguments = [wrapper_args, "--", compiler] + cmd_line + dep_flags,
-        env = env,
-        inputs = inputs,
-        outputs = outputs + [unused],
-        mnemonic = mnemonic,
-        progress_message = progress_message,
-        unused_inputs_list = unused,
-    )
-    return unused
-
 def _compile_source_unit(
         ctx,
         cc_toolchain,
@@ -451,30 +334,17 @@ def _compile_source_unit(
         lang_flags = list(ctx.fragments.cpp.copts) + list(ctx.fragments.cpp.cxxopts)
 
     mod_flags = []
-    prune_hdrs = _prune_headers_enabled(ctx)
     direct_inputs = [src_file] + private_hdrs + ctx.files.additional_compiler_inputs
     transitive_inputs = [cc_toolchain.all_files, comp_ctx.headers]
-    prune_files = list(private_hdrs) if prune_hdrs else []
-    prune_sets = [comp_ctx.headers] if prune_hdrs else []
-    unembedded_entries = []
-
-    user_flags = lang_flags + expanded_copts + extra_copts
     if not is_c and modmap_rsp != None:
         mod_flags.append("@" + modmap_rsp.path)
         direct_inputs.append(modmap_rsp)
-        for entry in module_entries:
-            direct_inputs.append(entry.pcm)
-            prune_files.append(entry.pcm)
-            if not entry.embedded:
-                unembedded_entries.append(entry)
+        direct_inputs.extend([entry.pcm for entry in module_entries])
         src_direct, src_trans = _collect_unembedded_source_inputs(module_entries)
         direct_inputs.extend(src_direct)
         transitive_inputs.extend(src_trans)
-        prune_files.extend(src_direct)
-        if prune_hdrs:
-            prune_sets.extend(src_trans)
 
-    user_flags = user_flags + mod_flags
+    user_flags = lang_flags + expanded_copts + extra_copts + mod_flags
 
     variables = cc_common.create_compile_variables(
         feature_configuration = feature_configuration,
@@ -504,10 +374,9 @@ def _compile_source_unit(
         variables = variables,
     )
 
-    _run_compile(
-        ctx,
-        compiler = compiler,
-        cmd_line = cmd_line,
+    ctx.actions.run(
+        executable = compiler,
+        arguments = cmd_line,
         env = env,
         inputs = depset(
             direct = direct_inputs,
@@ -516,10 +385,6 @@ def _compile_source_unit(
         outputs = [obj_file],
         mnemonic = "CppCompile",
         progress_message = "Compiling " + src_file.short_path,
-        prune_files = prune_files,
-        prune_sets = prune_sets,
-        paired_entries = unembedded_entries,
-        module_file_deps = not is_c,
     )
 
 def _compile_interface_unit(
@@ -548,19 +413,13 @@ def _compile_interface_unit(
 
     rsp_flags = []
     pcm_inputs = []
-    prune_pcms = [entry.pcm for entry in module_entries]
-    unembedded_entries = []
     if modmap_rsp != None:
         rsp_flags.append("@" + modmap_rsp.path)
         pcm_inputs.append(modmap_rsp)
-        pcm_inputs.extend(prune_pcms)
-        unembedded_entries = [entry for entry in module_entries if not entry.embedded]
+        pcm_inputs.extend([entry.pcm for entry in module_entries])
 
     src_direct, src_trans = _collect_unembedded_source_inputs(module_entries)
     embed_flags = ["-Xclang", "-fmodules-embed-all-files"] if embedded else []
-    prune_hdrs = _prune_headers_enabled(ctx)
-    iface_prune_files = prune_pcms + src_direct + (list(private_hdrs) if prune_hdrs else [])
-    iface_prune_sets = ([comp_ctx.headers] + src_trans) if prune_hdrs else []
 
     if not ctx.attr.two_phase:
         # Single-pass: emit both .pcm (Reduced BMI by default on Clang 23) and .o in one Clang call.
@@ -599,10 +458,9 @@ def _compile_interface_unit(
             action_name = action_name,
             variables = variables,
         )
-        _run_compile(
-            ctx,
-            compiler = compiler,
-            cmd_line = cmd_line,
+        ctx.actions.run(
+            executable = compiler,
+            arguments = cmd_line,
             env = env,
             inputs = depset(
                 direct = [src_file] + private_hdrs + ctx.files.additional_compiler_inputs + pcm_inputs + src_direct,
@@ -611,9 +469,6 @@ def _compile_interface_unit(
             outputs = [obj_file, pcm_file],
             mnemonic = "CppCompile",
             progress_message = "Compiling C++ module " + src_file.short_path,
-            prune_files = iface_prune_files,
-            prune_sets = iface_prune_sets,
-            paired_entries = unembedded_entries,
         )
         return
 
@@ -671,10 +526,9 @@ def _compile_interface_unit(
         action_name = action_name,
         variables = precompile_vars,
     )
-    precompile_unused = _run_compile(
-        ctx,
-        compiler = compiler,
-        cmd_line = precompile_cmd,
+    ctx.actions.run(
+        executable = compiler,
+        arguments = precompile_cmd,
         env = precompile_env,
         inputs = depset(
             direct = [src_file] + private_hdrs + ctx.files.additional_compiler_inputs + pcm_inputs + src_direct,
@@ -683,9 +537,6 @@ def _compile_interface_unit(
         outputs = precompile_outputs,
         mnemonic = "CppModulePrecompile",
         progress_message = "Precompiling C++ module " + src_file.short_path,
-        prune_files = iface_prune_files,
-        prune_sets = iface_prune_sets,
-        paired_entries = unembedded_entries,
     )
 
     codegen_user_flags = base_user_flags + rsp_flags + ["-Wno-unused-command-line-argument"]
@@ -710,26 +561,13 @@ def _compile_interface_unit(
 
     codegen_direct = [full_pcm_file] + pcm_inputs + src_direct
     codegen_transitive = [cc_toolchain.all_files] + src_trans
-    codegen_prune_files = list(prune_pcms) + list(src_direct)
-    codegen_prune_sets = list(src_trans) if prune_hdrs else []
     if not embedded:
         codegen_direct.extend([src_file] + private_hdrs + ctx.files.additional_compiler_inputs)
         codegen_transitive.append(comp_ctx.headers)
-        if prune_hdrs:
-            codegen_prune_files.extend(private_hdrs)
-            codegen_prune_sets.append(comp_ctx.headers)
 
-    # Codegen from a BMI emits no dependency file, but it loads exactly the module
-    # files recorded in the full BMI, i.e. the ones the precompile loaded, and reads
-    # sources only for what the precompile read. Intersect the precompile's unused
-    # list with codegen's prunable inputs to write codegen's own unused_inputs_list.
-    if precompile_unused == None:
-        codegen_prune_files = []
-        codegen_prune_sets = []
-    _run_compile(
-        ctx,
-        compiler = compiler,
-        cmd_line = codegen_cmd,
+    ctx.actions.run(
+        executable = compiler,
+        arguments = codegen_cmd,
         env = codegen_env,
         inputs = depset(
             direct = codegen_direct,
@@ -738,14 +576,61 @@ def _compile_interface_unit(
         outputs = [obj_file],
         mnemonic = "CppModuleCodegen",
         progress_message = "Codegen C++ module " + src_file.short_path,
-        prune_files = codegen_prune_files,
-        prune_sets = codegen_prune_sets,
-        unused_from = precompile_unused,
     )
+
+def _src_imports_key(ctx, f):
+    prefix = _join_path([f.root.path, ctx.label.workspace_root, ctx.label.package])
+    if prefix == ".":
+        return f.path
+    if f.path.startswith(prefix + "/"):
+        return f.path[len(prefix) + 1:]
+    return f.short_path
+
+def _resolve_src_imports(ctx, compilable_srcs, visible_modules):
+    """Maps each C++ src path to (closure entries, modmap rsp) per `src_imports`.
+
+    Sources with the same import closure share one modmap rsp.
+    """
+    src_imports = ctx.attr.src_imports
+    cpp_srcs = {_src_imports_key(ctx, f): f for f in compilable_srcs if f.extension != "c"}
+    for key in src_imports:
+        if key not in cpp_srcs:
+            fail("src_imports key '%s' on %s is not a C++ source in srcs (keys are package-relative paths; C++ srcs: %s)" % (
+                key,
+                ctx.label,
+                ", ".join(sorted(cpp_srcs)),
+            ))
+    by_name = {entry.name: entry for entry in visible_modules}
+    rsp_by_closure = {}
+    result = {}
+    for key, src_file in cpp_srcs.items():
+        if key not in src_imports:
+            fail("C++ source '%s' in srcs of %s has no src_imports entry (every C++ source needs one once src_imports is set; use [] for no imports)" % (
+                key,
+                ctx.label,
+            ))
+        imported = []
+        for name in src_imports[key]:
+            if name not in by_name:
+                fail("Module '%s' listed in src_imports for '%s' on %s is not provided by deps, implementation_deps, or this target's own modules" % (
+                    name,
+                    key,
+                    ctx.label,
+                ))
+            imported.append(by_name[name])
+        closure = _dedupe_modules(
+            depset(direct = imported, transitive = [e.module_deps for e in imported], order = "postorder").to_list(),
+            ctx.label,
+        )
+        closure_key = "\n".join(sorted([e.pcm.path for e in closure]))
+        if closure_key not in rsp_by_closure:
+            rsp_by_closure[closure_key] = _write_modmap_rsp(ctx, "src_%d" % len(rsp_by_closure), closure)
+        result[src_file.path] = (closure, rsp_by_closure[closure_key])
+    return result
 
 def _compile_all_units(ctx, cc_toolchain, feature_configuration, exported_comp_ctx, impl_comp_ctx, location_targets):
     dep_modules, dep_modules_depset = _collect_module_deps(ctx.attr.deps)
-    impl_only_modules, _ = _collect_module_deps(ctx.attr.implementation_deps)
+    impl_only_modules, impl_only_depset = _collect_module_deps(ctx.attr.implementation_deps)
 
     private_hdrs, compilable_srcs = _split_srcs(ctx.files.srcs)
     expanded_copts = _expand_flags(ctx, ctx.attr.copts, location_targets)
@@ -828,6 +713,7 @@ def _compile_all_units(ctx, cc_toolchain, feature_configuration, exported_comp_c
                 src = part_src,
                 embedded = embedded,
                 headers = iface_debug_headers,
+                module_deps = depset(direct = partition_modules, transitive = [dep_modules_depset], order = "postorder"),
             )
             known_mod_names[part_name] = part_pcm.path
             partition_modules.append(entry)
@@ -872,6 +758,7 @@ def _compile_all_units(ctx, cc_toolchain, feature_configuration, exported_comp_c
             src = iface_file,
             embedded = embedded,
             headers = iface_debug_headers,
+            module_deps = depset(direct = partition_modules, transitive = [dep_modules_depset], order = "postorder"),
         )
         known_mod_names[mod_name] = iface_pcm.path
         primary_modules.append(entry)
@@ -953,24 +840,35 @@ def _compile_all_units(ctx, cc_toolchain, feature_configuration, exported_comp_c
                 src = part_src,
                 embedded = embedded,
                 headers = impl_debug_headers,
+                module_deps = depset(
+                    direct = partition_modules + internal_partition_modules,
+                    transitive = [dep_modules_depset, impl_only_depset],
+                    order = "postorder",
+                ),
             )
             impl_known_mod_names[part_name] = part_pcm.path
             internal_partition_modules.append(entry)
             compiled_objs.append(part_obj)
 
     # 4. Compile implementation units (`module M;` .cpp) and/or consumer .cpp/.c sources.
-    #    Implementation units receive: deps + implementation_deps + own partitions + own internal_partitions + own primary interface.
-    #    All C++ srcs in this target share ONE zero-cost .modmap.rsp file.
+    #    Without `src_imports`, every C++ src shares ONE .modmap.rsp holding deps +
+    #    implementation_deps + own partitions + own internal_partitions + own primary interface.
+    #    With `src_imports`, each C++ src gets the import closure of its listed modules only.
     impl_module_entries = _dedupe_modules(
         dep_modules + impl_only_modules + partition_modules + internal_partition_modules + primary_modules,
         ctx.label,
     )
-    has_cpp_srcs = any([f.extension != "c" for f in compilable_srcs])
-    impl_rsp = _write_modmap_rsp(ctx, "impls", impl_module_entries) if has_cpp_srcs else None
+    src_modmaps = {}
+    impl_rsp = None
+    if ctx.attr.src_imports:
+        src_modmaps = _resolve_src_imports(ctx, compilable_srcs, impl_module_entries)
+    elif any([f.extension != "c" for f in compilable_srcs]):
+        impl_rsp = _write_modmap_rsp(ctx, "impls", impl_module_entries)
 
     for src_file in compilable_srcs:
         is_c = src_file.extension == "c"
         src_obj = _declare_obj(ctx, "src", src_file)
+        src_entries, src_rsp = src_modmaps.get(src_file.path, (impl_module_entries, impl_rsp))
         _compile_source_unit(
             ctx = ctx,
             cc_toolchain = cc_toolchain,
@@ -978,8 +876,8 @@ def _compile_all_units(ctx, cc_toolchain, feature_configuration, exported_comp_c
             comp_ctx = impl_comp_ctx,
             src_file = src_file,
             obj_file = src_obj,
-            module_entries = impl_module_entries,
-            modmap_rsp = impl_rsp,
+            module_entries = src_entries,
+            modmap_rsp = src_rsp,
             private_hdrs = private_hdrs,
             expanded_copts = expanded_copts,
             extra_copts = expanded_impl_copts if not is_c else [],
@@ -1150,19 +1048,6 @@ def _cc_module_library_impl(ctx):
     ]
 
 _COMMON_ATTRS = {
-    "_depprune": attr.label(
-        default = Label("//bazel/depprune"),
-        executable = True,
-        cfg = "exec",
-    ),
-    "_prune_inputs": attr.label(
-        default = Label("//bazel:prune_module_inputs"),
-        providers = [_PruneInputsInfo],
-    ),
-    "_prune_headers": attr.label(
-        default = Label("//bazel:prune_header_inputs"),
-        providers = [_PruneInputsInfo],
-    ),
     "additional_compiler_inputs": attr.label_list(
         allow_files = True,
         doc = "Extra input files available to compile/precompile actions and $(location)/$(execpath).",
@@ -1217,6 +1102,9 @@ _COMMON_ATTRS = {
     "reduced_bmi": attr.bool(
         default = True,
         doc = "Emit Clang Reduced BMIs (supported in both single-pass and two_phase modes).",
+    ),
+    "src_imports": attr.string_list_dict(
+        doc = "Optional {package-relative C++ src path: [imported module names]}. When set, every C++ src needs an entry and compiles against the import closure of its listed modules only, resolved across deps, implementation_deps, and this target's own modules (`module M;` units list M; [] means no module inputs). When empty, every C++ src sees all of them.",
     ),
     "srcs": attr.label_list(
         allow_files = _SRC_EXTENSIONS,

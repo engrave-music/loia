@@ -1,5 +1,6 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//bazel:cc_modules.bzl", "cc_module_binary", "cc_module_library", "cc_module_test")
+load(":src_imports_test.bzl", "analysis_failure_test", "src_inputs_test")
 
 package(default_visibility = ["//visibility:private"])
 
@@ -270,4 +271,161 @@ cc_module_test(
         ":seam_api",
         ":twophase_consumer",
     ],
+)
+
+# Per-source module inputs (`src_imports`): each .cpp gets only the import closure of
+# the modules it lists, resolved through public deps, a stock cc_library wrapper,
+# implementation_deps, and the target's own primary module and partition.
+cc_module_library(
+    name = "srcimp_a",
+    copts = STRICT_COPTS,
+    interface = "srcimp_a.cppm",
+    module_name = "modrule.srcimp.a",
+)
+
+cc_module_library(
+    name = "srcimp_b",
+    copts = STRICT_COPTS,
+    interface = "srcimp_b.cppm",
+    module_name = "modrule.srcimp.b",
+    deps = [":srcimp_a"],
+)
+
+cc_module_library(
+    name = "srcimp_c",
+    copts = STRICT_COPTS,
+    interface = "srcimp_c.cppm",
+    module_name = "modrule.srcimp.c",
+)
+
+cc_library(
+    name = "srcimp_wrapper",
+    deps = [":srcimp_c"],
+)
+
+cc_module_library(
+    name = "srcimp_user",
+    srcs = [
+        "srcimp_none.cpp",
+        "srcimp_only_b.cpp",
+        "srcimp_only_c.cpp",
+        "srcimp_only_c2.cpp",
+        "srcimp_part_impl.cpp",
+        "srcimp_user_impl.cpp",
+    ],
+    copts = STRICT_COPTS,
+    implementation_deps = [":srcimp_b"],
+    interface = "srcimp_user.cppm",
+    module_name = "modrule.srcimp.user",
+    partitions = {"srcimp_user_p.cppm": "modrule.srcimp.user:p"},
+    src_imports = {
+        "srcimp_none.cpp": [],
+        "srcimp_only_b.cpp": ["modrule.srcimp.b"],
+        "srcimp_only_c.cpp": ["modrule.srcimp.c"],
+        "srcimp_only_c2.cpp": ["modrule.srcimp.c"],
+        "srcimp_part_impl.cpp": ["modrule.srcimp.user:p"],
+        "srcimp_user_impl.cpp": [
+            "modrule.srcimp.c",
+            "modrule.srcimp.user",
+        ],
+    },
+    deps = [
+        ":srcimp_a",
+        ":srcimp_wrapper",
+    ],
+)
+
+src_inputs_test(
+    name = "srcimp_inputs_test",
+    expected_pcms = {
+        "srcimp_none.cpp": [],
+        "srcimp_only_b.cpp": [
+            "modrule_srcimp_a.pcm",
+            "modrule_srcimp_b.pcm",
+        ],
+        "srcimp_only_c.cpp": ["modrule_srcimp_c.pcm"],
+        "srcimp_only_c2.cpp": ["modrule_srcimp_c.pcm"],
+        "srcimp_part_impl.cpp": [
+            "modrule_srcimp_a.pcm",
+            "modrule_srcimp_c.pcm",
+            "modrule_srcimp_user__part__p.pcm",
+        ],
+        "srcimp_user_impl.cpp": [
+            "modrule_srcimp_a.pcm",
+            "modrule_srcimp_c.pcm",
+            "modrule_srcimp_user.pcm",
+            "modrule_srcimp_user__part__p.pcm",
+        ],
+    },
+    target_under_test = ":srcimp_user",
+)
+
+cc_module_test(
+    name = "srcimp_test",
+    size = "small",
+    srcs = ["srcimp_test.cpp"],
+    copts = STRICT_COPTS,
+    src_imports = {"srcimp_test.cpp": ["modrule.srcimp.user"]},
+    deps = [":srcimp_user"],
+)
+
+src_inputs_test(
+    name = "srcimp_test_inputs_test",
+    expected_pcms = {
+        "srcimp_test.cpp": [
+            "modrule_srcimp_a.pcm",
+            "modrule_srcimp_c.pcm",
+            "modrule_srcimp_user.pcm",
+            "modrule_srcimp_user__part__p.pcm",
+        ],
+    },
+    target_under_test = ":srcimp_test",
+)
+
+# Each `src_imports` misuse fails analysis with a message naming the target.
+cc_module_library(
+    name = "srcimp_err_unknown_module",
+    srcs = ["srcimp_none.cpp"],
+    src_imports = {"srcimp_none.cpp": ["modrule.srcimp.nope"]},
+    tags = ["manual"],
+    deps = [":srcimp_a"],
+)
+
+analysis_failure_test(
+    name = "srcimp_err_unknown_module_test",
+    expected_message = "Module 'modrule.srcimp.nope' listed in src_imports for 'srcimp_none.cpp' on",
+    target_under_test = ":srcimp_err_unknown_module",
+)
+
+cc_module_library(
+    name = "srcimp_err_unknown_key",
+    srcs = ["srcimp_none.cpp"],
+    src_imports = {
+        "missing.cpp": [],
+        "srcimp_none.cpp": [],
+    },
+    tags = ["manual"],
+)
+
+analysis_failure_test(
+    name = "srcimp_err_unknown_key_test",
+    expected_message = "src_imports key 'missing.cpp' on",
+    target_under_test = ":srcimp_err_unknown_key",
+)
+
+cc_module_library(
+    name = "srcimp_err_missing_entry",
+    srcs = [
+        "srcimp_none.cpp",
+        "srcimp_only_c.cpp",
+    ],
+    src_imports = {"srcimp_none.cpp": []},
+    tags = ["manual"],
+    deps = [":srcimp_wrapper"],
+)
+
+analysis_failure_test(
+    name = "srcimp_err_missing_entry_test",
+    expected_message = "C++ source 'srcimp_only_c.cpp' in srcs of",
+    target_under_test = ":srcimp_err_missing_entry",
 )
