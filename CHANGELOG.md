@@ -1,0 +1,49 @@
+# Changelog
+
+Historical release notes moved out of `README.md`.
+
+## v0.21.0
+
+- **Per-source module inputs (`src_imports`)**: `cc_module_library` / `cc_module_test` accept `src_imports = {"a.cpp": ["M", "N:part"]}` so each C++ source compiles against only the BMI closure of the modules it imports, resolved across `deps`, `implementation_deps`, and the target's own partitions; missing or unknown entries fail analysis. Sources with the same closure share one content-named `.modmap.rsp`, so an import edit in one source leaves its siblings' compile actions unchanged.
+- **Removed depprune**: the `//bazel/depprune` wrapper and the `--@loia//bazel:prune_module_inputs` / `--@loia//bazel:prune_header_inputs` flags are gone. Consumers that set these flags must drop them.
+
+## v0.20.0
+
+- **Pure C++23 XML module (`loia.xml` / `@loia//:xml`)**: Opt-in zero-STL port of `pugixml 1.15` core DOM, in-situ parser, encoding transcoding (UTF-8/16/32/Latin-1), and serializer routing all allocations through `loia.alloc` (MIT notice preserved in `THIRD_PARTY.md`; `@pugixml` kept `dev_dependency = True` solely for differential oracle testing).
+- **Depfile-driven BMI input pruning (`//bazel/depprune` + `unused_inputs_list`)**: `cc_modules.bzl` prunes unused transitive `.pcm` BMIs per TU by default (`--@loia//bazel:prune_module_inputs`, opt-in textual header pruning via `--@loia//bazel:prune_header_inputs` to preserve `.incbin`/`.include` safety), supports `internal_partitions = {...}` and partition-scoped `.cpp` implementation units (`module M:impl_part;`), and safely retains non-ASCII case variants on Windows.
+
+## v0.19.0
+
+- **Pure C++23 modules**: Retired legacy `include/loia/*.h` and `src/*_internal.h` headers in favor of composable named C++23 modules under `modules/` built via zero-scan `//bazel:cc_modules.bzl` (`cc_module_library` / `cc_module_test`) and zero-include macro headers under `include/loia/macros/{assert,try,test}.h`.
+- **ISA-clean interfaces**: All non-STL `.cppm` interfaces compile with `-nostdinc -nostdinc++` and zero per-target `-m*` ISA flags (enabling seamless BMI reuse across `-march=x86-64-v3` and default consumers); `ARCH_COPTS` applies exclusively to `src/*.cpp` implementation units (`impl_copts`).
+- **Owner-defined `RawLayout<T>` & `loia.json_meta`**: Eliminated cross-module friend backdoors (`VecLayoutAccess`/`OptionalLayoutAccess`) via `RawLayout<Vec<T>>`/`RawLayout<Optional<T>>`, and split lightweight `loia.json_meta` from `loia.json` and `loia.reflect`.
+
+## v0.11.0
+
+- **Macro-free fat-pointer traits (`<loia/dyn.h>`)**: added `Dyn<Trait>`, `DynTrait`, `DynImpl`, `DynMutable`, 16-byte trivially copyable `DynRef<[const] Trait>` (with supertrait upcasting and 16-byte niche `Optional`), and 16-byte non-null deep-`const` `TriviallyRelocatable` `Box<Dyn<Trait>>` (zero-reallocation adoption from `Box<T>`, `<loia/alloc.h>` allocation, `make_box`/`try_make_box`, and 16-byte niche `Optional<Box<Dyn<Trait>>>`).
+- **Call-once & configurable SBO `UniqueFn`**: extended `UniqueFn<Sig, InlineBytes = 24>` with `R(Args...) &&` / `R(Args...) && noexcept`, configurable SBO buffer size, `is_inline()`, and `TriviallyRelocatable` fast-path inline relocation.
+
+## v0.10.1
+
+- **SFINAE-friendly monadics & class-head type-kind concepts**: added `ObjectType` and `SingleObjectType` in `loia/traits.h`; converted `Optional`/`Expected` monadic `and_then`/`or_else`/`transform`/`transform_error` checks to `requires` clauses; removed redundant `Variant::visit` `static_assert`s; lifted completeness-free class-head type-kind guards onto `Box`, `Arc`, `Weak`, `SmallVec`, `Ok`, `Variant`, and `ErrorSet` while preserving incomplete-type support.
+
+## v0.10.0
+
+- **Sum-type upgrades**: balanced binary-tree `Variant<Ts...>` storage with direct switch visitation, `T &`/`void`/`Never` alternatives, single-live/pointer/all-empty niches, `Optional<void>`, `Expected<T, void|Never>`, and `ErrorSet<Es...>` with subset widening.
+- **Nothrow move/destroy, comparison, hashing & equality contracts** (see [docs/contracts.md](docs/contracts.md)): added public concepts (`NothrowConvertibleTo`, `NothrowMoveOrImmovable`, `NothrowRelocatable`, `NothrowEqComparable`, `NothrowLtComparable`, `NothrowBinaryPredicate`, `NothrowHasher`); removed `valueless_by_exception` and move/comparator/rehash rollback paths; promoted comparison operators, lookups, erasures, rehash/reserve, and fatal-OOM APIs to unconditional `noexcept`; enforced `-nostdinc -nostdinc++` on `noexcept_zero_std_test`.
+
+## v0.7.1
+
+- Rebranded module, include directory (`<loia/...>`), umbrella header (`<loia/loia.h>`), and namespace (`loia::` / `loia::types`) from `base` to `loia`.
+
+## v0.7.0 Breaking Changes
+
+- **Zero C++ STL in `src/` as well as `include/`**: `src/fmt.cpp` no longer includes `<charconv>`, `<cmath>`, or `<system_error>`; all formatted floats route through `loia/charconv.h`.
+- **`Optional<bool>` / `Expected<bool, E>` truthiness blocked**: `operator bool()` is constrained with `!SameAs<remove_cv_t<T>, bool>`; use `.has_value()` or `.is_ok()` / `.is_err()`. Non-`void` `Expected<T, E>` no longer has a default constructor.
+- **Non-null `Box<T>` and `FnRef<Sig>`**: Removed default/`nullptr` constructors, `operator bool()`, `reset()`, and `release()` (use `into_raw() &&` for FFI ownership handoff). Use niche-optimized `Optional<Box<T>>` (8 B) and `Optional<FnRef<Sig>>` (16 B) for nullable slots; `Box<T>` is now deep-`const` and compares by value (`*a == *b`).
+- **`npos`-free strings and unambiguous repeat factories**: Removed `StrView::npos` and `String::npos`; all `find*`/`rfind*` return `Optional<usize>`. Removed `String(usize, char)`, `String::append(usize, char)`, `String::assign(usize, char)`, `Vec(usize, val)`, and `SmallVec(usize, val)` in favor of `String::repeated(ch, count)`, `append_repeated(ch, count)`, `assign_repeated(ch, count)`, `Vec::filled(count, val)`, and `SmallVec::filled(count, val)`.
+- **Safe indexing & algorithms**: `Array::get`, `Span::get`, `Vec::get`, and `SmallVec::get` return `Optional<T &>` / `Optional<const T &>`; removed unsafe 3-iterator `loia::equal`.
+- **Opaque `OffsetAlloc` & `Arena::Mark`**: `OffsetAllocator::allocate()` returns niche-optimized `Optional<OffsetAlloc>` (8 B); `OffsetAlloc::k_no_space` / `valid()` removed; `Arena::Mark` fields are private with reset-generation checks.
+- **Data-owning `Mutex<T>`, predicate-required `CondVar`, `SystemTime`, no `Thread::detach()`**: Replaced raw `Mutex`/`LockGuard`/`UniqueLock` and bare `CondVar::wait(lock)` with `Mutex<T>`/`Mutex<void>`, `MutexGuard<T>`, `StopSource`, and predicate-required/stoppable `CondVar` waits; replaced `SystemClock::now_unix_ns()` with `SystemClock::now() -> SystemTime`; removed `Thread::detach()` in favor of `Thread::spawn_detached(...)`.
+- **`fmt.h` compile-time spec-vs-type checking**: `FormatString<Args...>` rejects mismatched format specifiers at `consteval`; `vformat_to` moved to `loia::detail`.
+- **Strict JSON optional null policy**: Opt-in `JsonMeta<T>::null_policy = JsonNullPolicy::Reject` and per-field `json_reject_null` reject explicit JSON `null` on `Optional<U>` fields (including `Optional<Json>`) while keeping absent keys empty and `JsonNullable<U>` 3-state.
