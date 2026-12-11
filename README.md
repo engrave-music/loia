@@ -14,7 +14,7 @@ See [docs/contracts.md](docs/contracts.md) for the full value, comparison, hashi
 - **Centralized swappable allocator**: All owning types route heap allocations through `loia.alloc` (`export extern "C++"` `alloc_bytes`/`realloc_bytes`/`free_bytes`/`oom_abort` with `(size, align)`), backed by a Bazel `label_flag` (`//:allocator`, defaulting to `//:system_alloc`) so switching to `mimalloc` or a custom allocator requires a single flag. Infallible operations abort on OOM; fallible `try_*` APIs return `bool`/`nullptr`/`Optional` without throwing.
 - **Trivial relocatability**: `loia::TriviallyRelocatable<T>` / `loia::is_trivially_relocatable_v<T>` combines explicit trait specialization, inheritance-safe intrusive opt-in (`using trivially_relocatable_self = MyType;`), trivially copyable detection, container propagation, and zero-bloat Clang structured-binding-pack inspection for plain aggregates — enabling `realloc`/`memmove` fast paths in `Vec` and `SmallVec`.
 
-## Modules (`v0.20.0`)
+## Modules (`v0.21.0`)
 
 | Module (Bazel Target) | Contents |
 | --- | --- |
@@ -41,6 +41,11 @@ See [docs/contracts.md](docs/contracts.md) for the full value, comparison, hashi
 | `<loia/macros/assert.h>` | Pure-`#define` `LOIA_ASSERT` / `LOIA_DEBUG_ASSERT` backed by `::loia::macro_rt::assert_fail`. |
 | `<loia/macros/try.h>` | Pure-`#define` `LOIA_TRY`, `LOIA_TRY_VOID`, `LOIA_TRY_ASSIGN`, `LOIA_TRY_LET`, `LOIA_TRY_BORROW`, `LOIA_CONSTEVAL_FAIL`, `LOIA_COLD_ERROR`, `LOIA_PRESERVE_MOST` backed by `::loia::macro_rt`. |
 | `<loia/macros/test.h>` | Pure-`#define` `TEST`, `CHECK`, `REQUIRE`, `CHECK_NEAR`, `CHECK_OK`, `REQUIRE_UNWRAP`, `SUBCASE`, `INFO`, `CAPTURE`, `CHECK_DEATH` backed by `::loia::test::macro_rt`. |
+
+## v0.21.0
+
+- **Per-source module inputs (`src_imports`)**: `cc_module_library` / `cc_module_test` accept `src_imports = {"a.cpp": ["M", "N:part"]}` so each C++ source compiles against only the BMI closure of the modules it imports, resolved across `deps`, `implementation_deps`, and the target's own partitions; missing or unknown entries fail analysis. Sources with the same closure share one content-named `.modmap.rsp`, so an import edit in one source leaves its siblings' compile actions unchanged.
+- **Removed depprune**: the `//bazel/depprune` wrapper and the `--@loia//bazel:prune_module_inputs` / `--@loia//bazel:prune_header_inputs` flags are gone. Consumers that set these flags must drop them.
 
 ## v0.20.0
 
