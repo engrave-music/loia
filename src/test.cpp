@@ -1,17 +1,10 @@
 module;
 
 #if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 #include <stdio.h>
 #include <stdlib.h>
 
 #include <io.h>
-#include <windows.h>
 #else
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
@@ -35,6 +28,7 @@ import loia.core;
 import loia.text;
 import loia.containers.seq;
 import loia.sys;
+import loia.internal.win32;
 
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
 #define LOIA_TEST_UNDER_SANITIZER 1
@@ -45,6 +39,10 @@ import loia.sys;
 #endif
 
 namespace loia::test {
+
+#if defined(_WIN32)
+using namespace loia::win32;
+#endif
 
 namespace {
 
@@ -237,7 +235,7 @@ void write_raw_stderr(const char *s, usize n) noexcept {
     }
 }
 
-LONG WINAPI crash_exception_filter(EXCEPTION_POINTERS *) noexcept {
+LONG __stdcall crash_exception_filter(EXCEPTION_POINTERS *) noexcept {
     if (t_crash_name_ptr && t_crash_name_len > 0) {
         static constexpr char kPrefix[] = "\n[loia::test] CRASH in test: ";
         static constexpr char kSuffix[] = "\n";

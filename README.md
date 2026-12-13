@@ -14,7 +14,7 @@ See [docs/contracts.md](docs/contracts.md) for value, comparison, hashing, reloc
 - **Centralized swappable allocator**: All owning types route heap allocations through `loia.alloc` (`export extern "C++"` `alloc_bytes`/`realloc_bytes`/`free_bytes` and a no-argument `oom_abort` provider hook), backed by a Bazel `label_flag` (`//:allocator`, defaulting to `//:system_alloc`) so switching to `mimalloc` or a custom allocator requires a single flag. Infallible operations abort on OOM; fallible `try_*` APIs return `bool`/`nullptr`/`Optional` without throwing.
 - **Trivial relocatability**: `loia::TriviallyRelocatable<T>` / `loia::is_trivially_relocatable_v<T>` combines explicit trait specialization, inheritance-safe intrusive opt-in (`using trivially_relocatable_self = MyType;`), trivially copyable detection, container propagation, and zero-bloat Clang structured-binding-pack inspection for plain aggregates — enabling `realloc`/`memmove` fast paths in `Vec` and `SmallVec`.
 
-## Modules (`v0.22.0`)
+## Modules (`v0.23.0`)
 
 | Module (Bazel Target) | Contents |
 | --- | --- |
@@ -28,7 +28,7 @@ See [docs/contracts.md](docs/contracts.md) for value, comparison, hashing, reloc
 | `loia.xml` (`//:xml`) | Opt-in zero-STL port of `pugixml 1.15` core DOM, in-situ parser, encoding transcoding (UTF-8/16/32/Latin-1), and serializer (`XmlDocument`, `XmlNode`, `XmlAttribute`, `XmlText`, `XmlWriter`, `XmlError`, `parse_xml`, `parse_xml_in_place`, `dump_xml`, `format_xml_error`). Routes all allocations through `loia.alloc`. |
 | `loia.sys` (`//:sys`) | Re-exports `loia.sys.io_error` (`//:sys_io_error`: `IoErrorCode`, `IoError`, `IoResult<T>`, `io_error_from_os`); provides `path`, `io` (`write_stdout`/`write_stderr`, `print`/`println`/`eprint`/`eprintln`), `env`, `fs`, `sync` (`Mutex`, `StopSource`/`StopToken`, `CondVar`, `OnceFlag`), and `thread` (`Thread`, `ThreadId`, `this_thread`). |
 | `loia` (`//:loia`) | Umbrella module re-exporting `loia.{core,mem,text,containers,json,sys}` (`-nostdinc -nostdinc++` clean) and exposing `include/loia/macros/{assert,try}.h`. Does **not** re-export `loia.xml`, `loia.reflect`, `loia.test`, or STL bridges. |
-| `loia.reflect` (`//:reflect`) | Opt-in zero-macro compile-time aggregate reflection (`loia::reflect::*`) and table-driven JSON reflection codec (`from_json`, `from_json_dom`, `to_json`, `to_json_dom`). |
+| `loia.reflect` (`//:reflect`) | Opt-in zero-macro compile-time aggregate reflection (`loia::reflect::*`) and table-driven JSON reflection codec (`from_json`, `from_json_dom`, `to_json`, `to_json_dom`). Struct descriptors instantiate separate callbacks for encoding, text decoding, and DOM decoding. |
 | `loia.test` (`//:test`, `//:test_main`) | Opt-in zero-STL, `-fno-exceptions`-native C++23 unit test framework (`loia::test::*`, `loia::test::macro_rt::*`) with companion `include/loia/macros/test.h`. |
 | `loia.compare` (`//:compare`) | Opt-in C++23 three-way comparison bridge (`PartialOrdering`, `WeakOrdering`, `StrongOrdering`) wrapping `libc++`'s `<__compare/ordering.h>` (fallback `<compare>`). |
 | `loia.coroutine` (`//:coroutine`) | Opt-in standard coroutine types and operators, `CoroutineHandle<Promise = void>`, `CoroutineTraits<R, Args...>`, `NoopCoroutineHandle`, `NoopCoroutinePromise`, `SuspendAlways`, `SuspendNever`, and `noop_coroutine`. |
@@ -42,6 +42,20 @@ See [docs/contracts.md](docs/contracts.md) for value, comparison, hashing, reloc
 | `<loia/macros/assert.h>` | Pure-`#define` `LOIA_ASSERT` / `LOIA_DEBUG_ASSERT` backed by `::loia::macro_rt::assert_fail_at`. The original three-argument `assert_fail` remains available. |
 | `<loia/macros/try.h>` | Pure-`#define` `LOIA_TRY`, `LOIA_TRY_VOID`, `LOIA_TRY_ASSIGN`, `LOIA_TRY_LET`, `LOIA_TRY_BORROW`, `LOIA_CONSTEVAL_FAIL`, `LOIA_COLD_ERROR`, `LOIA_PRESERVE_MOST` backed by `::loia::macro_rt`. |
 | `<loia/macros/test.h>` | Pure-`#define` `TEST`, `CHECK`, `REQUIRE`, `CHECK_NEAR`, `CHECK_OK`, `REQUIRE_UNWRAP`, `SUBCASE`, `INFO`, `CAPTURE`, `CHECK_DEATH` backed by `::loia::test::macro_rt`. |
+
+## Durations and civil time
+
+Use `Duration::ns(n)`, `us(n)`, `ms(n)`, `s(n)`, or `from_seconds_f64(seconds)` to specify units. Replace direct `Duration(n)` construction with `Duration::ns(n)`.
+
+`civil_from_unix_seconds(seconds, offset_minutes)` and `SystemTime::to_civil(offset_minutes)` return a proleptic Gregorian `CivilDateTime`. Both default to UTC and accept a fixed offset east of UTC in minutes, without time zone or daylight saving rules. The resulting year must fit in `i32`. Formatting shows whole seconds and leaves the nanosecond field available separately.
+
+```cpp
+import loia;
+
+constexpr auto t = loia::SystemTime::from_unix_epoch(loia::Duration::ns(-1));
+static_assert(t.to_civil().nanosecond == 999'999'999);
+auto local_time = loia::format("{}", t.to_civil(480)); // 1970-01-01 07:59:59
+```
 
 ## Caller locations and diagnostics
 
@@ -117,7 +131,7 @@ python scripts/compdb.py //:loia //:loia_test
 ## `cc_modules.bzl` Rules
 
 - `src_imports = {"a.cpp": ["M", "N:part"], "b.cpp": []}` gives each C++ source in `srcs` only the BMIs of the import closure of the modules it lists, resolved across `deps` (including stock `cc_library`/`alias`/`label_flag` wrappers), `implementation_deps`, and the target's own primary module, partitions, and internal partitions. Keys are package-relative source paths; a `module M;` unit lists `M`; `[]` means no module inputs. Once `src_imports` is set, every C++ source needs an entry, and unknown keys or modules fail analysis. Without it, every source sees all of those modules. Sources with the same closure share one `.modmap.rsp`.
-- `internal_partitions = {"x.cppm": "M:part"}` builds non-exported implementation partitions (`module M:part;`) inside one target. These partitions are visible to later internal partitions and to `srcs`, and never appear in `CcModuleInfo`. Partition-scoped implementation units (`module M:unit_impl;` `.cpp` files in `srcs`) compile without implicitly importing primary `M`. If a non-exported partition belongs to a different target, use a separate `cc_module_library` consumed through `implementation_deps` (see `tests/modules_rule:impldep`).
+- `internal_partitions = {"x.cppm": "M:part"}` builds non-exported implementation partitions (`module M:part;`) inside one target. They inherit `impl_copts` and can include C headers in their global module fragments while public interfaces keep `-nostdinc -nostdinc++`. Set `internal_partition_copts` to replace the inherited flags, including `[]` to clear them. These partitions are visible to later internal partitions and to `srcs`, and never appear in `CcModuleInfo`. Partition-scoped implementation units (`module M:unit_impl;` `.cpp` files in `srcs`) compile without implicitly importing primary `M`. If a non-exported partition belongs to a different target, use a separate `cc_module_library` consumed through `implementation_deps` (see `tests/modules_rule:impldep`).
 
 ## License
 

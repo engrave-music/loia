@@ -13,7 +13,7 @@ Design goals:
 - Private headers in `srcs`, first-class `implementation_deps` (headers + private/internal
   partition PCMs visible only to `.cpp` impl units, `internal_partitions`, and linking),
   intra-target `partitions` (public/interface) and `internal_partitions` (non-exported
-  implementation partitions `module M:part;` hidden from `CcModuleInfo`), `interface_copts` / `impl_copts`,
+  implementation partitions `module M:part;` hidden from `CcModuleInfo`), `interface_copts` / `impl_copts` / `internal_partition_copts`,
 - Optional per-source module inputs via `src_imports = {"a.cpp": ["M", ...]}`: each listed
   `.cpp` compiles against the import closure of its listed modules only.
 - `embed_sources = "auto"|"never"|"always"` (`"auto"` embeds sources via
@@ -640,6 +640,9 @@ def _resolve_src_imports(ctx, compilable_srcs, visible_modules):
         result[src_file.path] = (closure, rsp)
     return result
 
+# attr.string_list otherwise cannot distinguish an omitted attribute from [].
+_INHERIT_IMPL_COPTS = ["<inherit impl_copts>"]
+
 def _compile_all_units(ctx, cc_toolchain, feature_configuration, exported_comp_ctx, impl_comp_ctx, location_targets):
     dep_modules, dep_modules_depset = _collect_module_deps(ctx.attr.deps)
     impl_only_modules, impl_only_depset = _collect_module_deps(ctx.attr.implementation_deps)
@@ -784,6 +787,10 @@ def _compile_all_units(ctx, cc_toolchain, feature_configuration, exported_comp_c
     #    partitions and this target's srcs).
     internal_partition_modules = []
     if hasattr(ctx.attr, "internal_partitions") and ctx.attr.internal_partitions:
+        partition_copts = ctx.attr.internal_partition_copts
+        expanded_partition_copts = expanded_impl_copts
+        if partition_copts != _INHERIT_IMPL_COPTS:
+            expanded_partition_copts = _expand_flags(ctx, partition_copts, location_targets)
         impl_known_mod_names = dict(known_mod_names)
         for entry in impl_only_modules:
             if entry.name in impl_known_mod_names and impl_known_mod_names[entry.name] != entry.pcm.path:
@@ -842,7 +849,7 @@ def _compile_all_units(ctx, cc_toolchain, feature_configuration, exported_comp_c
                 modmap_rsp = part_rsp,
                 private_hdrs = private_hdrs,
                 expanded_copts = expanded_copts,
-                expanded_interface_copts = expanded_iface_copts,
+                expanded_interface_copts = expanded_partition_copts,
                 use_pic = use_pic,
                 embedded = embedded,
             )
@@ -1088,18 +1095,22 @@ _COMMON_ATTRS = {
         allow_files = True,
         doc = "Optional public headers (e.g. pure macro companion headers or C interop headers).",
     ),
-    "impl_copts": attr.string_list(doc = "Extra compiler flags applied only to .cpp implementation/consumer sources."),
+    "impl_copts": attr.string_list(doc = "Extra compiler flags for .cpp implementation/consumer sources and, by default, internal partitions."),
     "implementation_deps": attr.label_list(
         providers = [CcInfo],
         aspects = [_cc_module_propagation_aspect],
-        doc = "Private dependencies (headers and/or private module/partition PCMs) visible only to .cpp srcs and linking.",
+        doc = "Private dependencies (headers and/or private module/partition PCMs) visible only to .cpp srcs, internal partitions, and linking.",
     ),
     "includes": attr.string_list(doc = "Include directories propagated via CcInfo (mapped to system_includes for external repos)."),
     "interface": attr.label(
         allow_single_file = _INTERFACE_EXTENSIONS,
         doc = "Primary C++20/23 module interface unit (.cppm/.ixx/.ccm).",
     ),
-    "interface_copts": attr.string_list(doc = "Extra compiler flags applied only to .cppm interface/partition units."),
+    "interface_copts": attr.string_list(doc = "Extra compiler flags applied only to the primary interface and public partitions."),
+    "internal_partition_copts": attr.string_list(
+        default = _INHERIT_IMPL_COPTS,
+        doc = "Extra compiler flags for internal_partitions. Defaults to impl_copts. An explicit list (including []) replaces impl_copts.",
+    ),
     "internal_partitions": attr.label_keyed_string_dict(
         allow_files = _INTERFACE_EXTENSIONS,
         doc = "Optional intra-target internal (non-exported) module implementation partitions (`module Primary:Part;`) mapping {.cppm label: 'Primary:Part'} in topological order. Visible to later internal_partitions and srcs (with access to deps, implementation_deps, and public partitions), and never exposed in CcModuleInfo.",

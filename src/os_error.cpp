@@ -1,14 +1,6 @@
 module;
 
-#if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
+#if !defined(_WIN32)
 #include <errno.h>
 #include <string.h>
 #endif
@@ -18,8 +10,13 @@ module loia.internal.os_error;
 import loia.core;
 import loia.text;
 import loia.sys.io_error;
+import loia.internal.win32;
 
 namespace loia::detail {
+
+#if defined(_WIN32)
+using namespace loia::win32;
+#endif
 
 Unexpected<IoError> make_io_error(IoErrorCode code, StrView message, i32 os_error) {
     String msg = message.empty() ? String(io_error_code_name(code)) : String(message);
@@ -79,15 +76,13 @@ IoErrorCode map_win32_error(u32 err) noexcept {
 String format_win32_message(u32 err) {
     wchar_t *buf = nullptr;
     const DWORD flags = FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS;
-    DWORD len = FormatMessageW(flags, nullptr, static_cast<DWORD>(err), MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US),
-                               reinterpret_cast<LPWSTR>(&buf), 0, nullptr);
+    DWORD len = FormatMessageW(flags, nullptr, static_cast<DWORD>(err), LANG_ENGLISH_US, reinterpret_cast<LPWSTR>(&buf), 0, nullptr);
     if (len == 0 || buf == nullptr) {
         if (buf != nullptr) {
             LocalFree(buf);
             buf = nullptr;
         }
-        len = FormatMessageW(flags, nullptr, static_cast<DWORD>(err), MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
-                             reinterpret_cast<LPWSTR>(&buf), 0, nullptr);
+        len = FormatMessageW(flags, nullptr, static_cast<DWORD>(err), LANG_NEUTRAL_DEFAULT, reinterpret_cast<LPWSTR>(&buf), 0, nullptr);
     }
     if (len == 0 || buf == nullptr) {
         return loia::format("Win32 error {}", err);

@@ -1,13 +1,5 @@
 #if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 #include <cstdlib>
-
-#include <windows.h>
 #else
 #include <unistd.h>
 #endif
@@ -16,8 +8,13 @@
 
 import loia;
 import loia.test;
+import loia.internal.win32;
 
 namespace {
+
+#if defined(_WIN32)
+using namespace loia::win32;
+#endif
 
 class EnvVarGuard {
 public:

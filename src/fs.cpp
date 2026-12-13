@@ -1,18 +1,6 @@
 module;
 
-#if defined(_WIN32)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#include <winioctl.h>
-#ifndef SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE
-#define SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE 0x2
-#endif
-#else
+#if !defined(_WIN32)
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,6 +18,7 @@ import loia.core;
 import loia.text;
 import loia.containers.seq;
 import loia.internal.os_error;
+import loia.internal.win32;
 
 namespace loia::path::detail {
 
@@ -38,6 +27,11 @@ void parse_root_raw(StrView path, usize &root_name_end, usize &root_end, bool &i
 } // namespace loia::path::detail
 
 namespace loia::fs {
+
+#if defined(_WIN32)
+using namespace loia::win32;
+#endif
+
 namespace {
 
 constexpr bool is_sep(char c) noexcept {
@@ -218,14 +212,12 @@ u32 perms_from_win32_attrs(DWORD attrs) noexcept {
 }
 
 i64 filetime_to_unix_sec(const FILETIME &ft) noexcept {
-    ULARGE_INTEGER ui{};
-    ui.LowPart = ft.dwLowDateTime;
-    ui.HighPart = ft.dwHighDateTime;
+    const u64 ticks = (static_cast<u64>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
     constexpr u64 kEpochDiff = 116444736000000000ULL;
-    if (ui.QuadPart >= kEpochDiff) {
-        return static_cast<i64>((ui.QuadPart - kEpochDiff) / 10000000ULL);
+    if (ticks >= kEpochDiff) {
+        return static_cast<i64>((ticks - kEpochDiff) / 10000000ULL);
     }
-    return -static_cast<i64>((kEpochDiff - ui.QuadPart + 9999999ULL) / 10000000ULL);
+    return -static_cast<i64>((kEpochDiff - ticks + 9999999ULL) / 10000000ULL);
 }
 
 bool has_trailing_dot_or_space_component(Span<const wchar_t> path) noexcept {

@@ -1173,6 +1173,13 @@ template <class... Args>
 }
 
 template <>
+struct Formatter<CivilDateTime> {
+    static void format(StrBuf &out, const CivilDateTime &date, const FormatSpec &) {
+        format_to(out, "{:04}-{:02}-{:02} {:02}:{:02}:{:02}", date.year, date.month, date.day, date.hour, date.minute, date.second);
+    }
+};
+
+template <>
 struct Formatter<SourceLocation> {
     static void format(StrBuf &out, const SourceLocation &loc, const FormatSpec &) {
         if (!loc.valid()) {

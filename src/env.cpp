@@ -1,16 +1,8 @@
 module;
 
 #if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 #include <errno.h>
 #include <stdlib.h>
-
-#include <windows.h>
 #else
 #include <errno.h>
 #include <limits.h>
@@ -30,8 +22,13 @@ import loia.core;
 import loia.text;
 import loia.containers.seq;
 import loia.internal.os_error;
+import loia.internal.win32;
 
 namespace loia::env {
+
+#if defined(_WIN32)
+using namespace loia::win32;
+#endif
 
 namespace {
 

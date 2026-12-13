@@ -1700,12 +1700,14 @@ consteval bool is_default_initialized_member() noexcept {
     }
 }
 
-template <class T, bool ForDecode>
+enum class StructDescMode : u8 { Encode, DecodeText, DecodeDom };
+
+template <class T, StructDescMode Mode>
 const JsonObjectDesc &struct_object_desc() noexcept;
 
-template <class T, bool ForDecode>
+template <class T, StructDescMode Mode>
 const JsonObjectDesc *struct_object_desc_ptr() noexcept {
-    return &struct_object_desc<T, ForDecode>();
+    return &struct_object_desc<T, Mode>();
 }
 
 template <class FieldT>
@@ -1807,7 +1809,7 @@ void *opt_nested_mutate(void *member, bool reset_only) {
     return &opt.emplace();
 }
 
-template <class T, usize FieldIdx, bool Reflected, bool ForDecode>
+template <class T, usize FieldIdx, bool Reflected, StructDescMode Mode>
 inline JsonFieldDesc make_one_field_desc() noexcept {
     using FieldT = remove_cvref_t<decltype(struct_field_ref<T, FieldIdx, Reflected>(declval<T &>()))>;
     constexpr const auto &mods = struct_field_mods<T, FieldIdx, Reflected>();
@@ -1833,7 +1835,14 @@ inline JsonFieldDesc make_one_field_desc() noexcept {
         d.flags = flags;
         d.wire_key = wire_key;
 
-        if constexpr (ForDecode) {
+        if constexpr (Mode != StructDescMode::Encode) {
+            const auto set_reader = [](JsonFieldDesc &field) {
+                if constexpr (Mode == StructDescMode::DecodeText) {
+                    field.read_text = &struct_field_read_text<T, FieldIdx, Reflected>;
+                } else {
+                    field.read_dom = &struct_field_read_dom<T, FieldIdx, Reflected>;
+                }
+            };
             constexpr bool allow_dup = (meta_duplicate<T>() == JsonDuplicatePolicy::LastWins);
             if constexpr (is_direct_scalar_or_vec_kind(raw_kind)) {
                 if (off_ok) {
@@ -1846,10 +1855,9 @@ inline JsonFieldDesc make_one_field_desc() noexcept {
                 if (off_ok && def_init) {
                     d.kind = JsonFieldKind::NestedObject;
                     d.offset = static_cast<u32>(off);
-                    d.sub.ptr = &struct_object_desc<FieldT, true>();
+                    d.sub.ptr = &struct_object_desc<FieldT, Mode>();
                     if constexpr (allow_dup) {
-                        d.read_text = &struct_field_read_text<T, FieldIdx, Reflected>;
-                        d.read_dom = &struct_field_read_dom<T, FieldIdx, Reflected>;
+                        set_reader(d);
                     }
                     return d;
                 }
@@ -1858,7 +1866,7 @@ inline JsonFieldDesc make_one_field_desc() noexcept {
                 if (off_ok) {
                     d.kind = JsonFieldKind::OptNestedObject;
                     d.offset = static_cast<u32>(off);
-                    d.sub.ptr = &struct_object_desc<Inner, true>();
+                    d.sub.ptr = &struct_object_desc<Inner, Mode>();
                     d.mutate_fn = &opt_nested_mutate<Inner>;
                     return d;
                 }
@@ -1867,13 +1875,12 @@ inline JsonFieldDesc make_one_field_desc() noexcept {
                 if (off_ok) {
                     d.kind = JsonFieldKind::VecNestedObject;
                     d.offset = static_cast<u32>(off);
-                    d.sub.fn = &struct_object_desc_ptr<Elem, true>;
+                    d.sub.fn = &struct_object_desc_ptr<Elem, Mode>;
                     d.mutate_fn = &vec_nested_mutate<Elem>;
                     return d;
                 }
             }
-            d.read_text = &struct_field_read_text<T, FieldIdx, Reflected>;
-            d.read_dom = &struct_field_read_dom<T, FieldIdx, Reflected>;
+            set_reader(d);
             return d;
         } else {
             if constexpr (is_direct_scalar_or_vec_kind(raw_kind)) {
@@ -1886,7 +1893,7 @@ inline JsonFieldDesc make_one_field_desc() noexcept {
                 if (off_ok) {
                     d.kind = JsonFieldKind::NestedObject;
                     d.offset = static_cast<u32>(off);
-                    d.sub.ptr = &struct_object_desc<FieldT, false>();
+                    d.sub.ptr = &struct_object_desc<FieldT, Mode>();
                     return d;
                 }
             } else if constexpr (raw_kind == JsonFieldKind::OptNestedObject) {
@@ -1896,7 +1903,7 @@ inline JsonFieldDesc make_one_field_desc() noexcept {
                     d.kind = JsonFieldKind::OptNestedObject;
                     d.offset = static_cast<u32>(off);
                     d.aux = static_cast<u32>(eng_off);
-                    d.sub.ptr = &struct_object_desc<Inner, false>();
+                    d.sub.ptr = &struct_object_desc<Inner, Mode>();
                     return d;
                 }
             } else if constexpr (raw_kind == JsonFieldKind::VecNestedObject) {
@@ -1905,7 +1912,7 @@ inline JsonFieldDesc make_one_field_desc() noexcept {
                     d.kind = JsonFieldKind::VecNestedObject;
                     d.offset = static_cast<u32>(off);
                     d.aux = static_cast<u32>(sizeof(Elem));
-                    d.sub.fn = &struct_object_desc_ptr<Elem, false>;
+                    d.sub.fn = &struct_object_desc_ptr<Elem, Mode>;
                     return d;
                 }
             }
@@ -1943,7 +1950,7 @@ inline u64 compute_required_mask(Span<const JsonFieldDesc> fields) noexcept {
     return mask;
 }
 
-template <class T, bool ForDecode, usize... Is>
+template <class T, StructDescMode Mode, usize... Is>
 inline auto make_struct_fields_array_impl(IndexSeq<Is...>) noexcept {
     constexpr bool reflected = UseReflectedFields<T>;
     if constexpr (HasMetaConstTag<T>) {
@@ -1956,12 +1963,12 @@ inline auto make_struct_fields_array_impl(IndexSeq<Is...>) noexcept {
         tag_desc.wire_key = simple ? const_tag_wire_key_storage<T>.view() : StrView{};
         return Array<JsonFieldDesc, 1 + sizeof...(Is)>{{
             tag_desc,
-            make_one_field_desc<T, Is, reflected, ForDecode>()...,
+            make_one_field_desc<T, Is, reflected, Mode>()...,
         }};
     } else if constexpr (sizeof...(Is) == 0) {
         return Array<JsonFieldDesc, 0>{};
     } else {
-        return Array<JsonFieldDesc, sizeof...(Is)>{{make_one_field_desc<T, Is, reflected, ForDecode>()...}};
+        return Array<JsonFieldDesc, sizeof...(Is)>{{make_one_field_desc<T, Is, reflected, Mode>()...}};
     }
 }
 
@@ -2015,23 +2022,26 @@ void mark_default_fields(const void *obj, Span<JsonDefaultAction> actions, Index
         ...);
 }
 
-template <class T, bool ForDecode>
+template <class T, StructDescMode Mode>
 inline const JsonObjectDesc &struct_object_desc() noexcept {
-    static const auto fields = make_struct_fields_array_impl<T, ForDecode>(MakeIndexSeq<struct_raw_field_count<T>()>{});
+    static const auto fields = make_struct_fields_array_impl<T, Mode>(MakeIndexSeq<struct_raw_field_count<T>()>{});
     static const JsonObjectDesc desc{
         Span<const JsonFieldDesc>(fields.data(), fields.size()),
         meta_ignored_keys<T>(),
         meta_unknown<T>() == JsonUnknownPolicy::Skip,
         meta_duplicate<T>() == JsonDuplicatePolicy::LastWins,
         meta_order<T>() == JsonFieldOrder::Sorted,
-        ForDecode ? meta_validate_fn<T>() : nullptr,
+        Mode != StructDescMode::Encode ? meta_validate_fn<T>() : nullptr,
         true,
         compute_required_mask(Span<const JsonFieldDesc>(fields.data(), fields.size())),
-        [](const void *obj, Span<JsonDefaultAction> actions) {
-            if constexpr (!ForDecode && requires { T{}; }) {
-                mark_default_fields<T>(obj, actions, MakeIndexSeq<struct_raw_field_count<T>()>{});
+        []() -> decltype(JsonObjectDesc::mark_defaults) {
+            if constexpr (Mode == StructDescMode::Encode && requires { T{}; }) {
+                return [](const void *obj, Span<JsonDefaultAction> actions) {
+                    mark_default_fields<T>(obj, actions, MakeIndexSeq<struct_raw_field_count<T>()>{});
+                };
             }
-        },
+            return nullptr;
+        }(),
     };
     return desc;
 }
@@ -2227,7 +2237,7 @@ bool read_default_tag_field_dom(JsonRef ref, void *, JsonDecodeError &err) {
     }
 }
 
-template <class V, usize I, class Alt, bool ForEncode>
+template <class V, usize I, class Alt, StructDescMode Mode>
 inline const JsonObjectDesc &tagged_alt_desc() noexcept {
     constexpr usize orig_n = struct_desc_field_count<Alt>();
     static const auto fields = []() noexcept {
@@ -2239,16 +2249,19 @@ inline const JsonObjectDesc &tagged_alt_desc() noexcept {
         JsonFieldDesc tag_desc{};
         tag_desc.name = tag_key;
         tag_desc.wire_key = simple ? variant_tag_wire_key_storage<V>.view() : StrView{};
-        if constexpr (!ForEncode && is_def) {
+        if constexpr (Mode != StructDescMode::Encode && is_def) {
             tag_desc.flags = static_cast<u16>(kFieldOptional | (simple ? kFieldSimpleKey : 0));
-            tag_desc.read_text = &read_default_tag_field_text<V, I>;
-            tag_desc.read_dom = &read_default_tag_field_dom<V, I>;
+            if constexpr (Mode == StructDescMode::DecodeText) {
+                tag_desc.read_text = &read_default_tag_field_text<V, I>;
+            } else {
+                tag_desc.read_dom = &read_default_tag_field_dom<V, I>;
+            }
         } else {
             tag_desc.flags = static_cast<u16>(kFieldConstTag | kFieldRequired | (simple ? kFieldSimpleKey : 0));
             tag_desc.const_value = tag_val;
         }
         res[0] = tag_desc;
-        const Span<const JsonFieldDesc> orig = struct_object_desc<Alt, !ForEncode>().fields;
+        const Span<const JsonFieldDesc> orig = struct_object_desc<Alt, Mode>().fields;
         for (usize i = 0; i < orig_n; ++i) {
             res[1 + i] = orig[i];
         }
@@ -2260,10 +2273,10 @@ inline const JsonObjectDesc &tagged_alt_desc() noexcept {
         meta_unknown<Alt>() == JsonUnknownPolicy::Skip,
         meta_duplicate<Alt>() == JsonDuplicatePolicy::LastWins,
         meta_order<Alt>() == JsonFieldOrder::Sorted,
-        ForEncode ? nullptr : meta_validate_fn<Alt>(),
+        Mode == StructDescMode::Encode ? nullptr : meta_validate_fn<Alt>(),
         true,
         compute_required_mask(Span<const JsonFieldDesc>(fields.data(), fields.size())),
-        struct_object_desc<Alt, !ForEncode>().mark_defaults,
+        struct_object_desc<Alt, Mode>().mark_defaults,
     };
     return desc;
 }
@@ -2285,12 +2298,12 @@ consteval auto make_last_wins_ignored_keys() noexcept {
 template <class V, class Alt>
 inline constexpr auto last_wins_ignored_keys_storage = make_last_wins_ignored_keys<V, Alt>();
 
-template <class V, class Alt>
+template <class V, class Alt, StructDescMode Mode>
 inline const JsonObjectDesc &last_wins_alt_desc() noexcept {
     constexpr usize orig_n = struct_desc_field_count<Alt>();
     static const auto fields = []() noexcept {
         Array<JsonFieldDesc, orig_n> res{};
-        const Span<const JsonFieldDesc> orig = struct_object_desc<Alt, true>().fields;
+        const Span<const JsonFieldDesc> orig = struct_object_desc<Alt, Mode>().fields;
         constexpr StrView tag_key = JsonMeta<V>::tag.key;
         for (usize i = 0; i < orig_n; ++i) {
             if ((orig[i].flags & kFieldConstTag) != 0 && orig[i].name == tag_key) {
@@ -2321,9 +2334,9 @@ bool decode_tagged_alt_one_text(JsonReader &sub, V &var, JsonDecodeError &err) {
     constexpr bool dup_last_wins = (meta_duplicate<V>() == JsonDuplicatePolicy::LastWins);
     if constexpr (JsonStructLike<Alt> && dup_last_wins &&
                   (!struct_has_field_named<Alt>(JsonMeta<V>::tag.key) || struct_has_const_tag_named<Alt>(JsonMeta<V>::tag.key))) {
-        return decode_object_text(sub, last_wins_alt_desc<V, Alt>(), &alt, err);
+        return decode_object_text(sub, last_wins_alt_desc<V, Alt, StructDescMode::DecodeText>(), &alt, err);
     } else if constexpr (JsonStructLike<Alt> && !struct_has_field_named<Alt>(JsonMeta<V>::tag.key)) {
-        return decode_object_text(sub, tagged_alt_desc<V, I, Alt, false>(), &alt, err);
+        return decode_object_text(sub, tagged_alt_desc<V, I, Alt, StructDescMode::DecodeText>(), &alt, err);
     } else {
         return decode_value_text(sub, alt, err);
     }
@@ -2336,9 +2349,9 @@ bool decode_tagged_alt_one_dom(JsonRef sub, V &var, JsonDecodeError &err) {
     constexpr bool dup_last_wins = (meta_duplicate<V>() == JsonDuplicatePolicy::LastWins);
     if constexpr (JsonStructLike<Alt> && dup_last_wins &&
                   (!struct_has_field_named<Alt>(JsonMeta<V>::tag.key) || struct_has_const_tag_named<Alt>(JsonMeta<V>::tag.key))) {
-        return decode_object_dom(sub, last_wins_alt_desc<V, Alt>(), &alt, err);
+        return decode_object_dom(sub, last_wins_alt_desc<V, Alt, StructDescMode::DecodeDom>(), &alt, err);
     } else if constexpr (JsonStructLike<Alt> && !struct_has_field_named<Alt>(JsonMeta<V>::tag.key)) {
-        return decode_object_dom(sub, tagged_alt_desc<V, I, Alt, false>(), &alt, err);
+        return decode_object_dom(sub, tagged_alt_desc<V, I, Alt, StructDescMode::DecodeDom>(), &alt, err);
     } else {
         return decode_value_dom(sub, alt, err);
     }
@@ -2403,7 +2416,7 @@ void encode_tagged_variant(JsonWriter &w, const V &var, IndexSeq<Is...>) {
              if (!alt) return;
              constexpr StrView tag_val = variant_alt_tag_value<V, Is>();
              if constexpr (JsonStructLike<Alt> && !struct_has_field_named<Alt>(JsonMeta<V>::tag.key) && !tag_val.empty()) {
-                 encode_object(w, tagged_alt_desc<V, Is, Alt, true>(), alt);
+                 encode_object(w, tagged_alt_desc<V, Is, Alt, StructDescMode::Encode>(), alt);
              } else {
                  encode_value(w, *alt);
              }
@@ -2850,7 +2863,7 @@ bool decode_value_text(JsonReader &r, T &out, JsonDecodeError &err) {
         if constexpr (JsonStructLike<Elem> && requires {
                           { out.emplace_back() } -> ConvertibleTo<Elem &>;
                       }) {
-            const JsonObjectDesc &elem_desc = struct_object_desc<Elem, true>();
+            const JsonObjectDesc &elem_desc = struct_object_desc<Elem, StructDescMode::DecodeText>();
             while (r.next_array_elem(first)) {
                 Elem &elem = out.emplace_back();
                 if (!decode_object_text(r, elem_desc, &elem, err)) {
@@ -2934,7 +2947,7 @@ bool decode_value_text(JsonReader &r, T &out, JsonDecodeError &err) {
             return false;
         }
     } else if constexpr (JsonStructLike<T>) {
-        return decode_object_text(r, struct_object_desc<T, true>(), &out, err);
+        return decode_object_text(r, struct_object_desc<T, StructDescMode::DecodeText>(), &out, err);
     } else {
         static_assert(always_false_v<T>, "unsupported type for JSON reflection: must be a reflectable aggregate, or specialize "
                                          "loia::JsonMeta<T>::fields or loia::JsonCodec<T>");
@@ -3170,7 +3183,7 @@ bool decode_value_dom(JsonRef ref, T &out, JsonDecodeError &err) {
             return false;
         }
     } else if constexpr (JsonStructLike<T>) {
-        return decode_object_dom(ref, struct_object_desc<T, true>(), &out, err);
+        return decode_object_dom(ref, struct_object_desc<T, StructDescMode::DecodeDom>(), &out, err);
     } else {
         static_assert(always_false_v<T>, "unsupported type for JSON reflection: must be a reflectable aggregate, or specialize "
                                          "loia::JsonMeta<T>::fields or loia::JsonCodec<T>");
@@ -3224,7 +3237,7 @@ void encode_value(JsonWriter &w, const T &val) {
         using Elem = remove_cvref_t<typename T::value_type>;
         w.begin_array();
         if constexpr (JsonStructLike<Elem>) {
-            const JsonObjectDesc &elem_desc = struct_object_desc<Elem, false>();
+            const JsonObjectDesc &elem_desc = struct_object_desc<Elem, StructDescMode::Encode>();
             for (const auto &elem : val) {
                 encode_object(w, elem_desc, &elem);
             }
@@ -3260,7 +3273,7 @@ void encode_value(JsonWriter &w, const T &val) {
             static_assert(always_false_v<T>, "variant type requires loia::JsonMeta<V>::tag or loia::JsonMeta<V>::by_kind = true");
         }
     } else if constexpr (JsonStructLike<T>) {
-        encode_object(w, struct_object_desc<T, false>(), &val);
+        encode_object(w, struct_object_desc<T, StructDescMode::Encode>(), &val);
     } else {
         static_assert(always_false_v<T>, "unsupported type for JSON reflection: must be a reflectable aggregate, or specialize "
                                          "loia::JsonMeta<T>::fields or loia::JsonCodec<T>");

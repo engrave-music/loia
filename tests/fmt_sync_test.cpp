@@ -85,6 +85,7 @@ concept HasDetach = requires(T &t) { t.detach(); };
 
 static_assert(loia::is_trivially_relocatable_v<loia::StrBuf>);
 static_assert(loia::is_trivially_copyable_v<loia::Duration>);
+static_assert(!loia::is_constructible_v<loia::Duration, loia::i64>);
 static_assert(loia::is_trivially_copyable_v<loia::TimePoint>);
 static_assert(loia::is_trivially_copyable_v<loia::SystemTime>);
 static_assert(!loia::SameAs<loia::TimePoint, loia::SystemTime>);
@@ -220,7 +221,7 @@ constexpr bool constexpr_time_checks() {
     if ((-d1).as_ms() != -250 || (-d1).abs() != d1 || d1.abs() != d1) return false;
     constexpr loia::i64 kMinI64 = static_cast<loia::i64>(loia::u64(1) << 63);
     constexpr loia::i64 kMaxI64 = static_cast<loia::i64>((~loia::u64(0)) >> 1);
-    if (loia::Duration(kMinI64).abs().as_ns() != kMaxI64) return false;
+    if (loia::Duration::ns(kMinI64).abs().as_ns() != kMaxI64) return false;
     if ((d1 * 4) != loia::Duration::s(1)) return false;
     if ((loia::Duration::s(2) / 4) != loia::Duration::ms(500)) return false;
     if ((loia::Duration::s(2) / loia::Duration::ms(500)) != 4) return false;
@@ -246,6 +247,54 @@ constexpr bool constexpr_time_checks() {
 }
 
 static_assert(constexpr_time_checks());
+
+struct CivilCase {
+    loia::i64 seconds;
+    loia::i32 offset;
+    loia::CivilDateTime expected;
+    loia::StrView text;
+};
+
+constexpr CivilCase civil_cases[] = {
+    {0, 0, {}, "1970-01-01 00:00:00"},
+    {-1, 0, {1969, 12, 31, 23, 59, 59}, "1969-12-31 23:59:59"},
+    {-86'400, 0, {1969, 12, 31}, "1969-12-31 00:00:00"},
+    {-2'203'891'200, 0, {1900, 3, 1}, "1900-03-01 00:00:00"},
+    {951'782'400, 0, {2000, 2, 29}, "2000-02-29 00:00:00"},
+    {1'709'164'800, 0, {2024, 2, 29}, "2024-02-29 00:00:00"},
+    {4'107'542'400, 0, {2100, 3, 1}, "2100-03-01 00:00:00"},
+    {-1, 480, {1970, 1, 1, 7, 59, 59}, "1970-01-01 07:59:59"},
+    {0, -300, {1969, 12, 31, 19}, "1969-12-31 19:00:00"},
+    {1'709'164'800, 345, {2024, 2, 29, 5, 45}, "2024-02-29 05:45:00"},
+};
+
+static_assert([] {
+    for (const auto &c : civil_cases) {
+        if (loia::civil_from_unix_seconds(c.seconds, c.offset) != c.expected) return false;
+        if (loia::SystemTime::from_unix_epoch(loia::Duration::s(c.seconds)).to_civil(c.offset) != c.expected) return false;
+    }
+    return true;
+}());
+static_assert(loia::civil_from_unix_seconds(-62'167'219'200) == loia::CivilDateTime{0, 1, 1});
+static_assert(loia::SystemTime::from_unix_epoch(loia::Duration::ns(-1)).to_civil() ==
+              loia::CivilDateTime{1969, 12, 31, 23, 59, 59, 999'999'999});
+static_assert(loia::SystemTime::from_unix_epoch(loia::Duration::ns(loia::min_value<loia::i64>())).to_civil() ==
+              loia::CivilDateTime{1677, 9, 21, 0, 12, 43, 145'224'192});
+
+TEST("TimeTest/CivilDateTime") {
+    for (const auto &c : civil_cases) {
+        const auto time = loia::SystemTime::from_unix_epoch(loia::Duration::s(c.seconds));
+        CHECK(time.to_civil(c.offset) == c.expected);
+        CHECK(loia::civil_from_unix_seconds(c.seconds, c.offset) == c.expected);
+        CHECK(loia::format("{}", time.to_civil(c.offset)) == c.text);
+    }
+    const auto before = loia::SystemTime{} - loia::Duration::ns(1);
+    CHECK((before.to_civil() == loia::CivilDateTime{1969, 12, 31, 23, 59, 59, 999'999'999}));
+    CHECK(loia::format("{}", before.to_civil()) == "1969-12-31 23:59:59");
+    CHECK((before.to_civil(480) == loia::CivilDateTime{1970, 1, 1, 7, 59, 59, 999'999'999}));
+    CHECK((loia::SystemTime{} + loia::Duration::us(123)).to_civil(-300).nanosecond == 123'000);
+    CHECK(loia::format("{}", loia::CivilDateTime{7, 2, 3, 4, 5, 6}) == "0007-02-03 04:05:06");
+}
 
 TEST("FmtTest/BasicTypesAndEscapes") {
     CHECK(loia::format("plain literal") == "plain literal");

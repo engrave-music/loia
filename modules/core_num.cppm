@@ -1433,8 +1433,6 @@ export namespace loia {
 struct Duration {
     constexpr Duration() noexcept = default;
 
-    constexpr explicit Duration(i64 nanos) noexcept : nanos_(nanos) {}
-
     [[nodiscard]] static constexpr Duration zero() noexcept { return Duration(0); }
 
     [[nodiscard]] static constexpr Duration ns(i64 n) noexcept { return Duration(n); }
@@ -1521,6 +1519,8 @@ struct Duration {
     friend constexpr bool operator>=(Duration a, Duration b) noexcept { return a.nanos_ >= b.nanos_; }
 
 private:
+    constexpr explicit Duration(i64 nanos) noexcept : nanos_(nanos) {}
+
     i64 nanos_ = 0;
 };
 
@@ -1529,7 +1529,7 @@ struct TimePoint {
 
     constexpr explicit TimePoint(i64 nanos) noexcept : nanos_(nanos) {}
 
-    [[nodiscard]] constexpr Duration since_epoch() const noexcept { return Duration(nanos_); }
+    [[nodiscard]] constexpr Duration since_epoch() const noexcept { return Duration::ns(nanos_); }
 
     [[nodiscard]] Duration elapsed() const noexcept;
 
@@ -1543,7 +1543,7 @@ struct TimePoint {
         return *this;
     }
 
-    friend constexpr Duration operator-(TimePoint a, TimePoint b) noexcept { return Duration(a.nanos_ - b.nanos_); }
+    friend constexpr Duration operator-(TimePoint a, TimePoint b) noexcept { return Duration::ns(a.nanos_ - b.nanos_); }
 
     friend constexpr TimePoint operator+(TimePoint tp, Duration d) noexcept { return TimePoint(tp.nanos_ + d.as_ns()); }
 
@@ -1566,12 +1566,71 @@ private:
     i64 nanos_ = 0;
 };
 
+struct CivilDateTime {
+    i32 year = 1970;
+    u8 month = 1;
+    u8 day = 1;
+    u8 hour = 0;
+    u8 minute = 0;
+    u8 second = 0;
+    u32 nanosecond = 0;
+
+    friend constexpr bool operator==(const CivilDateTime &, const CivilDateTime &) noexcept = default;
+};
+
+namespace detail {
+
+// Positive divisor. Computing the remainder directly also works for min_value<i64>().
+struct TimeSplit {
+    i64 whole;
+    i64 remainder;
+};
+
+constexpr TimeSplit split_time(i64 value, i64 unit) noexcept {
+    const i64 q = value / unit;
+    const i64 r = value % unit;
+    return r < 0 ? TimeSplit{q - 1, r + unit} : TimeSplit{q, r};
+}
+
+} // namespace detail
+
+// Proleptic Gregorian calendar, for dates whose year fits in i32.
+// Apply the offset to the sub-day part so adding it cannot overflow unix_seconds.
+[[nodiscard]] constexpr CivilDateTime civil_from_unix_seconds(i64 unix_seconds, i32 utc_offset_minutes = 0) noexcept {
+    constexpr i64 seconds_per_day = 86'400;
+    const auto [carry, second_of_day] =
+        detail::split_time(unix_seconds % seconds_per_day + static_cast<i64>(utc_offset_minutes) * 60, seconds_per_day);
+    const i64 days = unix_seconds / seconds_per_day + carry;
+
+    // Howard Hinnant's civil_from_days, with 400-year eras starting on March 1.
+    const auto [era, day_of_era] = detail::split_time(days + 719468, 146097);
+    const i64 year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
+    const i64 day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    const i64 march_month = (5 * day_of_year + 2) / 153;
+    const i64 day = day_of_year - (153 * march_month + 2) / 5 + 1;
+    const i64 month = march_month < 10 ? march_month + 3 : march_month - 9;
+    const i64 year = era * 400 + year_of_era + (month <= 2);
+    return {static_cast<i32>(year),
+            static_cast<u8>(month),
+            static_cast<u8>(day),
+            static_cast<u8>(second_of_day / 3600),
+            static_cast<u8>(second_of_day / 60 % 60),
+            static_cast<u8>(second_of_day % 60)};
+}
+
 struct SystemTime {
     constexpr SystemTime() noexcept = default;
 
     [[nodiscard]] static constexpr SystemTime from_unix_epoch(Duration d) noexcept { return SystemTime(d.as_ns()); }
 
-    [[nodiscard]] constexpr Duration since_unix_epoch() const noexcept { return Duration(nanos_); }
+    [[nodiscard]] constexpr Duration since_unix_epoch() const noexcept { return Duration::ns(nanos_); }
+
+    [[nodiscard]] constexpr CivilDateTime to_civil(i32 utc_offset_minutes = 0) const noexcept {
+        const auto [seconds, nanos] = detail::split_time(nanos_, 1'000'000'000);
+        CivilDateTime result = civil_from_unix_seconds(seconds, utc_offset_minutes);
+        result.nanosecond = static_cast<u32>(nanos);
+        return result;
+    }
 
     constexpr SystemTime &operator+=(Duration d) noexcept {
         nanos_ += d.as_ns();
@@ -1583,7 +1642,7 @@ struct SystemTime {
         return *this;
     }
 
-    friend constexpr Duration operator-(SystemTime a, SystemTime b) noexcept { return Duration(a.nanos_ - b.nanos_); }
+    friend constexpr Duration operator-(SystemTime a, SystemTime b) noexcept { return Duration::ns(a.nanos_ - b.nanos_); }
 
     friend constexpr SystemTime operator+(SystemTime t, Duration d) noexcept { return SystemTime(t.nanos_ + d.as_ns()); }
 

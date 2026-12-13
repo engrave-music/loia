@@ -2,6 +2,14 @@
 
 Historical release notes moved out of `README.md`.
 
+## v0.23.0
+
+- **Breaking change** — The raw nanosecond constructor of `Duration` is private. Migrate `Duration(n)` to `Duration::ns(n)`.
+- Added constexpr `CivilDateTime`, `civil_from_unix_seconds`, and `SystemTime::to_civil` with fixed UTC offsets and nanosecond precision. The default formatter prints `YYYY-MM-DD HH:MM:SS`.
+- Split reflection descriptors by operation so text and DOM decoding each instantiate only their own field readers, including nested objects and tagged variants.
+- Bazel `internal_partitions` now inherit `impl_copts`. Set `internal_partition_copts` to override those flags. Public partitions continue to use `interface_copts`.
+- Moved Windows API declarations into the private, header-free `loia.internal.win32` module. Windows implementation units no longer include the Windows SDK headers.
+
 ## v0.22.0
 
 - Fixed aggregate reflection for allocating default member initializers. Field names and offsets use addresses only. The JSON writer accepts `skip_defaults` to omit matching optional and defaultable fields while retaining required keys.

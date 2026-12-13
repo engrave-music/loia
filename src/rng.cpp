@@ -1,14 +1,6 @@
 module;
 
-#if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
+#if !defined(_WIN32)
 #include <errno.h>
 
 #include <fcntl.h>
@@ -24,15 +16,14 @@ module;
 module loia.containers.seq;
 
 import loia.core;
+import loia.internal.win32;
 
 namespace loia {
 
 #if defined(_WIN32)
+using namespace loia::win32;
 
 namespace {
-
-using BCryptGenRandomFn = LONG(WINAPI *)(PVOID, PUCHAR, ULONG, ULONG);
-using RtlGenRandomFn = BOOLEAN(WINAPI *)(PVOID, ULONG);
 
 struct LoadedWinProc {
     HMODULE mod = nullptr;

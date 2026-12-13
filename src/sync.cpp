@@ -1,14 +1,6 @@
 module;
 
-#if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
+#if !defined(_WIN32)
 #include <errno.h>
 #include <time.h>
 
@@ -19,10 +11,12 @@ module loia.sys;
 
 import loia.core;
 import loia.alloc;
+import loia.internal.win32;
 
 namespace loia {
 
 #if defined(_WIN32)
+using namespace loia::win32;
 
 static_assert(sizeof(SRWLOCK) <= sizeof(detail::RawMutex));
 static_assert(alignof(SRWLOCK) <= alignof(detail::RawMutex));
@@ -37,8 +31,8 @@ CONDITION_VARIABLE *as_cv(unsigned char *storage) noexcept { return reinterpret_
 
 // Statically zero-initialized synchronization primitives for OnceFlag slow path
 // (no destructor, safe across static init/teardown order).
-SRWLOCK g_once_lock = SRWLOCK_INIT;
-CONDITION_VARIABLE g_once_cv = CONDITION_VARIABLE_INIT;
+SRWLOCK g_once_lock{};
+CONDITION_VARIABLE g_once_cv{};
 
 void once_lock() noexcept { AcquireSRWLockExclusive(&g_once_lock); }
 

@@ -123,6 +123,54 @@ cc_module_library(
     two_phase = True,
 )
 
+# A private GMF can include C headers even when the public interface is header-free.
+# An explicit empty override must also drop the implementation's -nostdinc.
+[
+    cc_module_library(
+        name = name,
+        srcs = ["cpart_impl.cpp"],
+        copts = STRICT_COPTS,
+        impl_copts = flags,
+        interface = "cpart.cppm",
+        interface_copts = [
+            "-nostdinc",
+            "-nostdinc++",
+        ],
+        internal_partition_copts = override,
+        internal_partitions = {"cpart_private.cppm": "modrule.cpart:private_c"},
+        module_name = "modrule.cpart",
+    )
+    for name, flags, override in [
+        (
+            "cpart",
+            ["-nostdinc++"],
+            None,
+        ),
+        (
+            "cpart_override",
+            [
+                "-nostdinc",
+                "-nostdinc++",
+            ],
+            [],
+        ),
+    ]
+]
+
+[
+    cc_module_test(
+        name = name + "_test",
+        size = "small",
+        srcs = ["cpart_test.cpp"],
+        copts = STRICT_COPTS,
+        deps = [":" + name],
+    )
+    for name in [
+        "cpart",
+        "cpart_override",
+    ]
+]
+
 # Internal implementation partition (`module modrule.impldep:detail;`) consumed ONLY via implementation_deps
 cc_module_library(
     name = "impldep_detail",

@@ -73,6 +73,14 @@ cc_library(
 # ---------------------------------------------------------------------------
 
 cc_module_library(
+    name = "win32_internal",
+    interface = "modules/internal/win32_internal.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.internal.win32",
+    visibility = ["//visibility:private"],
+)
+
+cc_module_library(
     name = "core_lang",
     interface = "modules/core_lang.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
@@ -137,6 +145,7 @@ cc_module_library(
         "include/loia/macros/try.h",
     ],
     impl_copts = IMPL_COPTS,
+    implementation_deps = [":win32_internal"],
     includes = ["include"],
     interface = "modules/loia.core.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
@@ -231,6 +240,7 @@ cc_module_library(
         "src/vec.cpp",
     ],
     impl_copts = IMPL_COPTS,
+    implementation_deps = [":win32_internal"],
     interface = "modules/containers_seq.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
     module_name = "loia.containers.seq",
@@ -351,6 +361,7 @@ cc_module_library(
     name = "os_error_internal",
     srcs = ["src/os_error.cpp"],
     impl_copts = IMPL_COPTS,
+    implementation_deps = [":win32_internal"],
     interface = "modules/internal/os_error_internal.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
     module_name = "loia.internal.os_error",
@@ -379,7 +390,10 @@ cc_module_library(
         "src/thread.cpp",
     ],
     impl_copts = IMPL_COPTS,
-    implementation_deps = [":os_error_internal"],
+    implementation_deps = [
+        ":os_error_internal",
+        ":win32_internal",
+    ],
     interface = "modules/loia.sys.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
     linkopts = select({
@@ -444,6 +458,7 @@ cc_module_library(
         ":alloc",
         ":containers_seq",
         ":sys",
+        ":win32_internal",
     ],
     includes = ["include"],
     interface = "modules/loia.test.cppm",
@@ -531,6 +546,7 @@ cc_module_test(
         "tests/views_array_test.cpp",
     ],
     impl_copts = TEST_COPTS,
+    implementation_deps = [":win32_internal"],
     deps = [
         ":compare",
         ":initializer_list",
