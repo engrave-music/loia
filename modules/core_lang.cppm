@@ -45,6 +45,56 @@ static_assert(sizeof(f32) == 4 && sizeof(f64) == 8, "loia::f32/f64 require IEEE 
 
 } // namespace loia
 
+// Non-owning, like std::source_location. Names must outlive the location.
+export namespace loia {
+
+class SourceLocation {
+public:
+    constexpr SourceLocation() noexcept = default;
+
+    constexpr SourceLocation(const char *file, const char *function, u32 line, u32 column = 0) noexcept
+        : file_(file ? file : ""), function_(function ? function : ""), line_(line), column_(column) {}
+
+    template <class T>
+        requires requires(const T &loc) {
+            static_cast<const char *>(loc.file_name());
+            static_cast<const char *>(loc.function_name());
+            static_cast<u32>(loc.line());
+            static_cast<u32>(loc.column());
+        }
+    constexpr SourceLocation(const T &loc) noexcept
+        : SourceLocation(static_cast<const char *>(loc.file_name()), static_cast<const char *>(loc.function_name()),
+                         static_cast<u32>(loc.line()), static_cast<u32>(loc.column())) {}
+
+    [[nodiscard]] static constexpr SourceLocation current(const char *file = __builtin_FILE(), const char *function = __builtin_FUNCTION(),
+                                                          u32 line = __builtin_LINE(), u32 column = __builtin_COLUMN()) noexcept {
+        return {file, function, line, column};
+    }
+
+    [[nodiscard]] constexpr const char *file_name() const noexcept { return file_; }
+
+    [[nodiscard]] constexpr const char *function_name() const noexcept { return function_; }
+
+    [[nodiscard]] constexpr u32 line() const noexcept { return line_; }
+
+    [[nodiscard]] constexpr u32 column() const noexcept { return column_; }
+
+    [[nodiscard]] constexpr bool valid() const noexcept { return line_ != 0 && file_[0] != '\0'; }
+
+    friend constexpr bool operator==(const SourceLocation &a, const SourceLocation &b) noexcept {
+        return a.line_ == b.line_ && a.column_ == b.column_ && __builtin_strcmp(a.file_, b.file_) == 0 &&
+               __builtin_strcmp(a.function_, b.function_) == 0;
+    }
+
+private:
+    const char *file_ = "";
+    const char *function_ = "";
+    u32 line_ = 0;
+    u32 column_ = 0;
+};
+
+} // namespace loia
+
 // === traits ===
 export namespace loia {
 
@@ -1290,7 +1340,8 @@ inline constexpr detail::IgnoreT ignore{};
 
 namespace detail {
 
-[[noreturn]] void panic_cstr(const char *msg) noexcept;
+[[noreturn]] void panic_cstr(const char *msg, SourceLocation loc = SourceLocation::current()) noexcept;
+void report_oom(SourceLocation loc) noexcept;
 
 } // namespace detail
 
@@ -1449,6 +1500,7 @@ export extern "C++" {
 
     namespace loia::macro_rt {
 
+    [[noreturn]] void assert_fail_at(const char *expr, SourceLocation loc) noexcept;
     [[noreturn]] void assert_fail(const char *expr, const char *file, int line) noexcept;
 
     } // namespace loia::macro_rt

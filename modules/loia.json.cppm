@@ -975,6 +975,7 @@ struct JsonWriteOptions {
     bool escape_del = false;
     bool repair_invalid_utf8 = true;
     bool sort_keys = false;
+    bool skip_defaults = false; // reflected objects only, retaining required keys
 };
 
 struct JsonWriter {
@@ -1180,6 +1181,8 @@ struct JsonFieldDesc {
     JsonFieldKind kind = JsonFieldKind::Custom;
 };
 
+enum class JsonDefaultAction : u8 { Write, Omit, EmitNull };
+
 struct JsonObjectDesc {
     Span<const JsonFieldDesc> fields{};
     Span<const StrView> ignored_keys{};
@@ -1189,6 +1192,7 @@ struct JsonObjectDesc {
     bool (*validate)(const void *obj, JsonDecodeError &err) = nullptr;
     bool has_required_mask = false;
     u64 required_mask = 0; // bit i set iff i < 64 && required && !skip
+    void (*mark_defaults)(const void *obj, Span<JsonDefaultAction> actions) = nullptr;
 };
 
 [[nodiscard]] bool decode_object_text(JsonReader &r, const JsonObjectDesc &desc, void *obj, JsonDecodeError &err);

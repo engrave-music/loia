@@ -66,8 +66,8 @@ struct SubcaseId {
 };
 
 struct FailureEntry {
-    String file;
-    i32 line = 0;
+    String location;
+    String callers;
     String subcase_path;
     String expr;
     String expanded;
@@ -81,6 +81,7 @@ struct ExecContext {
     Vec<SubcaseId> active_subcases;
     Vec<Vec<SubcaseId>> completed_paths;
     detail::InfoNode *info_head = nullptr;
+    CallSiteGuard *caller = nullptr;
     Vec<FailureEntry> failures;
     usize assertions = 0;
     u32 death_occ = 0;
@@ -90,6 +91,7 @@ struct ExecContext {
     bool pass_aborted_leaf_handled = false;
     bool skipped = false;
     String skip_reason{};
+    String skip_location{};
 };
 
 thread_local ExecContext *t_ctx = nullptr;
@@ -297,6 +299,7 @@ struct CaseResult {
     bool passed = false;
     bool skipped = false;
     String skip_reason{};
+    String skip_location{};
     usize assertions = 0;
     i64 elapsed_ns = 0;
     Vec<FailureEntry> failures;
@@ -341,6 +344,7 @@ CaseResult run_single_case(const TestCase &tc, bool fail_fast) noexcept {
     res.failures = loia::move(ctx.failures);
     res.skipped = ctx.skipped && res.failures.empty();
     res.skip_reason = loia::move(ctx.skip_reason);
+    res.skip_location = loia::move(ctx.skip_location);
     res.passed = res.failures.empty() && !res.skipped;
     return res;
 }
@@ -363,7 +367,7 @@ void format_failures(StrBuf &out, const CaseResult &res, const Palette &pal) noe
         if (!f.subcase_path.empty()) {
             loia::format_to(out, " {}[{}]{}", pal.cyan, f.subcase_path, pal.reset);
         }
-        loia::format_to(out, "\n  {}{}:{}{}\n", pal.dim, f.file, f.line, pal.reset);
+        loia::format_to(out, "\n  {}{}{}\n", pal.dim, f.location, pal.reset);
         loia::format_to(out, "  {}: {}\n", f.fatal ? "REQUIRE" : "CHECK", f.expr);
         if (!f.expanded.empty()) {
             loia::format_to(out, "  expanded: {}{}{}\n", pal.yellow, f.expanded, pal.reset);
@@ -371,6 +375,7 @@ void format_failures(StrBuf &out, const CaseResult &res, const Palette &pal) noe
         if (!f.msg.empty()) {
             loia::format_to(out, "  message:  {}\n", f.msg);
         }
+        out.append(f.callers.view());
         for (const auto &info : f.infos) {
             loia::format_to(out, "  info:     {}\n", info);
         }
@@ -597,6 +602,7 @@ RunSummary execute_filtered_cases(const Vec<TestCase> &cases, const RunOptions &
                 if (!r.skip_reason.empty()) {
                     loia::format_to(out, " ({})", r.skip_reason);
                 }
+                if (!r.skip_location.empty()) loia::format_to(out, " at {}", r.skip_location);
                 out.push_back('\n');
             }
         } else {
@@ -652,7 +658,20 @@ RunSummary execute_filtered_cases(const Vec<TestCase> &cases, const RunOptions &
     return summary;
 }
 
+void append_location(StrBuf &out, SourceLocation loc) {
+    loia::format_to(out, "{}", loc);
+    if (loc.valid() && *loc.function_name()) loia::format_to(out, " ({})", StrView(loc.function_name()));
+}
+
 } // namespace
+
+CallSiteGuard::CallSiteGuard(SourceLocation loc) noexcept : loc_(loc) {
+    if (t_ctx) prev_ = loia::exchange(t_ctx->caller, this);
+}
+
+CallSiteGuard::~CallSiteGuard() noexcept {
+    if (t_ctx && t_ctx->caller == this) t_ctx->caller = prev_;
+}
 
 namespace macro_rt {
 
@@ -669,16 +688,29 @@ void record_pass() noexcept {
 }
 
 void record_failure(const char *file, i32 line, StrView expr, StrView expanded, StrView msg, bool fatal) noexcept {
+    record_failure(legacy_location(file, line), expr, expanded, msg, fatal);
+}
+
+void record_failure(SourceLocation loc, StrView expr, StrView expanded, StrView msg, bool fatal) noexcept {
+    StrBuf location;
+    append_location(location, loc);
     if (!t_ctx) {
         StrBuf buf;
-        loia::format_to(buf, "[loia::test] assertion outside test at {}:{}: {} ({})\n", StrView(file), line, expr, expanded);
+        loia::format_to(buf, "[loia::test] assertion outside test at {}: {} ({})\n", location.view(), expr, expanded);
         loia::ignore = io::write_stderr(buf.view());
         return;
     }
     ++t_ctx->assertions;
     FailureEntry entry;
-    entry.file = String(StrView(file));
-    entry.line = line;
+    entry.location = location.take();
+    StrBuf callers;
+    for (auto *guard = t_ctx->caller; guard; guard = guard->prev_) {
+        if (!guard->loc_.valid()) continue;
+        callers.append("  called from ");
+        append_location(callers, guard->loc_);
+        callers.push_back('\n');
+    }
+    entry.callers = callers.take();
     entry.subcase_path = join_subcase_path(t_ctx->active_subcases);
     entry.expr = String(expr);
     entry.expanded = String(expanded);
@@ -702,10 +734,13 @@ void record_failure(const char *file, i32 line, StrView expr, StrView expanded, 
     }
 }
 
-void record_skip(const char *file, i32 line, StrView reason) noexcept {
-    loia::ignore = file;
-    loia::ignore = line;
+void record_skip(const char *file, i32 line, StrView reason) noexcept { record_skip(legacy_location(file, line), reason); }
+
+void record_skip(SourceLocation loc, StrView reason) noexcept {
     if (!t_ctx) return;
+    StrBuf location;
+    append_location(location, loc);
+    t_ctx->skip_location = location.take();
     t_ctx->skipped = true;
     t_ctx->skip_reason = String(reason);
     t_ctx->pass_aborted = true;
@@ -828,6 +863,11 @@ DeathAction death_begin(const char *file, i32 line, u32 &out_occ) noexcept {
 
 void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView expected_substr, StrView msg, void (*fn)(const void *),
                       const void *fn_ctx) noexcept {
+    death_run_parent(legacy_location(file, line), occ, expr, expected_substr, msg, fn, fn_ctx);
+}
+
+void death_run_parent(SourceLocation loc, u32 occ, StrView expr, StrView expected_substr, StrView msg, void (*fn)(const void *),
+                      const void *fn_ctx) noexcept {
     bool died = false;
     bool died_by_signal = false;
     u32 death_code = 0;
@@ -837,7 +877,7 @@ void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView
     loia::ignore = fn;
     loia::ignore = fn_ctx;
     if (!t_ctx) {
-        record_failure(file, line, expr, StrView("CHECK_DEATH must run inside a TEST"), msg, false);
+        record_failure(loc, expr, StrView("CHECK_DEATH must run inside a TEST"), msg, false);
         return;
     }
 
@@ -848,7 +888,7 @@ void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView
     HANDLE read_pipe = nullptr;
     HANDLE write_pipe = nullptr;
     if (!CreatePipe(&read_pipe, &write_pipe, &sa, 0)) {
-        record_failure(file, line, expr, StrView("CreatePipe failed for death test"), msg, false);
+        record_failure(loc, expr, StrView("CreatePipe failed for death test"), msg, false);
         return;
     }
     SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0);
@@ -872,11 +912,11 @@ void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView
     {
         auto lock = death_spawn_mutex().lock();
         StrBuf line_buf;
-        loia::format_to(line_buf, "{}", line);
+        loia::format_to(line_buf, "{}", loc.line());
         StrBuf occ_buf;
         loia::format_to(occ_buf, "{}", occ);
         loia::ignore = env::set(StrView("LOIA_TEST_DEATH_TARGET"), t_ctx->test_name);
-        loia::ignore = env::set(StrView("LOIA_TEST_DEATH_FILE"), StrView(file));
+        loia::ignore = env::set(StrView("LOIA_TEST_DEATH_FILE"), StrView(loc.file_name()));
         loia::ignore = env::set(StrView("LOIA_TEST_DEATH_LINE"), line_buf.view());
         loia::ignore = env::set(StrView("LOIA_TEST_DEATH_OCC"), occ_buf.view());
 
@@ -891,7 +931,7 @@ void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView
     CloseHandle(write_pipe);
     if (!created) {
         CloseHandle(read_pipe);
-        record_failure(file, line, expr, StrView("CreateProcessW failed for death test"), msg, false);
+        record_failure(loc, expr, StrView("CreateProcessW failed for death test"), msg, false);
         return;
     }
 
@@ -917,18 +957,18 @@ void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView
     int fds[2]{-1, -1};
 #if defined(__linux__)
     if (::pipe2(fds, O_CLOEXEC) != 0) {
-        record_failure(file, line, expr, StrView("pipe2() failed for death test"), msg, false);
+        record_failure(loc, expr, StrView("pipe2() failed for death test"), msg, false);
         return;
     }
 #else
     if (::pipe(fds) != 0) {
-        record_failure(file, line, expr, StrView("pipe() failed for death test"), msg, false);
+        record_failure(loc, expr, StrView("pipe() failed for death test"), msg, false);
         return;
     }
     if (::fcntl(fds[0], F_SETFD, FD_CLOEXEC) != 0 || ::fcntl(fds[1], F_SETFD, FD_CLOEXEC) != 0) {
         ::close(fds[0]);
         ::close(fds[1]);
-        record_failure(file, line, expr, StrView("fcntl(FD_CLOEXEC) failed for death test"), msg, false);
+        record_failure(loc, expr, StrView("fcntl(FD_CLOEXEC) failed for death test"), msg, false);
         return;
     }
 #endif
@@ -936,7 +976,7 @@ void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView
     if (pid < 0) {
         ::close(fds[0]);
         ::close(fds[1]);
-        record_failure(file, line, expr, StrView("fork() failed for death test"), msg, false);
+        record_failure(loc, expr, StrView("fork() failed for death test"), msg, false);
         return;
     }
     if (pid == 0) {
@@ -1009,7 +1049,7 @@ void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView
         loia::format_to(expanded, "died (exit {}), but stderr did not contain \"{}\"; got: \"{}\"", death_code, expected_substr,
                         stderr_text.view());
     }
-    record_failure(file, line, expr, expanded.view(), msg, false);
+    record_failure(loc, expr, expanded.view(), msg, false);
 }
 
 } // namespace macro_rt

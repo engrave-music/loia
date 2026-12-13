@@ -25,13 +25,30 @@ export extern "C++" {
 
     void free_bytes(void *ptr, usize bytes = 0, usize align = default_align) noexcept;
 
-    [[noreturn]] void oom_abort() noexcept;
-
     } // namespace loia
 
 } // extern "C++"
 
+// Preserve the allocator provider's 0.21 no-argument termination hook. Only
+// the location-aware overload is visible to importers.
+extern "C++" {
+namespace loia {
+[[noreturn]] void oom_abort() noexcept;
+} // namespace loia
+}
+
+namespace loia::detail {
+
+[[noreturn]] inline void terminate_oom() noexcept { loia::oom_abort(); }
+
+} // namespace loia::detail
+
 export namespace loia {
+
+[[noreturn]] inline void oom_abort(SourceLocation loc = SourceLocation::current()) noexcept {
+    detail::report_oom(loc);
+    detail::terminate_oom();
+}
 
 template <class T>
 [[nodiscard]] inline T *alloc_array(usize n) noexcept {

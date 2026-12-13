@@ -2,6 +2,7 @@ import loia.core;
 import loia.alloc;
 import loia.text;
 import loia.containers.seq;
+import loia.test;
 
 extern "C" {
 void loia_custom_alloc_reset() noexcept;
@@ -42,5 +43,24 @@ int main() {
     if (reallocs == 0) return 11;
     if (frees == 0) return 12;
     if (live != 0) return 13;
+
+    // Sample inside a running test so setup and result storage are excluded.
+    const loia::test::TestCase cases[] = {
+        {"passing helpers", __FILE__, __LINE__, loia::test::Serial,
+         [] {
+             const auto before = loia_custom_alloc_count();
+             const auto before_realloc = loia_custom_realloc_count();
+             {
+                 const auto outer = loia::test::call_site();
+                 const auto inner = loia::test::call_site();
+                 loia::test::expect(true, "a message longer than the inline string capacity");
+                 loia::test::expect_eq(42u, 42);
+             }
+             loia::test::expect_eq(loia_custom_alloc_count(), before);
+             loia::test::expect_eq(loia_custom_realloc_count(), before_realloc);
+         }},
+    };
+    const auto result = loia::test::run_cases(cases, {.jobs = 1}, true);
+    if (result.passed != 1 || result.assertions != 4) return 14;
     return 0;
 }

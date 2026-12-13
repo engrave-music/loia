@@ -2,6 +2,13 @@
 
 Historical release notes moved out of `README.md`.
 
+## v0.22.0
+
+- Fixed aggregate reflection for allocating default member initializers. Field names and offsets use addresses only. The JSON writer accepts `skip_defaults` to omit matching optional and defaultable fields while retaining required keys.
+- Added the opt-in `loia.coroutine` bridge (`@loia//:coroutine`) with standard coroutine types, operators, and Loia aliases. It interoperates with `<coroutine>` and stays outside the umbrella module.
+- Added `loia::SourceLocation` in `loia.core` and its formatter in `loia.text`. `panic`, `abort`, `check`, `oom_abort`, and `LOIA_ASSERT` now report caller locations without allocating. Panic messages retain their original first line.
+- Added stackable `loia::test::call_site` guards and macro-free `expect`, `expect_eq`, `fail`, and `skip` helpers. Assertion diagnostics include columns, function names, and the helper call chain.
+
 ## v0.21.0
 
 - **Per-source module inputs (`src_imports`)**: `cc_module_library` / `cc_module_test` accept `src_imports = {"a.cpp": ["M", "N:part"]}` so each C++ source compiles against only the BMI closure of the modules it imports, resolved across `deps`, `implementation_deps`, and the target's own partitions; missing or unknown entries fail analysis. Sources with the same closure share one content-named `.modmap.rsp`, so an import edit in one source leaves its siblings' compile actions unchanged.

@@ -288,6 +288,132 @@ TEST("runner/parallel_execution") {
     CHECK(counter.load(MemoryOrder::Relaxed) == 8);
 }
 
+// Clang attributes function-like macros to the closing parenthesis and
+// ordinary calls to the first token of the callee.
+constexpr u32 kLeafLine = __LINE__ + 4;
+
+void leaf_helper(SourceLocation loc = SourceLocation::current()) {
+    const auto guard = test::call_site(loc);
+    CHECK(1 == 2, "leaf failure");
+}
+
+constexpr u32 kMiddleLine = __LINE__ + 5;
+
+template <class T>
+void middle_helper(T, SourceLocation loc = SourceLocation::current()) {
+    const auto guard = test::call_site(loc);
+    leaf_helper();
+}
+
+constexpr u32 kOuterLine = __LINE__ + 4;
+
+void outer_case() {
+    INFO("outer information");
+    middle_helper(1);
+    test::expect(false, "outside guards");
+}
+
+TEST("runner/call_site_chain") {
+    const test::TestCase cases[] = {{"nested", __FILE__, __LINE__, test::Tag::None, outer_case}};
+    const auto summary = test::run_cases(cases, {.jobs = 1, .color = 0}, true);
+    CHECK(summary.failed == 1);
+    CHECK(summary.assertions == 2);
+    const auto out = summary.captured_output.view();
+    const auto location = format("{}:{}:33 (leaf_helper)", __FILE__, kLeafLine);
+    const auto callers =
+        format("called from {}:{}:5 (middle_helper)\n  called from {}:{}:5 (outer_case)", __FILE__, kMiddleLine, __FILE__, kOuterLine);
+    CHECK(out.contains(location), "{}", out);
+    CHECK(out.contains(callers), "{}", out);
+    CHECK(out.contains("leaf failure"));
+    CHECK(out.contains("outer information"));
+    const auto second = out.find("outside guards");
+    REQUIRE(second.has_value());
+    CHECK(!out.substr(*second).contains("called from"));
+}
+
+constexpr u32 kExpectLine = __LINE__ + 3;
+
+void failed_expectations() {
+    test::expect(false, "bad condition");
+    test::expect_eq(test_fw::CustomPoint{2, 3}, test_fw::CustomPoint{4, 5}, "bad points");
+    test::expect_eq(-1, ~u32{0}, "mixed signs");
+    test::fail("explicit failure");
+}
+
+// clang-format off
+constexpr u32 kSkipLine = __LINE__ + 2;
+void skipped_case() {
+    test::skip("unavailable");
+}
+// clang-format on
+
+TEST("runner/macro_free_helpers") {
+    const test::TestCase cases[] = {
+        {"failures", __FILE__, __LINE__, test::Tag::None, failed_expectations},
+        {"skip", __FILE__, __LINE__, test::Tag::None, skipped_case},
+        {"pass", __FILE__, __LINE__, test::Tag::None,
+         [] {
+             const auto caller = test::call_site();
+             if (!test::expect(true) || !test::expect_eq(3, 3u)) test::fail();
+         }},
+        {"legacy", __FILE__, __LINE__, test::Tag::None,
+         [] { test::macro_rt::record_failure("old.cpp", 27, "legacy failure", {}, {}, false); }},
+    };
+    const auto summary = test::run_cases(cases, {.jobs = 1, .verbose = true, .color = 0}, true);
+    CHECK(summary.failed == 2);
+    CHECK(summary.skipped == 1);
+    CHECK(summary.passed == 1);
+    CHECK(summary.assertions == 7);
+    const auto out = summary.captured_output.view();
+    CHECK(out.contains("bad condition"));
+    CHECK(out.contains("bad points"));
+    CHECK(out.contains("(2, 3) == (4, 5)"));
+    CHECK(out.contains("-1 == 4294967295"));
+    CHECK(out.contains("explicit failure"));
+    CHECK(out.contains("unavailable"));
+    CHECK(out.contains("old.cpp:27"));
+    for (u32 i = 0; i < 4; ++i) {
+        CHECK(out.contains(format("{}:{}:5 (failed_expectations)", __FILE__, kExpectLine + i)), "{}", out);
+    }
+    CHECK(out.contains(format("{}:{}:5 (skipped_case)", __FILE__, kSkipLine)), "{}", out);
+}
+
+// clang-format off
+constexpr u32 kPanicLine = __LINE__ + 2;
+void panic_here() {
+    loia::panic("caller");
+}
+constexpr u32 kAbortLine = __LINE__ + 2;
+void abort_here() {
+    loia::abort("caller");
+}
+constexpr u32 kCheckLine = __LINE__ + 2;
+void check_here() {
+    loia::check(false);
+}
+constexpr u32 kOomLine = __LINE__ + 2;
+void oom_here() {
+    loia::oom_abort();
+}
+constexpr u32 kAssertLine = __LINE__ + 2;
+void assert_here() {
+    LOIA_ASSERT(false);
+}
+// clang-format on
+
+TEST("death/accurate_caller_locations") {
+    loia::check(true);
+    CHECK_DEATH(panic_here(), format("loia panic: caller\n  at {}:{}:5 (panic_here)", __FILE__, kPanicLine));
+    CHECK_DEATH(abort_here(), format("loia abort: caller\n  at {}:{}:5 (abort_here)", __FILE__, kAbortLine));
+    CHECK_DEATH(check_here(), format("loia panic: check failed\n  at {}:{}:5 (check_here)", __FILE__, kCheckLine));
+    CHECK_DEATH(oom_here(), format("loia oom: out of memory\n  at {}:{}:5 (oom_here)", __FILE__, kOomLine));
+    CHECK_DEATH(assert_here(), format("loia assert failed: {}:{}:22 (assert_here): false", __FILE__, kAssertLine));
+    CHECK_DEATH(loia::macro_rt::assert_fail("legacy", "file.cpp", 44), "loia assert failed: file.cpp:44: legacy");
+    CHECK_DEATH(loia::panic("trailing newline\n", SourceLocation("file.cpp", "", 23)), "loia panic: trailing newline\n  at file.cpp:23\n");
+    CHECK_DEATH(loia::abort(), "loia abort\n");
+    CHECK_DEATH(loia::panic(String::repeated('x', 1024), SourceLocation("end.cpp", "", 7)), "xxxx\n  at end.cpp:7\n");
+}
+
 [[noreturn]] void abort_with_marker() noexcept {
     loia::ignore = io::write_stderr(StrView("expected sigabrt needle\n"));
     ::abort();

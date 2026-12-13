@@ -470,6 +470,13 @@ cc_module_library(
 )
 
 cc_module_library(
+    name = "coroutine",
+    interface = "modules/loia.coroutine.cppm",
+    interface_copts = STL_BRIDGE_COPTS,
+    module_name = "loia.coroutine",
+)
+
+cc_module_library(
     name = "initializer_list",
     interface = "modules/loia.initializer_list.cppm",
     interface_copts = STL_BRIDGE_COPTS,
@@ -514,7 +521,9 @@ cc_module_test(
         "tests/json_v061_test.cpp",
         "tests/optional_expected_test.cpp",
         "tests/reflect_link_tu2.cpp",
+        "tests/reflect_test.cpp",
         "tests/ring_rng_math_test.cpp",
+        "tests/source_location_test.cpp",
         "tests/traits_utility_test.cpp",
         "tests/try_effect_diag_test.cpp",
         "tests/utf8_test.cpp",
@@ -528,6 +537,21 @@ cc_module_test(
         ":loia",
         ":new_ops",
         ":reflect",
+        ":test",
+        ":test_main",
+    ],
+)
+
+cc_module_test(
+    name = "coroutine_test",
+    size = "small",
+    srcs = [
+        "tests/coroutine_stl_test.cpp",
+        "tests/coroutine_test.cpp",
+    ],
+    impl_copts = TEST_COPTS,
+    deps = [
+        ":coroutine",
         ":test",
         ":test_main",
     ],
@@ -749,6 +773,7 @@ cc_module_test(
         ":alloc",
         ":containers_seq",
         ":core",
+        ":test",
         ":text",
     ],
 )

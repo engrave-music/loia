@@ -71,8 +71,22 @@ consteval bool test_constexpr_default_init(...) noexcept {
 template <class T>
 inline constexpr bool is_constexpr_default_init_v = test_constexpr_default_init<T>(0);
 
+// Reflection only needs stable subobject addresses. Keep object inactive:
+// a default initializer can allocate, and some aggregates have no constexpr
+// constructor at all. Never read a value through exemplar.
 template <class T>
-inline constexpr T exemplar{};
+union ExemplarStorage {
+    unsigned char empty = 0;
+    T object;
+
+    constexpr ~ExemplarStorage() noexcept {}
+};
+
+template <class T>
+inline constexpr ExemplarStorage<T> exemplar_storage{};
+
+template <class T>
+inline constexpr const T &exemplar = exemplar_storage<T>.object;
 
 template <class T>
 consteval usize compute_field_count() noexcept {
@@ -257,13 +271,13 @@ template <class T, usize I>
 using field_type_t = detail::field_type_t<remove_cvref_t<T>, I>;
 
 template <class T, usize I>
-    requires(ConstexprExemplar<T> && I < field_count<T>)
+    requires(ReflectableAggregate<T> && I < field_count<T>)
 [[nodiscard]] constexpr StrView field_name() noexcept {
     return detail::field_name_storage<remove_cvref_t<T>, I>.view();
 }
 
 template <class T>
-    requires ConstexprExemplar<T>
+    requires ReflectableAggregate<T>
 [[nodiscard]] constexpr const Array<StrView, field_count<T>> &field_names() noexcept {
     return detail::field_names_storage<remove_cvref_t<T>>;
 }
@@ -281,13 +295,13 @@ constexpr decltype(auto) visit_fields(T &&obj, F &&fn) {
 }
 
 template <class T, class F>
-    requires ConstexprExemplar<T>
+    requires ReflectableAggregate<T>
 constexpr void for_each_field(T &&obj, F &&fn) {
     detail::for_each_field_indexed(loia::forward<T>(obj), loia::forward<F>(fn), MakeIndexSeq<field_count<remove_cvref_t<T>>>{});
 }
 
 template <class T, class M>
-    requires ConstexprExemplar<T>
+    requires ReflectableAggregate<T>
 [[nodiscard]] consteval usize field_index_of(M T::*mp) noexcept {
     return detail::field_index_of_impl<remove_cvref_t<T>>(mp, MakeIndexSeq<field_count<remove_cvref_t<T>>>{});
 }
@@ -500,11 +514,16 @@ concept HasMetaByKind = requires {
     { JsonMeta<T>::by_kind } -> ConvertibleTo<bool>;
 };
 
+// Preserve explicit, potentially partial field lists for types that used
+// the non-reflected codec before runtime initializers were supported.
+template <class T>
+concept UseReflectedFields = reflect::ConstexprExemplar<T> || (!HasMetaFields<T> && reflect::ReflectableAggregate<T>);
+
 template <class T>
 concept JsonStructLike = !HasJsonCodec<T> && !SameAs<T, bool> && !JsonInteger<T> && !FloatingPoint<T> && !SameAs<T, String> &&
                          !SameAs<T, StrView> && !StdStringLike<T> && !SameAs<T, Json> && !SameAs<T, JsonRaw> && !OptionalLike<T> &&
                          !is_json_nullable_v<T> && !is_json_kv_map_v<T> && !is_loia_array_v<T> && !is_span_v<T> &&
-                         !DynamicSequenceLike<T> && !Enum<T> && !VariantLike<T> && (reflect::ConstexprExemplar<T> || HasMetaFields<T>);
+                         !DynamicSequenceLike<T> && !Enum<T> && !VariantLike<T> && (UseReflectedFields<T> || HasMetaFields<T>);
 
 // Integer range helpers without <limits>.
 template <SignedIntegral T>
@@ -1621,8 +1640,8 @@ consteval bool type_has_mutable_member() noexcept;
 
 template <class U, usize... Is>
 consteval bool struct_has_mutable_member(IndexSeq<Is...>) noexcept {
-    return ((!is_const_v<remove_reference_t<decltype(reflect::get_field<Is>(reflect::detail::exemplar<U>))>> ||
-             type_has_mutable_member<remove_cvref_t<decltype(reflect::get_field<Is>(reflect::detail::exemplar<U>))>>()) ||
+    return ((!is_const_v<remove_reference_t<decltype(reflect::get_field<Is>(declval<const U &>()))>> ||
+             type_has_mutable_member<remove_cvref_t<decltype(reflect::get_field<Is>(declval<const U &>()))>>()) ||
             ...);
 }
 
@@ -1671,10 +1690,11 @@ consteval bool constexpr_equal_default(const U &a, const U &b) noexcept {
 
 template <class T, usize FieldIdx>
 consteval bool is_default_initialized_member() noexcept {
-    using RefT = decltype(reflect::get_field<FieldIdx>(reflect::detail::exemplar<T>));
+    using RefT = decltype(reflect::get_field<FieldIdx>(declval<const T &>()));
     using FieldT = remove_cvref_t<RefT>;
-    if constexpr (is_const_v<remove_reference_t<RefT>> && reflect::ConstexprExemplar<FieldT> && !type_has_mutable_member<FieldT>()) {
-        return constexpr_equal_default(reflect::get_field<FieldIdx>(reflect::detail::exemplar<T>), reflect::detail::exemplar<FieldT>);
+    if constexpr (reflect::ConstexprExemplar<T> && is_const_v<remove_reference_t<RefT>> && reflect::ConstexprExemplar<FieldT> &&
+                  !type_has_mutable_member<FieldT>()) {
+        return constexpr_equal_default(reflect::get_field<FieldIdx>(T{}), FieldT{});
     } else {
         return false;
     }
@@ -1900,7 +1920,7 @@ inline JsonFieldDesc make_one_field_desc() noexcept {
 
 template <class T>
 consteval usize struct_raw_field_count() noexcept {
-    if constexpr (reflect::ConstexprExemplar<T>) {
+    if constexpr (UseReflectedFields<T>) {
         return reflect::field_count<T>;
     } else {
         return decltype(JsonMeta<T>::fields)::size;
@@ -1925,7 +1945,7 @@ inline u64 compute_required_mask(Span<const JsonFieldDesc> fields) noexcept {
 
 template <class T, bool ForDecode, usize... Is>
 inline auto make_struct_fields_array_impl(IndexSeq<Is...>) noexcept {
-    constexpr bool reflected = reflect::ConstexprExemplar<T>;
+    constexpr bool reflected = UseReflectedFields<T>;
     if constexpr (HasMetaConstTag<T>) {
         constexpr StrView tag_key(JsonMeta<T>::const_tag.first);
         constexpr bool simple = is_simple_json_key(tag_key);
@@ -1945,6 +1965,56 @@ inline auto make_struct_fields_array_impl(IndexSeq<Is...>) noexcept {
     }
 }
 
+// A container's unconstrained operator== may fail to instantiate for
+// non-comparable elements. Compare those elements individually instead.
+template <class T>
+bool matches_default(const T &field, const T &initial) {
+    if constexpr (OptionalLike<T>) {
+        if (field.has_value() != initial.has_value()) return false;
+        return !field.has_value() || matches_default(*field, *initial);
+    } else if constexpr (DynamicSequenceLike<T>) {
+        if (field.size() != initial.size()) return false;
+        auto it = initial.begin();
+        for (const auto &element : field) {
+            if (!matches_default(element, *it)) return false;
+            ++it;
+        }
+        return true;
+    } else if constexpr (FloatingPoint<T>) {
+        return field == initial && (field != 0 || __builtin_signbit(field) == __builtin_signbit(initial));
+    } else if constexpr (requires { static_cast<bool>(field == initial); }) {
+        return static_cast<bool>(field == initial);
+    } else {
+        return false;
+    }
+}
+
+// Construct one live default per object only when the writer opts in.
+// Tags precede the actual fields, including in tagged variant descriptors.
+template <class T, usize... Is>
+void mark_default_fields(const void *obj, Span<JsonDefaultAction> actions, IndexSeq<Is...>) {
+    constexpr bool reflected = UseReflectedFields<T>;
+    const T defaults{};
+    const auto &value = *static_cast<const T *>(obj);
+    (
+        [&] {
+            constexpr const auto &mods = struct_field_mods<T, Is, reflected>();
+            const auto &field = struct_field_ref<T, Is, reflected>(value);
+            constexpr u16 flags = compute_field_flags<T, remove_cvref_t<decltype(field)>>(mods);
+            if constexpr (flags & (kFieldDefaultable | kFieldOptional)) {
+                const auto &initial = struct_field_ref<T, Is, reflected>(defaults);
+                auto &action = actions[actions.size() - sizeof...(Is) + Is];
+                if (matches_default(field, initial)) {
+                    action = JsonDefaultAction::Omit;
+                } else if constexpr ((flags & kFieldOptional) && !(flags & kFieldRejectNull)) {
+                    // Omitting a cleared optional would restore an engaged initializer.
+                    if (!field.has_value()) action = JsonDefaultAction::EmitNull;
+                }
+            }
+        }(),
+        ...);
+}
+
 template <class T, bool ForDecode>
 inline const JsonObjectDesc &struct_object_desc() noexcept {
     static const auto fields = make_struct_fields_array_impl<T, ForDecode>(MakeIndexSeq<struct_raw_field_count<T>()>{});
@@ -1957,13 +2027,18 @@ inline const JsonObjectDesc &struct_object_desc() noexcept {
         ForDecode ? meta_validate_fn<T>() : nullptr,
         true,
         compute_required_mask(Span<const JsonFieldDesc>(fields.data(), fields.size())),
+        [](const void *obj, Span<JsonDefaultAction> actions) {
+            if constexpr (!ForDecode && requires { T{}; }) {
+                mark_default_fields<T>(obj, actions, MakeIndexSeq<struct_raw_field_count<T>()>{});
+            }
+        },
     };
     return desc;
 }
 
 template <class T, usize... Is>
 consteval bool struct_has_field_named_impl(StrView key, IndexSeq<Is...>) noexcept {
-    constexpr bool reflected = reflect::ConstexprExemplar<T>;
+    constexpr bool reflected = UseReflectedFields<T>;
     if constexpr (HasMetaConstTag<T>) {
         if (StrView(JsonMeta<T>::const_tag.first) == key) return true;
     }
@@ -2038,7 +2113,7 @@ void encode_struct_field_dom(JsonObject &out_obj, const T &obj) {
 
 template <class T, usize... Is>
 Json encode_struct_dom_impl(const T &obj, IndexSeq<Is...>, StrView extra_tag_key = {}, StrView extra_tag_val = {}) {
-    constexpr bool reflected = reflect::ConstexprExemplar<T>;
+    constexpr bool reflected = UseReflectedFields<T>;
     JsonObject out_obj;
     if (!extra_tag_key.empty()) {
         out_obj.push_back(String(extra_tag_key), Json(extra_tag_val));
@@ -2188,6 +2263,7 @@ inline const JsonObjectDesc &tagged_alt_desc() noexcept {
         ForEncode ? nullptr : meta_validate_fn<Alt>(),
         true,
         compute_required_mask(Span<const JsonFieldDesc>(fields.data(), fields.size())),
+        struct_object_desc<Alt, !ForEncode>().mark_defaults,
     };
     return desc;
 }
@@ -2860,9 +2936,8 @@ bool decode_value_text(JsonReader &r, T &out, JsonDecodeError &err) {
     } else if constexpr (JsonStructLike<T>) {
         return decode_object_text(r, struct_object_desc<T, true>(), &out, err);
     } else {
-        static_assert(always_false_v<T>,
-                      "unsupported type for JSON reflection: must be a constexpr-default-constructible aggregate, or specialize "
-                      "loia::JsonMeta<T>::fields or loia::JsonCodec<T>");
+        static_assert(always_false_v<T>, "unsupported type for JSON reflection: must be a reflectable aggregate, or specialize "
+                                         "loia::JsonMeta<T>::fields or loia::JsonCodec<T>");
         return false;
     }
 }
@@ -3097,9 +3172,8 @@ bool decode_value_dom(JsonRef ref, T &out, JsonDecodeError &err) {
     } else if constexpr (JsonStructLike<T>) {
         return decode_object_dom(ref, struct_object_desc<T, true>(), &out, err);
     } else {
-        static_assert(always_false_v<T>,
-                      "unsupported type for JSON reflection: must be a constexpr-default-constructible aggregate, or specialize "
-                      "loia::JsonMeta<T>::fields or loia::JsonCodec<T>");
+        static_assert(always_false_v<T>, "unsupported type for JSON reflection: must be a reflectable aggregate, or specialize "
+                                         "loia::JsonMeta<T>::fields or loia::JsonCodec<T>");
         return false;
     }
 }
@@ -3188,9 +3262,8 @@ void encode_value(JsonWriter &w, const T &val) {
     } else if constexpr (JsonStructLike<T>) {
         encode_object(w, struct_object_desc<T, false>(), &val);
     } else {
-        static_assert(always_false_v<T>,
-                      "unsupported type for JSON reflection: must be a constexpr-default-constructible aggregate, or specialize "
-                      "loia::JsonMeta<T>::fields or loia::JsonCodec<T>");
+        static_assert(always_false_v<T>, "unsupported type for JSON reflection: must be a reflectable aggregate, or specialize "
+                                         "loia::JsonMeta<T>::fields or loia::JsonCodec<T>");
     }
 }
 
@@ -3270,9 +3343,8 @@ Json encode_value_dom(const T &val) {
     } else if constexpr (JsonStructLike<T>) {
         return encode_struct_dom_impl(val, MakeIndexSeq<struct_raw_field_count<T>()>{});
     } else {
-        static_assert(always_false_v<T>,
-                      "unsupported type for JSON reflection: must be a constexpr-default-constructible aggregate, or specialize "
-                      "loia::JsonMeta<T>::fields or loia::JsonCodec<T>");
+        static_assert(always_false_v<T>, "unsupported type for JSON reflection: must be a reflectable aggregate, or specialize "
+                                         "loia::JsonMeta<T>::fields or loia::JsonCodec<T>");
         return Json(nullptr);
     }
 }

@@ -2077,7 +2077,13 @@ struct IsTriviallyRelocatable<BitSet<N>> : true_type {};
 // === panic ===
 export namespace loia {
 
-[[noreturn]] void panic(StrView msg) noexcept;
+[[noreturn]] void panic(StrView msg, SourceLocation loc = SourceLocation::current()) noexcept;
+[[noreturn]] void abort(StrView msg = {}, SourceLocation loc = SourceLocation::current()) noexcept;
+
+inline void check(bool cond, StrView msg = "check failed", SourceLocation loc = SourceLocation::current()) noexcept {
+    if (!cond) [[unlikely]]
+        panic(msg, loc);
+}
 
 } // namespace loia
 

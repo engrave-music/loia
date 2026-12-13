@@ -6,20 +6,20 @@ See [docs/contracts.md](docs/contracts.md) for value, comparison, hashing, reloc
 
 ## Design Principles
 
-- **Zero C++ standard library includes in core `loia`**: None of the core module interfaces under `modules/` **or** implementation files under `src/` include any C++ standard library header (enforced by `-nostdinc -nostdinc++` on every non-STL `.cppm` and strict tests, and `-nostdinc++` on `src/`). Primitive types and type traits use Clang compiler builtins directly, in-place construction uses a tagged placement `operator new` (`export extern "C++"`) that never displaces global `::operator new(size_t, void*)`, and `src/` includes only minimal platform C/OS/SIMD headers in Global Module Fragments (`module;`). Three opt-in STL bridge modules — `loia.compare`, `loia.initializer_list`, and `loia.new_ops` — are provided outside umbrella `loia` for compiler-magic C++23 `= default` `<=>`, braced-init overloads, destroying delete, and global placement `new`.
+- **Zero C++ standard library includes in core `loia`**: None of the core module interfaces under `modules/` **or** implementation files under `src/` include any C++ standard library header (enforced by `-nostdinc -nostdinc++` on every non-STL `.cppm` and strict tests, and `-nostdinc++` on `src/`). Primitive types and type traits use Clang compiler builtins directly, in-place construction uses a tagged placement `operator new` (`export extern "C++"`) that never displaces global `::operator new(size_t, void*)`, and `src/` includes only minimal platform C/OS/SIMD headers in Global Module Fragments (`module;`). Four opt-in STL bridge modules — `loia.compare`, `loia.coroutine`, `loia.initializer_list`, and `loia.new_ops` — are provided outside umbrella `loia` for compiler-magic C++23 `= default` `<=>`, coroutines, braced-init overloads, destroying delete, and global placement `new`.
 - **Pure C++23 modules + zero-include macro companions**: Every API is exposed as composable named C++23 modules (`import loia;` or granular `import loia.<component>;`) built via `//bazel:cc_modules.bzl` (`cc_module_library` / `cc_module_test`). The only headers shipped are three zero-include, pure-`#define` companion headers under `include/loia/macros/{assert,try,test}.h` backed by exported `loia::macro_rt` / `loia::test::macro_rt` entry points.
 - **Non-throwing, unwind-safe, nothrow-move & nothrow-comparison contract**: `loia` itself never throws exceptions (all failures use `Expected`/`Optional`/`IoResult`/`try_*`, and OOM is fatal via `oom_abort`), compiles cleanly with or without `-fno-exceptions`, and remains unwind-safe for consumer code with throwing constructors, copies, conversions, unary predicates, visitors, or callbacks. Sum types and containers forbid throwing destructors and throwing move operations at compile time (`NothrowMoveOrImmovable`, `NothrowRelocatable`), eliminating `valueless_by_exception` states and move-rollback complexity, and require `noexcept` on all binary comparisons, comparators, hashers, and key-equality predicates (`NothrowEqComparable`, `NothrowLtComparable`, `NothrowBinaryPredicate`, `NothrowHasher`). See [docs/contracts.md](docs/contracts.md).
 - **Zero-header stdlib interop**: `loia::StrView`, `loia::Span`, `loia::FnRef`, and `loia.reflect` interoperate seamlessly with `std::string`, `std::string_view`, `std::vector`, `std::array`, `std::optional`, `std::variant`, and `std::reference_wrapper` via structural concepts without pulling in standard headers.
 - **Triviality & niche optimization**: `loia::Optional<T>`, `loia::Optional<T &>`, `loia::Optional<void>`, `loia::Expected<T, E>`, `loia::Expected<T &, E>`, `loia::Variant<Ts...>`, `loia::ErrorSet<Es...>`, `loia::Pair<A, B>`, `loia::Array<T, N>`, `loia::Span<T>`, `loia::StrView`, and `loia::FnRef<Sig>` preserve trivial copy/move/destruction via C++20 constrained special members, with zero-overhead niches for `Optional<Box<T>>` (8 B), `Optional<Arc<T>>` (8 B), `Optional<FnRef<Sig>>` (16 B), `Optional<T &>` (8 B), `Optional<OffsetAlloc>` (8 B), `Optional<Empty>` / `Optional<void>` (1 B), `Expected<T, Never>` (`sizeof(T)`), `Expected<T &, Empty|void|Never>` (8 B), `Expected<Empty|void, Empty|void>` (1 B), `Variant<T, Never>` (`sizeof(T)`), `Variant<T &, Empty|void>` (8 B), and all-empty `Variant` / `ErrorSet` (1 B).
-- **Centralized swappable allocator**: All owning types route heap allocations through `loia.alloc` (`export extern "C++"` `alloc_bytes`/`realloc_bytes`/`free_bytes`/`oom_abort` with `(size, align)`), backed by a Bazel `label_flag` (`//:allocator`, defaulting to `//:system_alloc`) so switching to `mimalloc` or a custom allocator requires a single flag. Infallible operations abort on OOM; fallible `try_*` APIs return `bool`/`nullptr`/`Optional` without throwing.
+- **Centralized swappable allocator**: All owning types route heap allocations through `loia.alloc` (`export extern "C++"` `alloc_bytes`/`realloc_bytes`/`free_bytes` and a no-argument `oom_abort` provider hook), backed by a Bazel `label_flag` (`//:allocator`, defaulting to `//:system_alloc`) so switching to `mimalloc` or a custom allocator requires a single flag. Infallible operations abort on OOM; fallible `try_*` APIs return `bool`/`nullptr`/`Optional` without throwing.
 - **Trivial relocatability**: `loia::TriviallyRelocatable<T>` / `loia::is_trivially_relocatable_v<T>` combines explicit trait specialization, inheritance-safe intrusive opt-in (`using trivially_relocatable_self = MyType;`), trivially copyable detection, container propagation, and zero-bloat Clang structured-binding-pack inspection for plain aggregates — enabling `realloc`/`memmove` fast paths in `Vec` and `SmallVec`.
 
-## Modules (`v0.21.0`)
+## Modules (`v0.22.0`)
 
 | Module (Bazel Target) | Contents |
 | --- | --- |
-| `loia.core` (`//:core`) | Partitions `:lang` (`types`, `traits` incl. `RawLayout<T>` & `IsTriviallyRelocatable<T>`, `utility`, `macro_rt::assert_fail`), `:num` (`limits`, `bit`, `ascii`, `math`, `atomic`, `time`), `:vocab` (`optional`, `span`, `array`, `str_view`, `bitset`, `panic`), `:sum` (`tuple`, `variant`, `expected`, `error_set`, `macro_rt::try_*`), `:fn` (`fn`, `effect`, `diag`). Exposes `include/loia/macros/{assert,try}.h`. |
-| `loia.alloc` (`//:alloc`) | Centralized sized+aligned allocator seam (`default_align`, `export extern "C++"` `alloc_bytes`/`realloc_bytes`/`free_bytes`/`oom_abort`, overflow-checked `{alloc,realloc,free}_array`), paired with `label_flag("//:allocator")` (default `//:system_alloc`). |
+| `loia.core` (`//:core`) | Partitions `:lang` (`types`, `traits` incl. `RawLayout<T>` & `IsTriviallyRelocatable<T>`, `utility`, `SourceLocation`, `macro_rt::assert_fail`), `:num` (`limits`, `bit`, `ascii`, `math`, `atomic`, `time`), `:vocab` (`optional`, `span`, `array`, `str_view`, `bitset`, `panic`, `abort`, `check`), `:sum` (`tuple`, `variant`, `expected`, `error_set`, `macro_rt::try_*`), `:fn` (`fn`, `effect`, `diag`). Exposes `include/loia/macros/{assert,try}.h`. |
+| `loia.alloc` (`//:alloc`) | Centralized sized+aligned allocator seam (`default_align`, `export extern "C++"` `alloc_bytes`/`realloc_bytes`/`free_bytes`, location-aware `oom_abort`, overflow-checked `{alloc,realloc,free}_array`), paired with `label_flag("//:allocator")` (default `//:system_alloc`). |
 | `loia.mem` (`//:mem`) | Re-exports `loia.alloc`; provides `Box<T>` / `Optional<Box<T>>`, `Arc<T>` / `Weak<T>` / `Optional<Arc<T>>`, `Arena` / `ArenaScope`, `OffsetAllocator` / `Optional<OffsetAlloc>`, `Dyn<Trait>` / `DynRef` / `Box<Dyn<Trait>>`, and `UniqueFn<Sig>`. |
 | `loia.text` (`//:text`) | 24-byte SSO `String`, RFC 3629 `utf8`, zero-STL `charconv` (Eisel-Lemire + exact decimal + Zmij shortest floats), and `consteval`-checked `fmt` (`StrBuf`, `FormatString`, `format`, `format_to`, `Formatter<T>`). |
 | `loia.containers` (`//:containers`) | Re-exports `loia.containers.seq` (`//:containers_seq`: `Vec`, `SmallVec`, `Ring`, `AlignedArray`/`AlignedVec`, `algo`, `rng`), `loia.containers.tree` (`//:containers_tree`: `FlatSet`/`FlatMap`, `BTree*`), and `loia.containers.hash` (`//:containers_hash`: `Hash`, `HashMap`/`HashSet`, `SegmentedHashMap`/`SegmentedHashSet`). |
@@ -31,6 +31,7 @@ See [docs/contracts.md](docs/contracts.md) for value, comparison, hashing, reloc
 | `loia.reflect` (`//:reflect`) | Opt-in zero-macro compile-time aggregate reflection (`loia::reflect::*`) and table-driven JSON reflection codec (`from_json`, `from_json_dom`, `to_json`, `to_json_dom`). |
 | `loia.test` (`//:test`, `//:test_main`) | Opt-in zero-STL, `-fno-exceptions`-native C++23 unit test framework (`loia::test::*`, `loia::test::macro_rt::*`) with companion `include/loia/macros/test.h`. |
 | `loia.compare` (`//:compare`) | Opt-in C++23 three-way comparison bridge (`PartialOrdering`, `WeakOrdering`, `StrongOrdering`) wrapping `libc++`'s `<__compare/ordering.h>` (fallback `<compare>`). |
+| `loia.coroutine` (`//:coroutine`) | Opt-in standard coroutine types and operators, `CoroutineHandle<Promise = void>`, `CoroutineTraits<R, Args...>`, `NoopCoroutineHandle`, `NoopCoroutinePromise`, `SuspendAlways`, `SuspendNever`, and `noop_coroutine`. |
 | `loia.initializer_list` (`//:initializer_list`) | Opt-in thin bridge re-exporting `<initializer_list>` (`loia::InitList<T>`). |
 | `loia.new_ops` (`//:new_ops`) | Opt-in bridge re-exporting `std::destroying_delete_t` / `loia::DestroyingDeleteT` and global placement `::operator new` / `::operator delete`. |
 
@@ -38,9 +39,35 @@ See [docs/contracts.md](docs/contracts.md) for value, comparison, hashing, reloc
 
 | Header | Contents |
 | --- | --- |
-| `<loia/macros/assert.h>` | Pure-`#define` `LOIA_ASSERT` / `LOIA_DEBUG_ASSERT` backed by `::loia::macro_rt::assert_fail`. |
+| `<loia/macros/assert.h>` | Pure-`#define` `LOIA_ASSERT` / `LOIA_DEBUG_ASSERT` backed by `::loia::macro_rt::assert_fail_at`. The original three-argument `assert_fail` remains available. |
 | `<loia/macros/try.h>` | Pure-`#define` `LOIA_TRY`, `LOIA_TRY_VOID`, `LOIA_TRY_ASSIGN`, `LOIA_TRY_LET`, `LOIA_TRY_BORROW`, `LOIA_CONSTEVAL_FAIL`, `LOIA_COLD_ERROR`, `LOIA_PRESERVE_MOST` backed by `::loia::macro_rt`. |
 | `<loia/macros/test.h>` | Pure-`#define` `TEST`, `CHECK`, `REQUIRE`, `CHECK_NEAR`, `CHECK_OK`, `REQUIRE_UNWRAP`, `SUBCASE`, `INFO`, `CAPTURE`, `CHECK_DEATH` backed by `::loia::test::macro_rt`. |
+
+## Caller locations and diagnostics
+
+`loia::SourceLocation::current()` captures file, function, line, and column using compiler builtins. Use it as a default argument to capture a caller. The names are borrowed and must remain valid for the lifetime of the location. A `std::source_location` or a type with compatible accessors converts directly. `loia::format("{}", loc)` prints `file:line:column`, omits a zero column, and prints `<unknown>` for an invalid location.
+
+`loia::check(condition, message)` stays active in release builds and calls `panic` on failure. `loia::panic(message)` preserves `loia panic: <message>` on the first line and appends the caller when available. `loia::abort()` accepts an optional message. All three accept an explicit trailing location. Fatal diagnostics, including `LOIA_ASSERT` and `oom_abort()`, write to stderr without allocating. Custom allocator providers keep their existing no-argument termination hook.
+
+## Test helpers
+
+```cpp
+import loia.test;
+
+void check_total(int actual, loia::SourceLocation loc = loia::SourceLocation::current()) {
+    const auto caller = loia::test::call_site(loc);
+    if (!loia::test::expect(actual >= 0, "negative total")) return;
+    loia::test::expect_eq(actual, 42, "unexpected total");
+}
+```
+
+`expect` and `expect_eq` return a boolean. Failed comparisons show both operands. Nested guards print the assertion location followed by `called from` lines, starting at the nearest caller. Passing checks allocate no diagnostic storage. Use `return loia::test::fail("reason")` or `return loia::test::skip("reason")` in a void test to record the outcome and leave the function. The `FAIL` and `SKIP` macros still return automatically.
+
+## Reflection and coroutines
+
+`loia.reflect` discovers field names and offsets without constructing an aggregate. Initializers may allocate, including non-empty vectors and long strings. `to_json(value, {.skip_defaults = true})` compares fields against a live default object and omits matching optionals and defaultable fields (`json_default` or `JsonMissingPolicy::Keep`). Required keys and fields without a usable comparison are retained. A cleared optional with an engaged initializer is written as `null` when the field accepts null. The option defaults to `false`.
+
+For coroutine support add `@loia//:coroutine` and `import loia.coroutine;` explicitly. The bridge uses libc++'s coroutine headers when available and falls back to `<coroutine>`. Handles can cross translation units that include the standard header directly. The umbrella module keeps its zero-STL build.
 
 ## Building and Testing
 

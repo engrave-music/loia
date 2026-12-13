@@ -1172,6 +1172,18 @@ template <class... Args>
     return buf.take();
 }
 
+template <>
+struct Formatter<SourceLocation> {
+    static void format(StrBuf &out, const SourceLocation &loc, const FormatSpec &) {
+        if (!loc.valid()) {
+            out.append("<unknown>");
+            return;
+        }
+        format_to(out, "{}:{}", StrView(loc.file_name()), loc.line());
+        if (loc.column()) format_to(out, ":{}", loc.column());
+    }
+};
+
 } // namespace loia
 
 export namespace loia::utf8 {

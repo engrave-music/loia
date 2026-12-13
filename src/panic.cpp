@@ -51,41 +51,84 @@ void raw_write_stderr_best_effort(const char *data, usize len) noexcept {
 #endif
 }
 
-} // namespace
+// Small diagnostics use a single write. Stream arbitrarily long names and
+// messages without truncation, heap allocation, or a dependency on loia.text.
+struct Diagnostic {
+    char bytes[512];
+    usize used = 0;
 
-[[noreturn]] void panic(StrView msg) noexcept {
-    constexpr StrView kPrefix = "loia panic: ";
-    const bool needs_nl = msg.empty() || msg[msg.size() - 1] != '\n';
-    const usize total = kPrefix.size() + msg.size() + (needs_nl ? 1u : 0u);
+    void flush() noexcept {
+        raw_write_stderr_best_effort(bytes, used);
+        used = 0;
+    }
 
-    char stack_buf[512];
-    if (total <= sizeof(stack_buf)) {
-        usize pos = 0;
-        __builtin_memcpy(stack_buf + pos, kPrefix.data(), kPrefix.size());
-        pos += kPrefix.size();
-        if (!msg.empty()) {
-            __builtin_memcpy(stack_buf + pos, msg.data(), msg.size());
-            pos += msg.size();
+    void append(StrView s) noexcept {
+        if (s.empty()) return;
+        if (s.size() > sizeof(bytes) - used) flush();
+        if (s.size() > sizeof(bytes)) {
+            raw_write_stderr_best_effort(s.data(), s.size());
+            return;
         }
-        if (needs_nl) {
-            stack_buf[pos++] = '\n';
+        __builtin_memcpy(bytes + used, s.data(), s.size());
+        used += s.size();
+    }
+
+    void number(u32 n) noexcept {
+        char digits[10];
+        usize pos = sizeof(digits);
+        do {
+            digits[--pos] = static_cast<char>('0' + n % 10);
+            n /= 10;
+        } while (n);
+        append(StrView(digits + pos, sizeof(digits) - pos));
+    }
+
+    void location(SourceLocation loc) noexcept {
+        append(loc.file_name());
+        append(":");
+        number(loc.line());
+        if (loc.column()) {
+            append(":");
+            number(loc.column());
         }
-        raw_write_stderr_best_effort(stack_buf, pos);
-    } else {
-        raw_write_stderr_best_effort(kPrefix.data(), kPrefix.size());
-        if (!msg.empty()) {
-            raw_write_stderr_best_effort(msg.data(), msg.size());
-        }
-        if (needs_nl) {
-            raw_write_stderr_best_effort("\n", 1);
+        if (*loc.function_name()) {
+            append(" (");
+            append(loc.function_name());
+            append(")");
         }
     }
+};
+
+void report(StrView prefix, StrView msg, SourceLocation loc) noexcept {
+    Diagnostic out;
+    out.append(prefix);
+    out.append(msg);
+    if (msg.empty() || msg[msg.size() - 1] != '\n') out.append("\n");
+    if (loc.valid()) {
+        out.append("  at ");
+        out.location(loc);
+        out.append("\n");
+    }
+    out.flush();
+}
+
+} // namespace
+
+[[noreturn]] void panic(StrView msg, SourceLocation loc) noexcept {
+    report("loia panic: ", msg, loc);
+    __builtin_trap();
+}
+
+[[noreturn]] void abort(StrView msg, SourceLocation loc) noexcept {
+    report(msg.empty() ? "loia abort" : "loia abort: ", msg, loc);
     __builtin_trap();
 }
 
 namespace detail {
 
-[[noreturn]] void panic_cstr(const char *msg) noexcept { panic(StrView(msg ? msg : "")); }
+[[noreturn]] void panic_cstr(const char *msg, SourceLocation loc) noexcept { panic(StrView(msg ? msg : ""), loc); }
+
+void report_oom(SourceLocation loc) noexcept { report("loia oom: ", "out of memory", loc); }
 
 } // namespace detail
 
@@ -95,57 +138,23 @@ extern "C++" {
 
 namespace loia::macro_rt {
 
-[[noreturn]] void assert_fail(const char *expr, const char *file, int line) noexcept {
-    constexpr StrView kPrefix = "loia assert failed: ";
-    const StrView f = file ? StrView(file) : StrView("<unknown>");
-    const StrView e = expr ? StrView(expr) : StrView("<expr>");
-
-    char line_buf[24];
-    usize line_len = 0;
-    {
-        unsigned int u = line < 0 ? 0u - static_cast<unsigned int>(line) : static_cast<unsigned int>(line);
-        char rev[24];
-        usize n = 0;
-        do {
-            rev[n++] = static_cast<char>('0' + (u % 10u));
-            u /= 10u;
-        } while (u != 0u);
-        if (line < 0) {
-            line_buf[line_len++] = '-';
-        }
-        while (n > 0u) {
-            line_buf[line_len++] = rev[--n];
-        }
-    }
-
-    // "loia assert failed: " + file + ":" + line + ": " + expr + "\n"
-    const usize total = kPrefix.size() + f.size() + 1u + line_len + 2u + e.size() + 1u;
-    char stack_buf[512];
-    if (total <= sizeof(stack_buf)) {
-        usize pos = 0;
-        __builtin_memcpy(stack_buf + pos, kPrefix.data(), kPrefix.size());
-        pos += kPrefix.size();
-        __builtin_memcpy(stack_buf + pos, f.data(), f.size());
-        pos += f.size();
-        stack_buf[pos++] = ':';
-        __builtin_memcpy(stack_buf + pos, line_buf, line_len);
-        pos += line_len;
-        stack_buf[pos++] = ':';
-        stack_buf[pos++] = ' ';
-        __builtin_memcpy(stack_buf + pos, e.data(), e.size());
-        pos += e.size();
-        stack_buf[pos++] = '\n';
-        raw_write_stderr_best_effort(stack_buf, pos);
+[[noreturn]] void assert_fail_at(const char *expr, SourceLocation loc) noexcept {
+    Diagnostic out;
+    out.append("loia assert failed: ");
+    if (loc.valid()) {
+        out.location(loc);
     } else {
-        raw_write_stderr_best_effort(kPrefix.data(), kPrefix.size());
-        raw_write_stderr_best_effort(f.data(), f.size());
-        raw_write_stderr_best_effort(":", 1u);
-        raw_write_stderr_best_effort(line_buf, line_len);
-        raw_write_stderr_best_effort(": ", 2u);
-        raw_write_stderr_best_effort(e.data(), e.size());
-        raw_write_stderr_best_effort("\n", 1u);
+        out.append("<unknown>");
     }
+    out.append(": ");
+    out.append(expr ? expr : "<expr>");
+    out.append("\n");
+    out.flush();
     __builtin_trap();
+}
+
+[[noreturn]] void assert_fail(const char *expr, const char *file, int line) noexcept {
+    assert_fail_at(expr, SourceLocation(file ? file : "<unknown>", "", line > 0 ? static_cast<u32>(line) : 0));
 }
 
 } // namespace loia::macro_rt

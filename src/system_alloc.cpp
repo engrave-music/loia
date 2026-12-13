@@ -78,6 +78,7 @@ void free_bytes(void *ptr, usize, usize align) noexcept {
 #endif
 }
 
+// loia.alloc has already emitted the caller location before invoking this provider hook.
 [[noreturn]] void oom_abort() noexcept { __builtin_trap(); }
 
 } // namespace loia

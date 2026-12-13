@@ -361,7 +361,7 @@ StrView json_error_code_name(JsonErrorCode code) noexcept {
 
 namespace {
 
-struct SourceLocation {
+struct JsonOffsetLocation {
     usize line = 1;
     usize col = 1;
     usize line_start = 0;
@@ -369,7 +369,7 @@ struct SourceLocation {
     usize off = 0;
 };
 
-SourceLocation locate_offset(StrView input, usize offset) noexcept {
+JsonOffsetLocation locate_offset(StrView input, usize offset) noexcept {
     const usize off = offset <= input.size() ? offset : input.size();
     usize line = 1;
     usize line_start = 0;
@@ -386,10 +386,10 @@ SourceLocation locate_offset(StrView input, usize offset) noexcept {
     if (line_end > line_start && input[line_end - 1] == '\r') {
         --line_end;
     }
-    return SourceLocation{line, (off - line_start) + 1, line_start, line_end, off};
+    return JsonOffsetLocation{line, (off - line_start) + 1, line_start, line_end, off};
 }
 
-void append_error_snippet(StrBuf &out, StrView input, const SourceLocation &loc) {
+void append_error_snippet(StrBuf &out, StrView input, const JsonOffsetLocation &loc) {
     const StrView full_line(input.data() + loc.line_start, loc.line_end - loc.line_start);
     const usize caret_raw = (loc.off - loc.line_start <= full_line.size()) ? (loc.off - loc.line_start) : full_line.size();
 
@@ -426,7 +426,7 @@ void append_error_snippet(StrBuf &out, StrView input, const SourceLocation &loc)
 } // namespace
 
 String format_json_error(const JsonError &err, StrView input) noexcept {
-    const SourceLocation loc = locate_offset(input, err.offset);
+    const JsonOffsetLocation loc = locate_offset(input, err.offset);
     const StrView code_name = json_error_code_name(err.code);
 
     StrBuf out;
@@ -470,7 +470,7 @@ String format_json_error(const JsonDecodeError &err, StrView input) noexcept {
     const StrView code_name = json_error_code_name(err.code);
     StrBuf out;
     if (!input.empty()) {
-        const SourceLocation loc = locate_offset(input, err.offset);
+        const JsonOffsetLocation loc = locate_offset(input, err.offset);
         format_to(out, "{}:{}: {}", loc.line, loc.col, code_name);
         if (!err.path.empty()) format_to(out, " at {}", err.path.view());
         if (!err.detail.empty()) format_to(out, ": {}", err.detail.view());
@@ -6252,17 +6252,19 @@ void JsonFastAccess::encode_object_impl(JsonWriter &w, const JsonObjectDesc &des
         }
     };
 
-    auto emit_null_if_configured = [&](const JsonFieldDesc &f) {
-        if ((f.flags & kFieldOptional) != 0 && (f.flags & kFieldEmitNull) != 0) {
-            emit_key(f);
-            if constexpr (Compact) {
-                ensure_space(w, 4);
-                __builtin_memcpy(w.cur_.pos, "null", 4);
-                w.cur_.pos += 4;
-            } else {
-                w.write_null();
-            }
+    auto emit_null = [&](const JsonFieldDesc &f) {
+        emit_key(f);
+        if constexpr (Compact) {
+            ensure_space(w, 4);
+            __builtin_memcpy(w.cur_.pos, "null", 4);
+            w.cur_.pos += 4;
+        } else {
+            w.write_null();
         }
+    };
+
+    auto emit_null_if_configured = [&](const JsonFieldDesc &f) {
+        if ((f.flags & kFieldOptional) != 0 && (f.flags & kFieldEmitNull) != 0) emit_null(f);
     };
 
     auto emit_bool = [&](bool v) {
@@ -6326,7 +6328,18 @@ void JsonFastAccess::encode_object_impl(JsonWriter &w, const JsonObjectDesc &des
         }
     };
 
-    auto emit_field = [&](const JsonFieldDesc &f) {
+    SmallVec<JsonDefaultAction, 32> actions;
+    if (w.opts_.skip_defaults && desc.mark_defaults) {
+        actions.resize(n, JsonDefaultAction::Write);
+        desc.mark_defaults(obj, Span<JsonDefaultAction>(actions.data(), n));
+    }
+
+    auto emit_field = [&](usize index) {
+        const JsonFieldDesc &f = fields[index];
+        if (!actions.empty()) {
+            if (actions[index] == JsonDefaultAction::Omit) return;
+            if (actions[index] == JsonDefaultAction::EmitNull) return emit_null(f);
+        }
         if ((f.flags & kFieldSkip) != 0) return;
         if ((f.flags & kFieldConstTag) != 0) {
             emit_key(f);
@@ -6469,9 +6482,9 @@ void JsonFastAccess::encode_object_impl(JsonWriter &w, const JsonObjectDesc &des
             const int cmp = fields[a].name.compare(fields[b].name);
             return cmp != 0 ? (cmp < 0) : (a < b);
         });
-        for (usize idx : order) emit_field(fields[idx]);
+        for (usize idx : order) emit_field(idx);
     } else {
-        for (usize i = 0; i < n; ++i) emit_field(fields[i]);
+        for (usize i = 0; i < n; ++i) emit_field(i);
     }
     if constexpr (Compact) {
         put_char(w, '}');

@@ -75,6 +75,13 @@ inline constexpr bool always_false_v = false;
 
 void register_test(TestCase *tc) noexcept;
 void record_pass() noexcept;
+
+[[nodiscard]] constexpr SourceLocation legacy_location(const char *file, i32 line) noexcept {
+    return {file, "", line > 0 ? static_cast<u32>(line) : 0};
+}
+
+void record_failure(SourceLocation loc, StrView expr, StrView expanded, StrView msg, bool fatal) noexcept;
+void record_skip(SourceLocation loc, StrView reason) noexcept;
 void record_failure(const char *file, i32 line, StrView expr, StrView expanded, StrView msg, bool fatal) noexcept;
 void record_skip(const char *file, i32 line, StrView reason) noexcept;
 
@@ -86,6 +93,8 @@ enum class DeathAction : u8 {
 
 [[nodiscard]] DeathAction death_begin(const char *file, i32 line, u32 &out_occ) noexcept;
 [[noreturn]] void death_child_survived() noexcept;
+void death_run_parent(SourceLocation loc, u32 occ, StrView expr, StrView expected_substr, StrView msg, void (*fn)(const void *),
+                      const void *fn_ctx) noexcept;
 void death_run_parent(const char *file, i32 line, u32 occ, StrView expr, StrView expected_substr, StrView msg, void (*fn)(const void *),
                       const void *fn_ctx) noexcept;
 
@@ -342,6 +351,11 @@ struct BinaryExpr {
 
     template <class MsgFn>
     [[nodiscard]] bool check(const char *file, i32 line, StrView expr, bool fatal, MsgFn &&msg_fn) const {
+        return check(legacy_location(file, line), expr, fatal, loia::forward<MsgFn>(msg_fn));
+    }
+
+    template <class MsgFn>
+    [[nodiscard]] bool check(SourceLocation loc, StrView expr, bool fatal, MsgFn &&msg_fn) const {
         if (ok) [[likely]] {
             record_pass();
             return true;
@@ -354,7 +368,7 @@ struct BinaryExpr {
         format_value(expanded, rhs);
         StrBuf msg;
         msg_fn(msg);
-        record_failure(file, line, expr, expanded.view(), msg.view(), fatal);
+        record_failure(loc, expr, expanded.view(), msg.view(), fatal);
         return false;
     }
 
@@ -423,6 +437,11 @@ struct UnaryExpr {
 
     template <class MsgFn>
     [[nodiscard]] bool check(const char *file, i32 line, StrView expr, bool fatal, MsgFn &&msg_fn) const {
+        return check(legacy_location(file, line), expr, fatal, loia::forward<MsgFn>(msg_fn));
+    }
+
+    template <class MsgFn>
+    [[nodiscard]] bool check(SourceLocation loc, StrView expr, bool fatal, MsgFn &&msg_fn) const {
         if (static_cast<bool>(lhs)) [[likely]] {
             record_pass();
             return true;
@@ -431,7 +450,7 @@ struct UnaryExpr {
         format_value(expanded, lhs);
         StrBuf msg;
         msg_fn(msg);
-        record_failure(file, line, expr, expanded.view(), msg.view(), fatal);
+        record_failure(loc, expr, expanded.view(), msg.view(), fatal);
         return false;
     }
 };
@@ -444,8 +463,7 @@ struct Decomposer {
 };
 
 template <class L, class R, class Eps, class MsgFn>
-[[nodiscard]] bool check_near(const L &lhs, const R &rhs, const Eps &eps, const char *file, i32 line, StrView expr, bool fatal,
-                              MsgFn &&msg_fn) {
+[[nodiscard]] bool check_near(const L &lhs, const R &rhs, const Eps &eps, SourceLocation loc, StrView expr, bool fatal, MsgFn &&msg_fn) {
     const f64 a = static_cast<f64>(lhs);
     const f64 b = static_cast<f64>(rhs);
     const f64 tol = static_cast<f64>(eps);
@@ -459,12 +477,18 @@ template <class L, class R, class Eps, class MsgFn>
     loia::format_to(expanded, "|{} - {}| = {} > {}", a, b, diff, tol);
     StrBuf msg;
     msg_fn(msg);
-    record_failure(file, line, expr, expanded.view(), msg.view(), fatal);
+    record_failure(loc, expr, expanded.view(), msg.view(), fatal);
     return false;
 }
 
+template <class L, class R, class Eps, class MsgFn>
+[[nodiscard]] bool check_near(const L &lhs, const R &rhs, const Eps &eps, const char *file, i32 line, StrView expr, bool fatal,
+                              MsgFn &&msg_fn) {
+    return check_near(lhs, rhs, eps, legacy_location(file, line), expr, fatal, loia::forward<MsgFn>(msg_fn));
+}
+
 template <class T, class MsgFn>
-[[nodiscard]] bool check_ok(const T &val, const char *file, i32 line, StrView expr, bool fatal, MsgFn &&msg_fn) {
+[[nodiscard]] bool check_ok(const T &val, SourceLocation loc, StrView expr, bool fatal, MsgFn &&msg_fn) {
     if (val.has_value()) [[likely]] {
         record_pass();
         return true;
@@ -473,12 +497,17 @@ template <class T, class MsgFn>
     format_value(expanded, val);
     StrBuf msg;
     msg_fn(msg);
-    record_failure(file, line, expr, expanded.view(), msg.view(), fatal);
+    record_failure(loc, expr, expanded.view(), msg.view(), fatal);
     return false;
 }
 
 template <class T, class MsgFn>
-[[nodiscard]] bool check_err(const T &val, const char *file, i32 line, StrView expr, bool fatal, MsgFn &&msg_fn) {
+[[nodiscard]] bool check_ok(const T &val, const char *file, i32 line, StrView expr, bool fatal, MsgFn &&msg_fn) {
+    return check_ok(val, legacy_location(file, line), expr, fatal, loia::forward<MsgFn>(msg_fn));
+}
+
+template <class T, class MsgFn>
+[[nodiscard]] bool check_err(const T &val, SourceLocation loc, StrView expr, bool fatal, MsgFn &&msg_fn) {
     if (!val.has_value()) [[likely]] {
         record_pass();
         return true;
@@ -487,11 +516,55 @@ template <class T, class MsgFn>
     format_value(expanded, val);
     StrBuf msg;
     msg_fn(msg);
-    record_failure(file, line, expr, expanded.view(), msg.view(), fatal);
+    record_failure(loc, expr, expanded.view(), msg.view(), fatal);
     return false;
 }
 
+template <class T, class MsgFn>
+[[nodiscard]] bool check_err(const T &val, const char *file, i32 line, StrView expr, bool fatal, MsgFn &&msg_fn) {
+    return check_err(val, legacy_location(file, line), expr, fatal, loia::forward<MsgFn>(msg_fn));
+}
+
 } // namespace macro_rt
+
+// Intrusive stack nodes stay in the helper's own frame. Diagnostics copy the
+// names while the guard is alive, only if an assertion fails.
+class CallSiteGuard {
+public:
+    explicit CallSiteGuard(SourceLocation loc) noexcept;
+    ~CallSiteGuard() noexcept;
+    CallSiteGuard(const CallSiteGuard &) = delete;
+    CallSiteGuard &operator=(const CallSiteGuard &) = delete;
+
+private:
+    SourceLocation loc_;
+    CallSiteGuard *prev_ = nullptr;
+
+    friend void macro_rt::record_failure(SourceLocation, StrView, StrView, StrView, bool) noexcept;
+};
+
+[[nodiscard]] inline CallSiteGuard call_site(SourceLocation loc = SourceLocation::current()) noexcept { return CallSiteGuard(loc); }
+
+inline bool expect(bool cond, StrView msg = {}, SourceLocation loc = SourceLocation::current()) noexcept {
+    if (cond) [[likely]] {
+        macro_rt::record_pass();
+        return true;
+    }
+    macro_rt::record_failure(loc, "expect", "false", msg, false);
+    return false;
+}
+
+template <class A, class B>
+bool expect_eq(const A &lhs, const B &rhs, StrView msg = {}, SourceLocation loc = SourceLocation::current()) {
+    return macro_rt::BinaryExpr<A, B>{lhs, rhs, "==", macro_rt::safe_eq(lhs, rhs)}.check(loc, "expect_eq", false,
+                                                                                         [msg](StrBuf &out) { out.append(msg); });
+}
+
+inline void fail(StrView msg = {}, SourceLocation loc = SourceLocation::current()) noexcept {
+    macro_rt::record_failure(loc, "FAIL", {}, msg, true);
+}
+
+inline void skip(StrView reason = {}, SourceLocation loc = SourceLocation::current()) noexcept { macro_rt::record_skip(loc, reason); }
 
 namespace detail {
 
