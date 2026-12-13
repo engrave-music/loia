@@ -44,7 +44,7 @@ See [docs/contracts.md](docs/contracts.md) for value, comparison, hashing, reloc
 
 ## Building and Testing
 
-Requires Bazel 9 (`9.3.2`, e.g. via `bazelisk`). The C++23 toolchain (`xclang` 23.1.6.1, Itanium ABI on both `x86_64-w64-mingw32` and `x86_64-unknown-linux-gnu`) is fetched hermetically by Bazel.
+Requires Bazel 9 (`9.3.2`, e.g. via `bazelisk`). The C++23 toolchain (`xclang` 23.1.7.1, Itanium ABI on both `x86_64-w64-mingw32` and `x86_64-unknown-linux-gnu`) is fetched hermetically by Bazel.
 
 ```sh
 # Build all modules and tests
