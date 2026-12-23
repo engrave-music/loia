@@ -16,7 +16,23 @@ static_assert(sizeof(InplaceVec<u8, 255>) == 256);
 static_assert(sizeof(InplaceVec<u8, 256>) == 258);
 static_assert(sizeof(InplaceVec<u8, 65536>) == 65540);
 static_assert(sizeof(InplaceVec<u8, 4, u32>) == 8);
-static_assert(!is_trivially_copyable_v<InplaceVec<int, 8>>);
+static_assert(is_trivially_copyable_v<InplaceVec<u8, 0>>);
+static_assert(is_trivially_copyable_v<InplaceVec<u8, 64, u32>>);
+static_assert(!is_trivially_copyable_v<InplaceVec<u8, 65>>);
+static_assert(is_trivially_copyable_v<InplaceVec<u32, 16>>);
+static_assert(!is_trivially_copyable_v<InplaceVec<u32, 17>>);
+static_assert(!is_trivially_copyable_v<InplaceVec<u32, 4, u8, InplaceVecCopy::Active>>);
+static_assert(SameAs<TrivialInplaceVec<u32, 17, u16>, InplaceVec<u32, 17, u16, InplaceVecCopy::Trivial>>);
+
+struct Nontrivial {
+    ~Nontrivial() noexcept {}
+};
+
+template <class T>
+concept CanSnapshot = requires { typename TrivialInplaceVec<T, 1>; };
+
+static_assert(!CanSnapshot<Nontrivial>);
+static_assert(!is_trivially_copyable_v<InplaceVec<Nontrivial, 1>>);
 static_assert(TriviallyRelocatable<InplaceVec<int, 8>>);
 static_assert(noexcept(declval<InplaceVec<int, 2> &>().try_emplace_back(3)));
 
@@ -57,13 +73,23 @@ struct Action {
 };
 
 using Menu = InplaceVec<Action, 512>;
-using Snapshot = InplaceVec<Action, 512, u16, InplaceVecCopy::Trivial>;
+using Snapshot = TrivialInplaceVec<Action, 512>;
+static_assert(SameAs<Snapshot, InplaceVec<Action, 512, u16, InplaceVecCopy::Trivial>>);
 static_assert(is_trivially_copyable_v<Snapshot>);
 static_assert(sizeof(Snapshot) == sizeof(Menu));
 static_assert(!is_trivially_copyable_v<Menu>);
 static_assert(sizeof(Menu) == 512 * sizeof(Action) + alignof(Action));
 static_assert(SameAs<decltype(declval<const Menu &>().as_span()), Span<const Action>>);
 static_assert(SameAs<decltype(declval<const Menu &>().get(0)), Optional<const Action &>>);
+
+TEST("InplaceVec/ExplicitActiveMoveEmptiesSmallSource") {
+    InplaceVec<u32, 4, u8, InplaceVecCopy::Active> src;
+    src.push_back(42);
+    auto dst = move(src);
+    CHECK(src.empty());
+    REQUIRE(dst.size() == 1);
+    CHECK(dst.front() == 42);
+}
 
 TEST("InplaceVec/ActiveCopiesLeaveSpareStorageUntouched") {
     InplaceVec<u8, 512> src, dst;

@@ -867,17 +867,20 @@ struct InplaceStorage<T, 0> {
 
 } // namespace detail
 
-enum class InplaceVecCopy : u8 { Active, Trivial };
+enum class InplaceVecCopy : u8 { Active, Trivial, Auto };
 
-template <SingleObjectType T, usize N, class SizeT = detail::InplaceSize<N>, InplaceVecCopy Copy = InplaceVecCopy::Active>
+template <SingleObjectType T, usize N, class SizeT = detail::InplaceSize<N>, InplaceVecCopy Copy = InplaceVecCopy::Auto>
     requires(SameAs<T, remove_cv_t<T>> && UnsignedIntegral<SizeT> && SameAs<SizeT, remove_cv_t<SizeT>> && !SameAs<SizeT, bool> &&
              N <= Limits<SizeT>::max() &&
-             (Copy == InplaceVecCopy::Active || (Copy == InplaceVecCopy::Trivial && is_trivially_copyable_v<T>) ))
+             (Copy == InplaceVecCopy::Auto || Copy == InplaceVecCopy::Active ||
+              (Copy == InplaceVecCopy::Trivial && is_trivially_copyable_v<T>) ))
 class InplaceVec {
     static_assert(NothrowRelocatable<T>, "loia::InplaceVec requires nothrow-movable, nothrow-destructible element types");
     static_assert(N <= Limits<usize>::max() / sizeof(T));
 
-    static constexpr bool trivial = Copy == InplaceVecCopy::Trivial;
+    // Only the element storage counts toward the automatic threshold.
+    static constexpr bool trivial =
+        Copy == InplaceVecCopy::Trivial || (Copy == InplaceVecCopy::Auto && is_trivially_copyable_v<T> && N <= 64 / sizeof(T));
     [[no_unique_address]] detail::InplaceStorage<T, N> storage_;
     SizeT size_ = 0;
 
@@ -1064,6 +1067,9 @@ private:
         size_ = loia::exchange(other.size_, SizeT{0});
     }
 };
+
+template <SingleObjectType T, usize N, class SizeT = detail::InplaceSize<N>>
+using TrivialInplaceVec = InplaceVec<T, N, SizeT, InplaceVecCopy::Trivial>;
 
 template <class T, usize N, class SizeT, InplaceVecCopy Copy>
 struct IsTriviallyRelocatable<InplaceVec<T, N, SizeT, Copy>> : bool_constant<is_trivially_relocatable_v<T>> {};
