@@ -551,6 +551,7 @@ cc_module_test(
         "tests/fn_algo_test.cpp",
         "tests/fs_path_test.cpp",
         "tests/hash_map_test.cpp",
+        "tests/inplace_vec_test.cpp",
         "tests/json_reflect_test.cpp",
         "tests/json_test.cpp",
         "tests/json_v052_test.cpp",

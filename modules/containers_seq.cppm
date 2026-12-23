@@ -821,6 +821,245 @@ struct IsTriviallyRelocatable<Vec<T>> : true_type {};
 
 export namespace loia {
 
+namespace detail {
+
+template <usize N>
+using InplaceSize = conditional_t<(N <= Limits<u8>::max()), u8,
+                                  conditional_t<(N <= Limits<u16>::max()), u16, conditional_t<(N <= Limits<u32>::max()), u32, usize>>>;
+
+template <class T, usize N>
+struct InplaceStorage {
+    alignas(T) unsigned char bytes[sizeof(T) * N];
+
+    T *data() noexcept { return reinterpret_cast<T *>(bytes); }
+
+    const T *data() const noexcept { return reinterpret_cast<const T *>(bytes); }
+};
+
+// C++23 constant evaluation cannot cast byte storage to T*. A union gives
+// scalar arrays representation copies even when the tail is uninitialized.
+template <class T, usize N>
+    requires(N > 0 && is_scalar_v<T>)
+struct InplaceStorage<T, N> {
+    union {
+        T items[N];
+    };
+
+    constexpr InplaceStorage() noexcept {
+        // Assignment starts the array lifetime without clearing all N slots.
+        items[0] = T{};
+        if consteval {
+            for (usize i = 1; i < N; ++i) items[i] = T{};
+        }
+    }
+
+    constexpr T *data() noexcept { return items; }
+
+    constexpr const T *data() const noexcept { return items; }
+};
+
+template <class T>
+struct InplaceStorage<T, 0> {
+    constexpr T *data() noexcept { return nullptr; }
+
+    constexpr const T *data() const noexcept { return nullptr; }
+};
+
+} // namespace detail
+
+template <SingleObjectType T, usize N, class SizeT = detail::InplaceSize<N>>
+    requires(SameAs<T, remove_cv_t<T>> && UnsignedIntegral<SizeT> && SameAs<SizeT, remove_cv_t<SizeT>> && !SameAs<SizeT, bool> &&
+             N <= Limits<SizeT>::max())
+class InplaceVec {
+    static_assert(NothrowRelocatable<T>, "loia::InplaceVec requires nothrow-movable, nothrow-destructible element types");
+    static_assert(N <= Limits<usize>::max() / sizeof(T));
+
+    static constexpr bool trivial = is_trivially_copyable_v<T>;
+    [[no_unique_address]] detail::InplaceStorage<T, N> storage_;
+    SizeT size_ = 0;
+
+public:
+    using value_type = T;
+    using size_type = usize;
+    using difference_type = isize;
+    using reference = T &;
+    using const_reference = const T &;
+    using pointer = T *;
+    using const_pointer = const T *;
+    using iterator = T *;
+    using const_iterator = const T *;
+
+    constexpr InplaceVec() noexcept {}
+
+    constexpr InplaceVec(const InplaceVec &)
+        requires(trivial && is_copy_constructible_v<T>)
+    = default;
+
+    InplaceVec(const InplaceVec &other) noexcept(is_nothrow_copy_constructible_v<T>)
+        requires(!trivial && is_copy_constructible_v<T>)
+        : InplaceVec() {
+        // Delegation ensures the constructed prefix is destroyed if a copy throws.
+        for (const T &value : other) emplace_back(value);
+    }
+
+    constexpr InplaceVec(InplaceVec &&) noexcept
+        requires(trivial)
+    = default;
+
+    InplaceVec(InplaceVec &&other) noexcept
+        requires(!trivial)
+    {
+        move_from(other);
+    }
+
+    constexpr InplaceVec &operator=(const InplaceVec &)
+        requires(trivial && is_copy_constructible_v<T>)
+    = default;
+
+    InplaceVec &operator=(const InplaceVec &other) noexcept(is_nothrow_copy_constructible_v<T>)
+        requires(!trivial && is_copy_constructible_v<T>)
+    {
+        if (this != &other) {
+            InplaceVec staged(other);
+            clear();
+            move_from(staged);
+        }
+        return *this;
+    }
+
+    constexpr InplaceVec &operator=(InplaceVec &&) noexcept
+        requires(trivial)
+    = default;
+
+    InplaceVec &operator=(InplaceVec &&other) noexcept
+        requires(!trivial)
+    {
+        if (this != &other) {
+            // An element of *this may own the source vector.
+            InplaceVec staged(loia::move(other));
+            clear();
+            move_from(staged);
+        }
+        return *this;
+    }
+
+    constexpr ~InplaceVec()
+        requires(is_trivially_destructible_v<T>)
+    = default;
+
+    ~InplaceVec() noexcept
+        requires(!is_trivially_destructible_v<T>)
+    {
+        clear();
+    }
+
+    [[nodiscard]] static constexpr usize capacity() noexcept { return N; }
+
+    [[nodiscard]] static constexpr usize max_size() noexcept { return N; }
+
+    [[nodiscard]] constexpr usize size() const noexcept { return size_; }
+
+    [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
+
+    [[nodiscard]] constexpr bool full() const noexcept { return size_ == N; }
+
+    [[nodiscard]] constexpr T *data() noexcept [[clang::lifetimebound]] { return storage_.data(); }
+
+    [[nodiscard]] constexpr const T *data() const noexcept [[clang::lifetimebound]] { return storage_.data(); }
+
+    [[nodiscard]] constexpr T *begin() noexcept [[clang::lifetimebound]] { return data(); }
+
+    [[nodiscard]] constexpr const T *begin() const noexcept [[clang::lifetimebound]] { return data(); }
+
+    [[nodiscard]] constexpr T *end() noexcept [[clang::lifetimebound]] { return data() + size(); }
+
+    [[nodiscard]] constexpr const T *end() const noexcept [[clang::lifetimebound]] { return data() + size(); }
+
+    [[nodiscard]] constexpr const T *cbegin() const noexcept [[clang::lifetimebound]] { return begin(); }
+
+    [[nodiscard]] constexpr const T *cend() const noexcept [[clang::lifetimebound]] { return end(); }
+
+    [[nodiscard]] constexpr Span<T> as_span() noexcept [[clang::lifetimebound]] { return {data(), size()}; }
+
+    [[nodiscard]] constexpr Span<const T> as_span() const noexcept [[clang::lifetimebound]] { return {data(), size()}; }
+
+    [[nodiscard]] constexpr auto &operator[](this auto &self, usize i) noexcept {
+        detail::debug_assert(i < self.size());
+        return self.data()[i];
+    }
+
+    [[nodiscard]] constexpr auto &front(this auto &self) noexcept { return self[0]; }
+
+    [[nodiscard]] constexpr auto &back(this auto &self) noexcept { return self[self.size() - 1]; }
+
+    [[nodiscard]] constexpr auto get(this auto &self, usize i) noexcept -> Optional<decltype(self[i])> {
+        if (i >= self.size()) return nullopt;
+        return self[i];
+    }
+
+    template <class... Args>
+        requires(is_constructible_v<T, Args &&...>)
+    [[nodiscard]] constexpr T *try_emplace_back(Args &&...args) noexcept(is_nothrow_constructible_v<T, Args &&...>)
+        [[clang::lifetimebound]] {
+        if (full()) return nullptr;
+        T *slot = loia::construct_at(data() + size(), loia::forward<Args>(args)...);
+        ++size_;
+        return slot;
+    }
+
+    template <class... Args>
+        requires(is_constructible_v<T, Args &&...>)
+    constexpr T &emplace_back(Args &&...args) noexcept(is_nothrow_constructible_v<T, Args &&...>) [[clang::lifetimebound]] {
+        T *slot = try_emplace_back(loia::forward<Args>(args)...);
+        if (!slot) loia::panic("InplaceVec capacity exceeded");
+        return *slot;
+    }
+
+    [[nodiscard]] constexpr T *try_push_back(const T &value) noexcept(is_nothrow_copy_constructible_v<T>)
+        [[clang::lifetimebound]] requires(is_copy_constructible_v<T>) { return try_emplace_back(value); }
+    [[nodiscard]] constexpr T *try_push_back(T &&value) noexcept [[clang::lifetimebound]] {
+        return try_emplace_back(loia::move(value));
+    }
+
+    constexpr void push_back(const T &value) noexcept(is_nothrow_copy_constructible_v<T>)
+        requires(is_copy_constructible_v<T>)
+    {
+        emplace_back(value);
+    }
+
+    constexpr void push_back(T &&value) noexcept { emplace_back(loia::move(value)); }
+
+    constexpr void pop_back() noexcept {
+        detail::debug_assert(!empty());
+        loia::destroy_at(data() + --size_);
+    }
+
+    constexpr void swap_remove(usize i) noexcept {
+        detail::debug_assert(i < size());
+        const usize last = --size_;
+        loia::destroy_at(data() + i);
+        if (i != last) loia::relocate_at(data() + last, data() + i);
+    }
+
+    constexpr void clear() noexcept {
+        loia::destroy_n(data(), size());
+        size_ = 0;
+    }
+
+private:
+    void move_from(InplaceVec &other) noexcept {
+        loia::relocate_n(other.data(), other.size(), data());
+        size_ = loia::exchange(other.size_, SizeT{0});
+    }
+};
+
+template <class T, usize N, class SizeT>
+struct IsTriviallyRelocatable<InplaceVec<T, N, SizeT>> : bool_constant<is_trivially_relocatable_v<T>> {};
+
+} // namespace loia
+
+export namespace loia {
+
 template <class T, usize N>
     requires(N > 0)
 struct SmallVec {

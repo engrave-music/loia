@@ -24,7 +24,7 @@ See [docs/contracts.md](docs/contracts.md) for value, comparison, hashing, reloc
 | `loia.text` (`//:text`) | 24-byte SSO `String`, RFC 3629 `utf8`, zero-STL `charconv` (Eisel-Lemire + exact decimal + Zmij shortest floats), and `consteval`-checked `fmt` (`StrBuf`, `FormatString`, `format`, `format_to`, `Formatter<T>`). |
 | `loia.algo.seq` (`//:algo_seq`) | `Less`, `min`/`max`/`minmax`/`clamp`, `gcd`/`lcm`, and sequence algorithms (`find*`, `contains`, `any_of`/`all_of`/`none_of`, `count*`, `lower_bound`/`upper_bound`, `equal`, `copy`, `fill`, `reverse`, `rotate`, `lexicographical_compare`, `insertion_sort`, `sort`, `stable_sort`, `unique`, `min_element`/`max_element`/`minmax_element`, `remove*`, `accumulate`, `merge`, `set_difference`). Depends on `loia.core` and `loia.alloc` (`stable_sort` can allocate temporary storage when the caller supplies no buffer). |
 | `loia.random` (`//:random`) | `SplitMix64`, `Xoshiro256`, and `os_random_bytes`. Depends on `loia.core` and privately `//:win32_internal`. |
-| `loia.containers` (`//:containers`) | Re-exports `loia.containers.seq` (`//:containers_seq`: `Vec`, `SmallVec`, `Ring`, `AlignedArray`/`AlignedVec`, also re-exports `loia.algo.seq` and `loia.random` to preserve existing imports), `loia.containers.tree` (`//:containers_tree`: `FlatSet`/`FlatMap`, `BTree*`), and `loia.containers.hash` (`//:containers_hash`: `Hash`, `HashMap`/`HashSet`, `SegmentedHashMap`/`SegmentedHashSet`). |
+| `loia.containers` (`//:containers`) | Re-exports `loia.containers.seq` (`//:containers_seq`: `Vec`, `SmallVec`, `InplaceVec`, `Ring`, `AlignedArray`/`AlignedVec`, also re-exports `loia.algo.seq` and `loia.random` to preserve existing imports), `loia.containers.tree` (`//:containers_tree`: `FlatSet`/`FlatMap`, `BTree*`), and `loia.containers.hash` (`//:containers_hash`: `Hash`, `HashMap`/`HashSet`, `SegmentedHashMap`/`SegmentedHashSet`). |
 | `loia.json_meta` (`//:json_meta`) | Lightweight JSON customization & metadata module (`JsonMeta<T>`, `JsonEnum<E>`, `JsonCodec<T>`, `JsonRaw`, `JsonNullable<T>`, `JsonKvMap<V>`, `JsonCase`, `JsonNullPolicy`, `JsonKindMask`, `json_fields`/`json_field`, and field modifiers) without pulling in `loia.json` or `loia.reflect`. |
 | `loia.json` (`//:json`) | Re-exports `loia.json_meta`; provides strict RFC 8259 streaming `JsonReader`/`JsonWriter`, 32-byte `Json` DOM, `JsonRef`, `JsonArray`, `JsonObject`, `parse_json`, `dump_json`, `format_json_error`, and `json_equal`. |
 | `loia.xml` (`//:xml`) | Opt-in zero-STL port of `pugixml 1.15` core DOM, in-situ parser, encoding transcoding (UTF-8/16/32/Latin-1), and serializer (`XmlDocument`, `XmlNode`, `XmlAttribute`, `XmlText`, `XmlWriter`, `XmlError`, `parse_xml`, `parse_xml_in_place`, `dump_xml`, `format_xml_error`). Routes all allocations through `loia.alloc`. |
@@ -112,6 +112,29 @@ In `loia.random`, `loia::SplitMix64{}` default-constructs with a zero seed. `Spl
 Sorting and sequence algorithms in `loia.algo.seq` (`//:algo_seq`, e.g. `loia::sort`, `stable_sort`, `lower_bound`, `upper_bound`) and ordered or hash containers (`Flat*`, `BTree*`, `Hash*`) require `noexcept` comparators, hashers, and equality predicates, for example `[](const T &a, const T &b) noexcept { return a.key < b.key; }`. See [docs/contracts.md](docs/contracts.md) for the full contract and diagnostics cookbook.
 
 `loia::process::exit(i32)` in `loia.sys` exits with normal C `exit` semantics, running registered `atexit` handlers and flushing stdio streams without destroying automatic objects on the stack. For whole-file I/O, `loia.sys` provides `loia::fs::read_file_string(path, max_bytes)` alongside `read_file_bytes`, `write_file_string`, `write_file_bytes`, and `write_file_atomic`.
+
+## InplaceVec
+
+`loia::InplaceVec<T, N, SizeT>` in `loia.containers.seq` (re-exported by `loia.containers` and `loia`) is an inline fixed-capacity vector with no pointer or heap overhead. Unused elements are not default-constructed, and `N = 0` is supported. `SizeT` defaults to the smallest of `u8`, `u16`, `u32`, or `usize` able to hold `N`. An explicit `SizeT` must be an unqualified unsigned integer type excluding `bool` that can hold `N`, while `size()` always returns `usize`.
+
+Elements must satisfy `NothrowRelocatable<T>`. Move-only elements are supported, and `InplaceVec` preserves trivial copyability for trivially copyable elements. It makes no promise about unused storage bytes or pointer members of `T`, and trivial moves may leave the moved-from source unchanged.
+
+`try_emplace_back` and `try_push_back` return `T *` on success or `nullptr` when full without consuming arguments, and throwing element construction can propagate. `emplace_back` returns `T &`, `push_back` returns `void`, and both panic when full. Other operations include `swap_remove` (which replaces the removed slot with the last element and changes order), `pop_back`, `clear`, `as_span`, `get`, and iterators.
+
+Use `InplaceVec<T, N, SizeT>` when the maximum element count is fixed and you want compact inline storage without heap fallback or pointer metadata. Use `SmallVec<T, N>` (`N > 0`) when the vector may grow past `N` by spilling to `loia.alloc`.
+
+```cpp
+import loia.containers.seq;
+
+loia::InplaceVec<int, 4> buf;
+buf.push_back(10);
+int &second = buf.emplace_back(20);
+if (int *p = buf.try_push_back(30)) {
+    *p += second;
+}
+buf.swap_remove(0);
+auto view = buf.as_span();
+```
 
 ## Building and Testing
 

@@ -1371,6 +1371,33 @@ static_assert(noexcept(loia::declval<loia::SmallVec<SelfRef, 4> &>().try_reserve
 static_assert(noexcept(loia::declval<loia::SmallVec<ThrowCopyNothrowMove, 4> &>().try_reserve(10)));
 static_assert(noexcept(loia::declval<loia::SmallVec<ThrowCopyNothrowMove, 4> &>().try_reserve_exact(10)));
 
+TEST("InplaceVec/ThrowingCopyAndEmplace", loia::test::Serial) {
+    using Item = ThrowCopyNothrowMove;
+    Item::reset();
+    {
+        loia::InplaceVec<Item, 3> src;
+        src.emplace_back(1);
+        src.emplace_back(2);
+        loia::InplaceVec<Item, 3> dst;
+        dst.emplace_back(9);
+        Item::copy_countdown = 1;
+        CHECK_THROWS(dst = src, ThrowErr);
+        CHECK(Item::live == 3);
+        CHECK(dst.size() == 1);
+        CHECK(dst.front().value == 9);
+        Item::default_countdown = 0;
+        CHECK_THROWS(loia::ignore = src.try_emplace_back(), ThrowErr);
+        CHECK(src.size() == 2);
+        CHECK(Item::live == 3);
+        Item::copy_countdown = -1;
+        dst = src;
+        CHECK(dst.size() == 2);
+        CHECK(dst.back().value == 2);
+    }
+    CHECK(Item::live == 0);
+    Item::reset();
+}
+
 TEST("VecExceptionSafetyTest/ConstructorsGrowthAndMiddleInsert", loia::test::Serial) {
     // 1. Default ctor (usize) throwing mid-way.
     ThrowCopyNothrowMove::reset(-1, 3);

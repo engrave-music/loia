@@ -100,6 +100,7 @@ Forbidding throwing destructors and throwing move operations eliminates `valuele
 | `Arc<T>`, `Weak<T>` | `is_nothrow_destructible_v<T>` | Destroy/release & factory paths | Yes (`Arc<Incomplete>`, `Weak<Incomplete>`) |
 | `Vec<T>`, `Ring<T>` | `NothrowRelocatable<T>` | `~Vec()` / `~Ring()` | Declarations (`Vec<I> *`, `Vec<I> f();`) only; by-value `Vec<I>` fails copyability constraint evaluation |
 | `SmallVec<T, N>` | `NothrowRelocatable<T>` | Class scope | No (inline buffer requires complete `T`) |
+| `InplaceVec<T, N, SizeT>` | `NothrowRelocatable<T>` | Class scope | No (inline storage and element contract require complete `T`) |
 | `FlatSet<K, Compare>`, `FlatMap<K, V, Compare>` | `NothrowMoveOrImmovable<Compare>`, `NothrowBinaryPredicate<const Compare, const K &>` (+ `Vec` element check) | `~FlatSet()` / `~FlatMap()` | Declarations only; by-value `FlatSet<I>` / `FlatMap<K, I>` fails copyability constraint evaluation |
 | `BTreeMap`, `BTreeSet`, `BTreeMultiMap`, `BTreeMultiSet` | `NothrowRelocatable<value_type>`, `NothrowMoveOrImmovable<key_compare>`, `NothrowBinaryPredicate<const key_compare, const key_type &>` | Class scope (`BTree`) | Declarations only (node sizing and copyability constraints require complete `value_type` on instantiation) |
 | `HashMap`, `HashSet` (`DenseHashCore`) | `NothrowRelocatable<ValueType>`, `NothrowMoveOrImmovable<H/Eq>`, `NothrowHasher`, `NothrowBinaryPredicate` | `~DenseHashCore()` | Declarations only; by-value `HashMap<K, I>` fails copyability constraint evaluation |
@@ -175,7 +176,7 @@ A type qualifies if any of the following hold:
 2. **Inheritance-safe intrusive opt-in**: `using trivially_relocatable_self = MyType;` inside `MyType` (automatically ignored by derived classes where `trivially_relocatable_self` does not match `Derived`).
 3. **Trivially copyable**: `__is_trivially_copyable(T) && is_move_constructible_v<T> && is_destructible_v<T>`.
 4. **Plain aggregates**: Base-free aggregates without reference members whose fields are all `TriviallyRelocatable` (detected automatically via Clang structured-binding packs).
-5. **Container propagation**: `Pair`, `Tuple`, `Array`, `Optional`, `Expected`, `Variant`, `ErrorSet`, `Vec`, `SmallVec`, `Ring`, `String`, `Box`, `Arc`, `Weak`, `BTree*`, `Flat*`, `Hash*`, and `SegmentedHash*` propagate relocatability from their elements/functors (`Vec`, `String`, `Box`, `Arc`, `Weak` are unconditionally `TriviallyRelocatable`).
+5. **Container propagation**: `Pair`, `Tuple`, `Array`, `Optional`, `Expected`, `Variant`, `ErrorSet`, `Vec`, `SmallVec`, `InplaceVec`, `Ring`, `String`, `Box`, `Arc`, `Weak`, `BTree*`, `Flat*`, `Hash*`, and `SegmentedHash*` propagate relocatability from their elements/functors (`Vec`, `String`, `Box`, `Arc`, `Weak` are unconditionally `TriviallyRelocatable`).
 
 **Invariant**: A `TriviallyRelocatable` type must never store pointers into its own inline buffer (self-referential SSO/SBO types must not opt in).
 
@@ -191,8 +192,19 @@ A type qualifies if any of the following hold:
   - Recursive definitions through indirection:
     - `struct Node { loia::Vec<loia::Box<Node>> children; bool operator==(const Node &) const noexcept = default; };`
 - **Does not work with incomplete `I` by value**:
-  - Instantiating `Vec<I>`, `Ring<I>`, `SmallVec<I, N>`, `FlatSet<I>`, `FlatMap<K, I>`, `BTreeMap<K, I>`, `HashMap<K, I>`, `SegmentedHashMap<K, I>`, `Optional<I>`, `Expected<I, E>`, or `Variant<I, ...>` as by-value members while `I` is incomplete (`Vec`/`Ring`/`Flat*`/`BTree*`/`Hash*` evaluate copyability constraints such as `Vec(const Vec &) requires(is_copy_constructible_v<T>)` at class instantiation). Break the cycle with `Box<I>` or `Arc<I>`.
+  - Instantiating `Vec<I>`, `Ring<I>`, `SmallVec<I, N>`, `InplaceVec<I, N, SizeT>`, `FlatSet<I>`, `FlatMap<K, I>`, `BTreeMap<K, I>`, `HashMap<K, I>`, `SegmentedHashMap<K, I>`, `Optional<I>`, `Expected<I, E>`, or `Variant<I, ...>` as by-value members while `I` is incomplete (`Vec`/`Ring`/`Flat*`/`BTree*`/`Hash*` evaluate copyability constraints such as `Vec(const Vec &) requires(is_copy_constructible_v<T>)` at class instantiation). Break the cycle with `Box<I>` or `Arc<I>`.
 - **Concept memoization pitfall**: Never evaluate `NothrowEqComparable<Node>` or `NothrowRelocatable<Node>` while `Node` is still incomplete (for example, do not place `static_assert(NothrowEqComparable<Node>)` inside `Node`'s own body, and spell `noexcept` explicitly on `Node::operator==` so `= default` does not probe `Box<Node>::operator==` mid-definition).
+
+---
+
+## InplaceVec Contract
+
+`loia::InplaceVec<T, N, SizeT>` in `loia.containers.seq` provides fixed-capacity inline storage with no pointer or heap overhead. Unlike `SmallVec<T, N>`, it never spills to `loia.alloc`, omits pointer and capacity fields, and supports `N = 0`.
+
+- **Length type and inline storage.** `SizeT` defaults to the smallest of `u8`, `u16`, `u32`, or `usize` able to hold `N`. An explicit `SizeT` must be an unqualified unsigned integer type excluding `bool` that fits `N`. `size()` always returns `usize`, and unused element slots are not default-constructed.
+- **Element contract and trivial copyability.** Elements must satisfy `NothrowRelocatable<T>`, and move-only types are supported. `InplaceVec<T, N, SizeT>` stays trivially copyable when `T` is trivially copyable. It makes no promise about unused bytes or pointer members of `T`, and trivial moves may leave the source unchanged.
+- **Insertion and overflow.** `try_emplace_back` and `try_push_back` return `T *` on success or `nullptr` when full without consuming their arguments, and throwing element construction can propagate without corrupting the container. `emplace_back` returns `T &`, `push_back` returns `void`, and both panic when full.
+- **Removal and access.** `swap_remove` replaces the removed slot with the last element and changes order. `pop_back`, `clear`, `as_span`, `get`, and iterators operate directly on the inline elements.
 
 ---
 

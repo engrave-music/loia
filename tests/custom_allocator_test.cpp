@@ -16,6 +16,15 @@ int main() {
     loia_custom_alloc_reset();
 
     {
+        loia::InplaceVec<int, 4> values;
+        for (int i = 0; i < 4; ++i) values.emplace_back(i);
+        if (values.try_push_back(5)) return 101;
+        values.swap_remove(1);
+        if (values[1] != 3) return 102;
+    }
+    if (loia_custom_alloc_count() || loia_custom_realloc_count() || loia_custom_free_count()) return 103;
+
+    {
         loia::Vec<loia::u64> vec;
         for (loia::u64 i = 0; i < 64; ++i) {
             vec.push_back(i * 3u + 1u);
