@@ -44,6 +44,14 @@ Use `std::weak_ordering` or `std::partial_ordering` when member types have weake
 
 ---
 
+## Module Boundaries and Re-Exports
+
+- **`loia.algo.seq` (`//:algo_seq`)** owns `Less`, `min`/`max`/`minmax`/`clamp`, `gcd`/`lcm`, and the sequence algorithms previously defined in `loia.containers.seq`. It depends on `loia.core` and `loia.alloc` (`stable_sort` can allocate temporary storage when the caller supplies no buffer).
+- **`loia.random` (`//:random`)** owns `SplitMix64`, `Xoshiro256`, and `os_random_bytes`. It depends on `loia.core` and uses `//:win32_internal` privately.
+The sequence module `loia.containers.seq` re-exports both modules for compatibility. This also preserves access through `loia.containers` and `loia`. When using the new modules directly, import `loia.core` explicitly for core types such as `loia::Span` and `loia::u64`.
+
+---
+
 ## Non-Throwing Library and Fatal OOM
 
 `loia` itself never throws C++ exceptions and compiles cleanly with or without `-fno-exceptions`:
@@ -134,7 +142,7 @@ Because proxy return types can have a `noexcept` conversion to `bool` paired wit
 
 - **Vocabulary & container comparisons**: `operator==`, `!=`, `<`, `<=`, `>`, `>=` on `Pair`, `Tuple`, `Optional`, `Expected`, `Variant`, `ErrorSet`, `Box`, `Array`, `Vec`, `SmallVec`, `Ring`, `FlatSet`, `FlatMap`, `BTree*`, `Hash*`, and `SegmentedHash*` are constrained by `NothrowEqComparable` / `NothrowLtComparable` and are unconditionally `noexcept`.
 - **Container lookups & comparator-only mutations**: `find`, `contains`, `count`, `lower_bound`, `upper_bound`, `equal_range`, `at`, `get`, `rehash`, `reserve`, `erase(key/pos/range)`, `BTree::merge`, and rvalue-key `insert` are unconditionally `noexcept` with no comparator/hasher rollback guards.
-- **Algorithms (`loia.containers.seq`)**: `Less`, `min`, `max`, `clamp`, `find`, `find_index`, `contains`, `lower_bound`, `upper_bound`, `equal`, `lexicographical_compare`, `insertion_sort`, `sort`, `stable_sort`, and `unique` require `NothrowEqComparable`, `NothrowLtComparable`, or `NothrowBinaryPredicate` (both operand directions for `Tuple` `<`, `lexicographical_compare`, and sort comparators).
+- **Algorithms (`loia.algo.seq`, re-exported by `loia.containers.seq`, `loia.containers`, and `loia`)**: `Less`, `min`, `max`, `minmax`, `clamp`, `find`, `find_index`, `contains`, `lower_bound`, `upper_bound`, `equal`, `lexicographical_compare`, `insertion_sort`, `sort`, `stable_sort`, `unique`, `min_element`, `max_element`, `minmax_element`, `count`, `remove`, `merge`, and `set_difference` require `NothrowEqComparable`, `NothrowLtComparable`, or `NothrowBinaryPredicate` (both operand directions for `Tuple` `<`, `lexicographical_compare`, and sort comparators).
 - **Lambdas & function pointers**:
   - Mark every comparator, equality, and hash lambda `noexcept`:
     ```cpp
