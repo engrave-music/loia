@@ -953,6 +953,49 @@ struct RawLayout<Optional<T>> {
 
 } // namespace loia
 
+// === checked arithmetic ===
+export namespace loia {
+
+namespace detail {
+
+template <class T>
+concept CheckedInteger = Integral<T> && !SameAs<T, bool> && SameAs<T, remove_cv_t<T>>;
+
+template <class R, class A, class B>
+concept CheckedOperands = CheckedInteger<A> && CheckedInteger<B> && (CheckedInteger<R> || (SameAs<R, void> && SameAs<A, B>));
+
+template <class R, class A>
+using CheckedResult = conditional_t<SameAs<R, void>, A, R>;
+
+} // namespace detail
+
+// Deduce only for like operands. An explicit destination never converts either input.
+template <class R = void, class A, class B>
+    requires detail::CheckedOperands<R, A, B>
+[[nodiscard]] constexpr auto checked_add(A a, B b) noexcept -> Optional<detail::CheckedResult<R, A>> {
+    detail::CheckedResult<R, A> result;
+    if (__builtin_add_overflow(a, b, &result)) return nullopt;
+    return result;
+}
+
+template <class R = void, class A, class B>
+    requires detail::CheckedOperands<R, A, B>
+[[nodiscard]] constexpr auto checked_sub(A a, B b) noexcept -> Optional<detail::CheckedResult<R, A>> {
+    detail::CheckedResult<R, A> result;
+    if (__builtin_sub_overflow(a, b, &result)) return nullopt;
+    return result;
+}
+
+template <class R = void, class A, class B>
+    requires detail::CheckedOperands<R, A, B>
+[[nodiscard]] constexpr auto checked_mul(A a, B b) noexcept -> Optional<detail::CheckedResult<R, A>> {
+    detail::CheckedResult<R, A> result;
+    if (__builtin_mul_overflow(a, b, &result)) return nullopt;
+    return result;
+}
+
+} // namespace loia
+
 // === span ===
 export namespace loia {
 

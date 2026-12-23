@@ -4135,8 +4135,52 @@ export namespace loia {
 
 [[nodiscard]] bool os_random_bytes(Span<u8> out) noexcept;
 
+namespace detail {
+
+[[nodiscard]] constexpr u64 mul128(u64 a, u64 b, u64 &hi) noexcept {
+#if defined(__SIZEOF_INT128__)
+    __extension__ using u128 = unsigned __int128;
+    const u128 prod = static_cast<u128>(a) * static_cast<u128>(b);
+    hi = static_cast<u64>(prod >> 64);
+    return static_cast<u64>(prod);
+#else
+    const u64 a_lo = a & 0xFFFFFFFFULL;
+    const u64 a_hi = a >> 32;
+    const u64 b_lo = b & 0xFFFFFFFFULL;
+    const u64 b_hi = b >> 32;
+    const u64 p0 = a_lo * b_lo;
+    const u64 p1 = a_lo * b_hi;
+    const u64 p2 = a_hi * b_lo;
+    const u64 p3 = a_hi * b_hi;
+    const u64 mid = (p0 >> 32) + (p1 & 0xFFFFFFFFULL) + (p2 & 0xFFFFFFFFULL);
+    hi = p3 + (p1 >> 32) + (p2 >> 32) + (mid >> 32);
+    return (p0 & 0xFFFFFFFFULL) | (mid << 32);
+#endif
+}
+
+// Multiply-high rejection sampling on [0, bound). Requires bound > 0.
+template <class Rng>
+[[nodiscard]] constexpr u64 uniform_u64(Rng &rng, u64 bound) noexcept {
+    detail::debug_assert(bound > 0);
+    if (bound <= 1) return 0;
+
+    u64 hi = 0;
+    u64 lo = mul128(rng.next_u64(), bound, hi);
+    if (lo < bound) {
+        const u64 threshold = (u64{0} - bound) % bound;
+        while (lo < threshold) {
+            lo = mul128(rng.next_u64(), bound, hi);
+        }
+    }
+    return hi;
+}
+
+} // namespace detail
+
 struct SplitMix64 {
-    u64 state;
+    u64 state = 0;
+
+    constexpr SplitMix64() noexcept = default;
 
     constexpr explicit SplitMix64(u64 seed) noexcept : state(seed) {}
 
@@ -4148,6 +4192,9 @@ struct SplitMix64 {
     }
 
     [[nodiscard]] constexpr u32 next_u32() noexcept { return static_cast<u32>(next_u64() >> 32); }
+
+    // Requires bound > 0. A bound of one consumes no random draw.
+    [[nodiscard]] constexpr u64 uniform_u64(u64 bound) noexcept { return detail::uniform_u64(*this, bound); }
 };
 
 struct Xoshiro256 {
@@ -4201,21 +4248,8 @@ struct Xoshiro256 {
 
     [[nodiscard]] constexpr f32 next_f32() noexcept { return static_cast<f32>(next_u32() >> 8) * 0x1.0p-24f; }
 
-    // Returns a uniform u64 in the half-open interval [0, bound). Requires bound > 0.
-    [[nodiscard]] constexpr u64 uniform_u64(u64 bound) noexcept {
-        detail::debug_assert(bound > 0);
-        if (bound <= 1) return 0;
-
-        u64 hi = 0;
-        u64 lo = mul128(next_u64(), bound, hi);
-        if (lo < bound) {
-            const u64 threshold = (u64{0} - bound) % bound;
-            while (lo < threshold) {
-                lo = mul128(next_u64(), bound, hi);
-            }
-        }
-        return hi;
-    }
+    // Requires bound > 0. A bound of one consumes no random draw.
+    [[nodiscard]] constexpr u64 uniform_u64(u64 bound) noexcept { return detail::uniform_u64(*this, bound); }
 
     // Returns a uniform i64 in the closed interval [lo, hi]. Requires lo <= hi.
     [[nodiscard]] constexpr i64 uniform_i64(i64 lo, i64 hi) noexcept {
@@ -4276,27 +4310,6 @@ struct Xoshiro256 {
 
 private:
     [[nodiscard]] static constexpr u64 rotl(u64 x, int k) noexcept { return (x << k) | (x >> (64 - k)); }
-
-    [[nodiscard]] static constexpr u64 mul128(u64 a, u64 b, u64 &hi) noexcept {
-#if defined(__SIZEOF_INT128__)
-        __extension__ using u128 = unsigned __int128;
-        const u128 prod = static_cast<u128>(a) * static_cast<u128>(b);
-        hi = static_cast<u64>(prod >> 64);
-        return static_cast<u64>(prod);
-#else
-        const u64 a_lo = a & 0xFFFFFFFFULL;
-        const u64 a_hi = a >> 32;
-        const u64 b_lo = b & 0xFFFFFFFFULL;
-        const u64 b_hi = b >> 32;
-        const u64 p0 = a_lo * b_lo;
-        const u64 p1 = a_lo * b_hi;
-        const u64 p2 = a_hi * b_lo;
-        const u64 p3 = a_hi * b_hi;
-        const u64 mid = (p0 >> 32) + (p1 & 0xFFFFFFFFULL) + (p2 & 0xFFFFFFFFULL);
-        hi = p3 + (p1 >> 32) + (p2 >> 32) + (mid >> 32);
-        return (p0 & 0xFFFFFFFFULL) | (mid << 32);
-#endif
-    }
 
     constexpr void ensure_nonzero() noexcept {
         if ((s[0] | s[1] | s[2] | s[3]) == 0) {

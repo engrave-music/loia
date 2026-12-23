@@ -6,6 +6,13 @@ import loia.text;
 import loia.containers.seq;
 export import loia.sys.io_error;
 
+export namespace loia::process {
+
+// Normal C runtime termination. Automatic objects on the stack are not destroyed.
+[[noreturn]] void exit(i32 code) noexcept;
+
+} // namespace loia::process
+
 export namespace loia::path {
 
 [[nodiscard]] bool is_valid_utf8(StrView text) noexcept;

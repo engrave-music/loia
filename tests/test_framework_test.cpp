@@ -444,6 +444,7 @@ TEST("death/panic_and_trap") {
     CHECK_DEATH(loia::panic("expected panic needle"), "expected panic needle");
     CHECK_DEATH(LOIA_ASSERT(false && "expected assert needle"), "loia assert failed:");
     CHECK_DEATH(loia::oom_abort(), "");
+    CHECK_DEATH(loia::process::exit(7), "");
 }
 
 TEST("death/sigabrt_captures_stderr") { CHECK_DEATH(abort_with_marker(), "expected sigabrt needle"); }
@@ -463,7 +464,7 @@ TEST("death/diagnostic_reports_signal_and_exit_code") {
         {StrView("inner/sigabrt_mismatch"), StrView("synthetic.cpp"), 1, test::Tag::None,
          []() { CHECK_DEATH(abort_with_marker(), "missing_sig_needle"); }, nullptr},
         {StrView("inner/exit_mismatch"), StrView("synthetic.cpp"), 2, test::Tag::None,
-         []() { CHECK_DEATH(::_exit(7), "missing_exit_needle"); }, nullptr},
+         []() { CHECK_DEATH(loia::process::exit(7), "missing_exit_needle"); }, nullptr},
         {StrView("inner/survived_with_stderr"), StrView("synthetic.cpp"), 3, test::Tag::None,
          []() { CHECK_DEATH(survive_with_marker(), "never_matched"); }, nullptr},
         {StrView("inner/survived_quiet"), StrView("synthetic.cpp"), 4, test::Tag::None, []() { CHECK_DEATH(::_exit(0), "never_matched"); },

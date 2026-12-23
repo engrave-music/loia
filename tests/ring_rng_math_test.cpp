@@ -503,6 +503,11 @@ TEST("RngTest/DeterministicVectorsAndUniformity") {
     CHECK(mean > 0.45);
     CHECK(mean < 0.55);
 
+    // First draw is zero and must be rejected for a non-power-of-two bound.
+    loia::SplitMix64 reject_zero(0ULL - 0x9e3779b97f4a7c15ULL);
+    CHECK(reject_zero.uniform_u64(10) == 8);
+    CHECK(reject_zero.state == 0x9e3779b97f4a7c15ULL);
+
     // uniform_u64 / uniform_i64 bounds and bucket sanity.
     CHECK(frng.uniform_u64(1) == 0ULL);
     CHECK(frng.uniform_i64(-7, -7) == -7);

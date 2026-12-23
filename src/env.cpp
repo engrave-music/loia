@@ -24,6 +24,12 @@ import loia.containers.seq;
 import loia.internal.os_error;
 import loia.internal.win32;
 
+namespace loia::process {
+
+[[noreturn]] void exit(i32 code) noexcept { ::exit(code); }
+
+} // namespace loia::process
+
 namespace loia::env {
 
 #if defined(_WIN32)

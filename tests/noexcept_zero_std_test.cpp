@@ -494,7 +494,48 @@ struct AccTrait {
 
 } // namespace
 
+namespace {
+
+template <class A, class B>
+concept CanCheckedAdd = requires(A a, B b) { loia::checked_add(a, b); };
+
+static_assert(!CanCheckedAdd<bool, bool> && !CanCheckedAdd<int, unsigned>);
+static_assert(loia::has_unique_object_representations<loia::u32>::value);
+struct Padded {
+    loia::u8 tag;
+    loia::u32 value;
+};
+static_assert(!loia::has_unique_object_representations_v<Padded>);
+
+static_assert(*loia::checked_add(20, 22) == 42);
+static_assert(!loia::checked_add(2147483647, 1));
+static_assert(!loia::checked_sub(-2147483647 - 1, 1));
+static_assert(!loia::checked_sub(0u, 1u));
+static_assert(!loia::checked_mul(-2147483647 - 1, -1));
+static_assert(*loia::checked_add<loia::u8>(300u, -45) == 255);
+static_assert(!loia::checked_add<loia::u8>(300u, -44));
+static_assert(*loia::checked_sub<loia::i16>(1u, 32769u) == -32768);
+static_assert(!loia::checked_mul<loia::i16>(65537, 2u));
+static_assert(*loia::checked_mul<loia::i64>(65536u, 65536u) == 4294967296LL);
+
+static_assert(sizeof(loia::SplitMix64) == sizeof(loia::u64));
+static_assert(loia::is_trivially_copyable_v<loia::SplitMix64>);
+static_assert([] {
+    loia::SplitMix64 rng{};
+    if (rng.uniform_u64(1) != 0 || rng.state != 0) return false;
+    return rng.uniform_u64(10) == 8 && rng.state == 0x9e3779b97f4a7c15ULL;
+}());
+
+} // namespace
+
 int main() {
+    loia::u64 operand = 42;
+    loia::bench::do_not_optimize(operand);
+    loia::u64 block[32]{};
+    loia::bench::do_not_optimize(block);
+    loia::bench::clobber_memory();
+    if (loia::checked_mul(operand, operand).value() != 1764) return 1;
+
     loia::StrView sv = "engrave::base";
     const loia::Optional<loia::usize> pos = sv.find("base");
     if (!sv.starts_with("engrave") || !pos || *pos != 9) return 1;

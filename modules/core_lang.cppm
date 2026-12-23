@@ -458,6 +458,12 @@ inline constexpr bool is_destructible_v = __is_destructible(T);
 template <class T>
 inline constexpr bool is_trivially_copyable_v = __is_trivially_copyable(T);
 
+template <class T>
+struct has_unique_object_representations : bool_constant<__has_unique_object_representations(T)> {};
+
+template <class T>
+inline constexpr bool has_unique_object_representations_v = has_unique_object_representations<T>::value;
+
 template <class T, class... Args>
 inline constexpr bool is_trivially_constructible_v = __is_trivially_constructible(T, Args...);
 
@@ -1512,3 +1518,17 @@ export extern "C++" {
     } // namespace loia::detail
 
 } // extern "C++"
+
+export namespace loia::bench {
+
+// The compiler must treat the operand as both read and potentially changed.
+template <class T>
+    requires(!is_const_v<T>)
+inline void do_not_optimize(T &value) noexcept {
+    asm volatile("" : "+r,m"(value) : : "memory");
+}
+
+// Compiler barrier only. Does not synchronize threads.
+inline void clobber_memory() noexcept { asm volatile("" : : : "memory"); }
+
+} // namespace loia::bench
