@@ -99,8 +99,6 @@ For coroutine support add `@loia//:coroutine` and `import loia.coroutine;` expli
 
 ## Checked arithmetic, bits, traits, and benchmarks
 
-The checked arithmetic helpers, representation trait, benchmark barriers, bounded SplitMix64 sampling, default SplitMix64 constructor, process exit helper, and `loia.algo.seq` / `loia.random` module split are new since 0.23.0.
-
 `loia.core` provides `loia::has_unique_object_representations<T>` and `loia::has_unique_object_representations_v<T>` alongside bit operations (`loia::bit_cast`, `popcount`, `countl_zero`, `countr_zero`, `countl_one`, `countr_one`, `bit_width`, `has_single_bit`, `bit_ceil`, `bit_floor`, `rotl`, `rotr`, and `byteswap`).
 
 `loia::checked_add(a, b)`, `loia::checked_sub(a, b)`, and `loia::checked_mul(a, b)` return `loia::Optional<T>` for same-type integers (excluding `bool`) and yield `nullopt` on overflow. Specify an explicit destination type such as `loia::checked_mul<loia::i16>(a, b)` to check whether the exact mathematical result fits in that destination without narrowing either input.

@@ -2,6 +2,15 @@
 
 Historical release notes moved out of `README.md`.
 
+## v0.24.0
+
+- Extracted `loia.algo.seq` (`@loia//:algo_seq`) and `loia.random` (`@loia//:random`) into standalone modules for selective imports. `loia.containers.seq` (`@loia//:containers_seq`), `loia.containers`, and `loia` continue to re-export both modules so existing imports remain source-compatible.
+- Added `InplaceVec<T, N, SizeT, Copy>` and `TrivialInplaceVec<T, N, SizeT>` in `loia.containers.seq` with compact automatic length sizing, inline element lifetimes, `try_push_back`/`try_emplace_back`, `swap_remove`, and `constexpr` support for trivial PODs. `InplaceVecCopy::Auto` selects trivial copies for up to 64 bytes of trivially copyable elements and copies or relocates only live elements above that threshold.
+- Added `loia.scan` (`@loia//:scan`) with `noexcept`, zero-allocation `scan` and `scan_prefix` over `StrView`, `consteval`-checked `ScanString<Ts...>`, `Scannable` support for integers, floats, `bool`, `char`, and borrowed `StrView`, and structured `ScanError` diagnostics.
+- Added `loia.io` (`@loia//:io`) with the `Reader` concept, `MemoryReader`, move-only `BufferedReader<R, Fixed>` (growable 8 KiB inline buffer or fixed caller `Span<u8>`), `buffered`/`buffered_ref`, `fill_buf`/`consume`/`read`, record readers (`read_until`, `next_line`, `next_token`), and typed `next<T>()` / `scan<Ts...>()` returning `InputResult<T>` (`InputError`). `loia.io` re-exports `loia.scan` and `loia.sys.io_error`, and `loia.sys` re-exports `loia.io` (preserving existing `loia.sys.io_error` visibility and exposing both through `loia`).
+- Added raw stdin helpers (`read_stdin`, `read_stdin_all`, `Stdin`, `StdinReader`, `stdin_reader`) and `FileReader` in `loia::io`, plus `loia::process::exit` in `loia.sys`.
+- Added `checked_add`, `checked_sub`, and `checked_mul`, `has_unique_object_representations` / `has_unique_object_representations_v`, and `loia::bench::{do_not_optimize,clobber_memory}` in `loia.core`, along with default construction and bounded `SplitMix64::uniform_u64` in `loia.random`.
+
 ## v0.23.0
 
 - **Breaking change** — The raw nanosecond constructor of `Duration` is private. Migrate `Duration(n)` to `Duration::ns(n)`.
