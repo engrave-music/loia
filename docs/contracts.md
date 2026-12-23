@@ -205,7 +205,7 @@ A type qualifies if any of the following hold:
 
 `loia::InplaceVec<T, N, SizeT>` in `loia.containers.seq` provides fixed-capacity inline storage with no pointer or heap overhead. Unlike `SmallVec<T, N>`, it never spills to `loia.alloc`, omits pointer and capacity fields, and supports `N = 0`.
 
-- **Length type and inline storage.** `SizeT` defaults to the smallest of `u8`, `u16`, `u32`, or `usize` able to hold `N`. An explicit `SizeT` must be an unqualified unsigned integer type excluding `bool` that fits `N`. `size()` always returns `usize`, and unused element slots are not default-constructed.
+- **Length type and inline storage.** `SizeT` defaults to the smallest of `u8`, `u16`, `u32`, or `usize` able to hold `N`. An explicit `SizeT` must be an unqualified unsigned integer type excluding `bool` that fits `N`. `size()` always returns `usize`, and unused slots never require a user-defined constructor. For trivial typed storage the first slot is value-initialized to activate the array, and constant evaluation initializes the tail as well.
 - **Automatic selection.** Elements must satisfy `NothrowRelocatable<T>`. Move-only types are supported. The fourth template parameter defaults to `InplaceVecCopy::Auto`. It selects `Trivial` at compile time when `T` is trivially copyable and `N * sizeof(T) <= 64`, excluding the length counter and container padding. All other cases select `Active`. Increasing capacity from 16 to 17 for `u32` changes the vector's trivial copyability and move behavior.
 - **Active copies.** Specify `InplaceVecCopy::Active` to force this behavior at any capacity. Copies process only the live prefix, using a single runtime byte copy for trivially copyable elements. Moves relocate the live prefix and empty the source. The vector itself has custom copy and move operations and is not trivially copyable.
 - **Active assignment.** This policy clears the destination before rebuilding it, without a capacity-sized temporary. Self-assignment has no effect. For distinct vectors, the source must remain alive through assignment, including destruction of the old destination elements. If an element copy throws, the destination contains the successfully copied prefix. A failed copy constructor destroys its prefix.
@@ -236,7 +236,7 @@ Each method returns `IoResult<Optional<StrView>>`. A present empty view is an em
 |---|---|
 | `read_until(char)` | Excludes and consumes the specified byte. |
 | `next_line()` | Consumes LF and strips one CR immediately before LF. A lone CR at EOF remains in the result. |
-| `next_token()` | Skips leading ASCII whitespace and consumes one trailing whitespace byte. For `"42\r\n"` it leaves LF unread. |
+| `next_token()` | Skips leading ASCII whitespace and consumes one trailing separator. CRLF counts as a single separator even across reads. A lone CR completes the token immediately. |
 
 Fixed capacity counts bytes before the delimiter, including CR in a CRLF line. An exact fit succeeds with a one-byte probe for the delimiter or EOF. On `FileTooLarge`, use `fill_buf()` and `consume(n)` to process the buffered prefix. The reader retains the probed byte for the next refill.
 
@@ -258,7 +258,7 @@ Fixed capacity counts bytes before the delimiter, including CR in a CRLF line. A
 
 `loia.scan` (`//:scan`, re-exported by `loia.io`, `loia.sys`, and `loia`) provides `noexcept`, zero-allocation pattern scanning over `StrView`.
 
-- `scan_prefix<Ts...>(input, fmt)` returns `Expected<Parsed<Tuple<Ts...>>, ScanError>`, leaving any unconsumed suffix in `Parsed::rest`.
+- `scan_prefix<Ts...>(input, fmt)` returns `Expected<Parsed<Tuple<Ts...>>, ScanError>`, leaving any unconsumed suffix in `Parsed::rest`. Import `loia.text` to name `loia::Parsed` explicitly.
 - `scan<Ts...>(input, fmt)` calls `scan_prefix` and requires `rest.empty()`, returning `ScanErrorCode::TrailingInput` otherwise.
 - `loia::Tuple` does not specialize `std::tuple_size` in zero-STL builds; extract fields with `loia::get<I>(tuple)`.
 

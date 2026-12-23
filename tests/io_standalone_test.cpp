@@ -47,6 +47,31 @@ void boundaries(usize chunk) {
     check(src.reads == reads);
 }
 
+void token_then_line(StrView text, usize chunk) {
+    Chunked src{io::MemoryReader(text.as_bytes()), chunk};
+    u8 storage[2];
+    auto in = io::buffered_ref(src, storage);
+    auto count = in.next<int>();
+    check(count && *count && **count == 42);
+    auto moved = move(in);
+    expect(moved.next_line(), "ok");
+    eof(moved.next_line());
+}
+
+void split_crlf() {
+    Chunked src{io::MemoryReader(StrView("4\r\n\nx").as_bytes()), 2, 0, 2};
+    auto in = io::buffered_ref(src);
+    expect(in.next_token(), "4");
+    check(src.reads == 1);
+    check(in.fill_buf().error().code == IoErrorCode::WouldBlock);
+    expect(in.next_line(), "");
+    expect(in.next_line(), "x");
+    auto direct = io::buffered(io::MemoryReader(StrView("2\r\nid=7\n").as_bytes()));
+    expect(direct.next_token(), "2");
+    auto row = direct.scan<int>("id={}");
+    check(row && *row && get<0>(**row) == 7);
+}
+
 void fixed() {
     u8 buf[3];
     auto in = io::buffered(io::MemoryReader(StrView("abc,def ghi").as_bytes()), buf);
@@ -143,6 +168,12 @@ void growth() {
 
 int main() {
     for (usize n = 1; n <= 8; ++n) boundaries(n);
+    for (usize n = 1; n <= 4; ++n) {
+        token_then_line("42\nok\n", n);
+        token_then_line("42\r\nok\n", n);
+        token_then_line("42\rok\n", n);
+    }
+    split_crlf();
     fixed();
     fragmented();
     typed();

@@ -63,6 +63,8 @@ constexpr auto make_points() {
     return copy;
 }
 
+static_assert(make_points().front().x == 3 && make_points().back().y == 4);
+static_assert(make_points()[0].x == 3 && make_points().get(0)->y == 4);
 constexpr auto points = make_points();
 static_assert(points.size() == 1 && points.front().x == 3 && points.as_span()[0].y == 4);
 

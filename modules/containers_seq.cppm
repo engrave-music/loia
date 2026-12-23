@@ -986,18 +986,32 @@ public:
 
     [[nodiscard]] constexpr Span<const T> as_span() const noexcept [[clang::lifetimebound]] { return {data(), size()}; }
 
-    [[nodiscard]] constexpr auto &operator[](this auto &self, usize i) noexcept {
-        detail::debug_assert(i < self.size());
-        return self.data()[i];
+    [[nodiscard]] constexpr T &operator[](usize i) noexcept [[clang::lifetimebound]] {
+        detail::debug_assert(i < size());
+        return data()[i];
     }
 
-    [[nodiscard]] constexpr auto &front(this auto &self) noexcept { return self[0]; }
+    [[nodiscard]] constexpr const T &operator[](usize i) const noexcept [[clang::lifetimebound]] {
+        detail::debug_assert(i < size());
+        return data()[i];
+    }
 
-    [[nodiscard]] constexpr auto &back(this auto &self) noexcept { return self[self.size() - 1]; }
+    [[nodiscard]] constexpr T &front() noexcept [[clang::lifetimebound]] { return (*this)[0]; }
 
-    [[nodiscard]] constexpr auto get(this auto &self, usize i) noexcept -> Optional<decltype(self[i])> {
-        if (i >= self.size()) return nullopt;
-        return self[i];
+    [[nodiscard]] constexpr const T &front() const noexcept [[clang::lifetimebound]] { return (*this)[0]; }
+
+    [[nodiscard]] constexpr T &back() noexcept [[clang::lifetimebound]] { return (*this)[size() - 1]; }
+
+    [[nodiscard]] constexpr const T &back() const noexcept [[clang::lifetimebound]] { return (*this)[size() - 1]; }
+
+    [[nodiscard]] constexpr Optional<T &> get(usize i) noexcept [[clang::lifetimebound]] {
+        if (i >= size()) return nullopt;
+        return (*this)[i];
+    }
+
+    [[nodiscard]] constexpr Optional<const T &> get(usize i) const noexcept [[clang::lifetimebound]] {
+        if (i >= size()) return nullopt;
+        return (*this)[i];
     }
 
     template <class... Args>

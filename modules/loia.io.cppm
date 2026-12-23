@@ -69,6 +69,7 @@ class BufferedReader {
     usize first_ = 0;
     usize end_ = 0;
     bool eof_ = false;
+    bool after_token_cr_ = false;
     Optional<u8> pending_;
 
     Span<const u8> unread() const noexcept { return {buffer_.data() + first_, end_ - first_}; }
@@ -82,7 +83,7 @@ class BufferedReader {
     }
 
     // Preserve the incomplete record across short reads and recoverable errors.
-    IoResult<void> refill() noexcept {
+    IoResult<void> refill_once() noexcept {
         if (first_) {
             end_ -= first_;
             if (end_) loia::mem_move(buffer_.data(), buffer_.data() + first_, end_);
@@ -109,6 +110,19 @@ class BufferedReader {
         return {};
     }
 
+    IoResult<void> refill() noexcept {
+        auto result = refill_once();
+        if (!result || !after_token_cr_) return result;
+        // Defer the optional LF until the next read. A writer may wait for
+        // a reply after a lone CR, and a short read may split a CRLF pair.
+        after_token_cr_ = false;
+        if (first_ != end_ && buffer_[first_] == '\n') {
+            ++first_;
+            if (first_ == end_) return refill_once();
+        }
+        return {};
+    }
+
     IoResult<Optional<StrView>> record(detail::RecordDelimiter delim, bool strip_cr = false) noexcept {
         usize scanned = 0;
         for (;;) {
@@ -129,6 +143,12 @@ class BufferedReader {
             if (found || at_probe || eof_) {
                 if (!found && !at_probe && !length) return Optional<StrView>{};
                 first_ += length + static_cast<usize>(found);
+                if (delim.whitespace && (found || at_probe) && (found ? bytes[length] : *pending_) == '\r') {
+                    if (first_ == end_)
+                        after_token_cr_ = true;
+                    else if (buffer_[first_] == '\n')
+                        ++first_;
+                }
                 if (at_probe) pending_.reset();
                 const bool cr = strip_cr && (found || at_probe) && length && bytes[length - 1] == '\r';
                 return Optional<StrView>{StrView(reinterpret_cast<const char *>(bytes.data()), length - cr)};
@@ -155,7 +175,8 @@ public:
 
     BufferedReader(BufferedReader &&other) noexcept(is_nothrow_move_constructible_v<R>)
         : source_(loia::forward<R>(other.source_)), buffer_(loia::move(other.buffer_)), first_(loia::exchange(other.first_, 0)),
-          end_(loia::exchange(other.end_, 0)), eof_(loia::exchange(other.eof_, true)), pending_(loia::exchange(other.pending_, nullopt)) {}
+          end_(loia::exchange(other.end_, 0)), eof_(loia::exchange(other.eof_, true)),
+          after_token_cr_(loia::exchange(other.after_token_cr_, false)), pending_(loia::exchange(other.pending_, nullopt)) {}
 
     [[nodiscard]] IoResult<Span<const u8>> fill_buf() noexcept [[clang::lifetimebound]] {
         if (first_ == end_ && !eof_) {

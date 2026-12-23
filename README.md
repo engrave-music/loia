@@ -115,7 +115,7 @@ Sorting and sequence algorithms in `loia.algo.seq` (`//:algo_seq`, e.g. `loia::s
 
 ## InplaceVec
 
-`loia::InplaceVec<T, N, SizeT>` in `loia.containers.seq` (re-exported by `loia.containers` and `loia`) is an inline fixed-capacity vector with no pointer or heap overhead. Unused elements are not default-constructed, and `N = 0` is supported. `SizeT` defaults to the smallest of `u8`, `u16`, `u32`, or `usize` able to hold `N`. An explicit `SizeT` must be an unqualified unsigned integer type excluding `bool` that can hold `N`, while `size()` always returns `usize`.
+`loia::InplaceVec<T, N, SizeT>` in `loia.containers.seq` (re-exported by `loia.containers` and `loia`) is an inline fixed-capacity vector with no pointer or heap overhead. It supports non-default-constructible elements and `N = 0`. `SizeT` defaults to the smallest of `u8`, `u16`, `u32`, or `usize` able to hold `N`. An explicit `SizeT` must be an unqualified unsigned integer type excluding `bool` that can hold `N`, while `size()` always returns `usize`.
 
 Elements must satisfy `NothrowRelocatable<T>`. Move-only elements are supported. The default `InplaceVecCopy::Auto` selects trivial copying when `T` is trivially copyable and `N * sizeof(T) <= 64`. Otherwise, copies and moves process only live elements. Use `loia::TrivialInplaceVec<Action, 512>` when a snapshot must remain trivially copyable regardless of capacity. See the [assignment and constexpr guarantees](docs/contracts.md#inplacevec-contract).
 
