@@ -30,8 +30,11 @@ int main() {
         if (!first || !*first || **first != "abc") return 104;
         auto second = reader.next_token();
         if (second || second.error().code != loia::IoErrorCode::FileTooLarge) return 105;
-        auto input = loia::io::buffered(loia::io::MemoryReader(loia::StrView("42").as_bytes()));
-        if (!input.next_token()) return 106;
+        auto input = loia::io::buffered(loia::io::MemoryReader(loia::StrView("42 id=7").as_bytes()));
+        auto count = input.next<int>();
+        if (!count || !*count || **count != 42) return 106;
+        auto record = input.scan<int>("id={}");
+        if (!record || !*record || loia::get<0>(**record) != 7) return 107;
     }
     if (loia_custom_alloc_count() || loia_custom_realloc_count() || loia_custom_free_count()) return 103;
 

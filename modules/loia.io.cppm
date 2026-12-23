@@ -3,9 +3,15 @@ export module loia.io;
 import loia.core;
 import loia.containers.seq;
 import loia.text;
+export import loia.scan;
 export import loia.sys.io_error;
 
 export namespace loia::io {
+
+using InputError = ErrorSet<IoError, ScanError>;
+
+template <class T>
+using InputResult = Expected<Optional<T>, InputError>;
 
 // A short read is progress. Zero on a nonempty request means EOF.
 template <class R>
@@ -188,6 +194,29 @@ public:
             consume(i);
             if (i < bytes->size()) return record({0, true});
         }
+    }
+
+    // A bad token is consumed. The next call starts at the following token.
+    template <Scannable T>
+    [[nodiscard]] InputResult<T> next() noexcept {
+        auto token = next_token();
+        if (!token) return Unexpected(InputError(loia::move(token.error())));
+        if (!*token) return Optional<T>{};
+        auto parsed = loia::scan<T>(**token, "{}");
+        if (!parsed) return Unexpected(InputError(parsed.error()));
+        return Optional<T>{loia::get<0>(*parsed)};
+    }
+
+    // One line per attempt, including on a format mismatch. Any StrView
+    // fields borrow that same line until the reader is advanced.
+    template <Scannable... Ts>
+    [[nodiscard]] InputResult<Tuple<Ts...>> scan(const ScanString<type_identity_t<Ts>...> &fmt) noexcept {
+        auto line = next_line();
+        if (!line) return Unexpected(InputError(loia::move(line.error())));
+        if (!*line) return Optional<Tuple<Ts...>>{};
+        auto parsed = loia::scan<Ts...>(**line, fmt);
+        if (!parsed) return Unexpected(InputError(parsed.error()));
+        return Optional<Tuple<Ts...>>{*parsed};
     }
 };
 

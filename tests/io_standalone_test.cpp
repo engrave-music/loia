@@ -88,6 +88,45 @@ void fragmented() {
     eof(moved.next_token());
 }
 
+void typed() {
+    Chunked src{io::MemoryReader(StrView("  27 256 7x false -2.5 abc").as_bytes()), 1};
+    auto in = io::buffered_ref(src);
+    auto id = in.next<u32>();
+    check(id && *id && **id == 27);
+    auto bad = in.next<u8>();
+    check(!bad && bad.error().is<ScanError>() && bad.error().get<ScanError>().code == ScanErrorCode::Overflow);
+    auto tail = in.next<int>();
+    check(!tail && tail.error().get<ScanError>().code == ScanErrorCode::TrailingInput);
+    auto flag = in.next<bool>();
+    check(flag && flag->has_value() && !**flag);
+    auto x = in.next<double>();
+    check(x && *x && **x == -2.5);
+    auto word = in.next<StrView>();
+    check(word && *word && **word == "abc");
+    auto end = in.next<int>();
+    check(end && !*end);
+}
+
+void records() {
+    Chunked src{io::MemoryReader(StrView("foo: 42\r\nbad\nbar: 7").as_bytes()), 2, 0, 2};
+    u8 storage[8];
+    auto in = io::buffered_ref(src, storage);
+    auto interrupted = in.scan<StrView, int>("{}: {}");
+    check(!interrupted && interrupted.error().is<IoError>() && interrupted.error().get<IoError>().code == IoErrorCode::WouldBlock);
+    auto first = in.scan<StrView, int>("{}: {}");
+    check(first && *first && get<0>(**first) == "foo" && get<1>(**first) == 42);
+    auto bad = in.scan<StrView, int>("{}: {}");
+    check(!bad && bad.error().is<ScanError>());
+    auto last = in.scan<StrView, int>("{}: {}");
+    check(last && *last && get<0>(**last) == "bar" && get<1>(**last) == 7);
+    auto end = in.scan<int>("{}");
+    check(end && !*end);
+
+    auto large = io::buffered(io::MemoryReader(StrView("123456789").as_bytes()), storage);
+    auto error = large.next<u64>();
+    check(!error && error.error().get<IoError>().code == IoErrorCode::FileTooLarge);
+}
+
 void growth() {
     static u8 data[20004];
     for (auto &c : data) c = 'x';
@@ -106,5 +145,7 @@ int main() {
     for (usize n = 1; n <= 8; ++n) boundaries(n);
     fixed();
     fragmented();
+    typed();
+    records();
     growth();
 }

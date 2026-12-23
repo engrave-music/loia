@@ -186,6 +186,22 @@ TEST("Io/StdinPipe", loia::test::Serial) {
         REQUIRE(end.is_ok());
         CHECK(!end->has_value());
     });
+    with_stdin_pipe("42 id=ff, valid=true\r\n", [](auto close_writer) {
+        auto in = loia::io::stdin_reader();
+        auto count = in.next<int>();
+        REQUIRE(count.is_ok());
+        REQUIRE(count->has_value());
+        CHECK(**count == 42);
+        auto row = in.scan<loia::u32, bool>("id={:x}, valid={}");
+        REQUIRE(row.is_ok());
+        REQUIRE(row->has_value());
+        CHECK(loia::get<0>(**row) == 255);
+        CHECK(loia::get<1>(**row));
+        close_writer();
+        auto end = in.scan<int>("{}");
+        REQUIRE(end.is_ok());
+        CHECK(!end->has_value());
+    });
     with_stdin_pipe("abc", [](auto close_writer) {
         loia::u8 storage[3];
         auto in = loia::io::stdin_reader(storage);

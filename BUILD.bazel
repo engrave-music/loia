@@ -402,6 +402,18 @@ cc_module_library(
 )
 
 cc_module_library(
+    name = "scan",
+    interface = "modules/loia.scan.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.scan",
+    two_phase = True,
+    deps = [
+        ":core",
+        ":text",
+    ],
+)
+
+cc_module_library(
     name = "io",
     interface = "modules/loia.io.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
@@ -410,6 +422,7 @@ cc_module_library(
     deps = [
         ":containers_seq",
         ":core",
+        ":scan",
         ":sys_io_error",
         ":text",
     ],
@@ -735,6 +748,17 @@ cc_module_test(
 )
 
 # Standalone granular-component linkage & macro-hygiene regression tests.
+cc_module_test(
+    name = "scan_standalone_test",
+    size = "small",
+    srcs = ["tests/scan_standalone_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [
+        ":core",
+        ":scan",
+    ],
+)
+
 cc_module_test(
     name = "io_standalone_test",
     size = "small",
