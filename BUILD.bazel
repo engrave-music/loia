@@ -601,6 +601,14 @@ cc_module_test(
 )
 
 cc_module_test(
+    name = "process_exit_test",
+    size = "small",
+    srcs = ["tests/process_exit_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [":sys"],
+)
+
+cc_module_test(
     name = "noexcept_zero_std_test",
     size = "small",
     srcs = ["tests/noexcept_zero_std_test.cpp"],
