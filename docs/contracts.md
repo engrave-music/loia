@@ -203,6 +203,8 @@ A type qualifies if any of the following hold:
 
 - **Length type and inline storage.** `SizeT` defaults to the smallest of `u8`, `u16`, `u32`, or `usize` able to hold `N`. An explicit `SizeT` must be an unqualified unsigned integer type excluding `bool` that fits `N`. `size()` always returns `usize`, and unused element slots are not default-constructed.
 - **Element contract and trivial copyability.** Elements must satisfy `NothrowRelocatable<T>`, and move-only types are supported. `InplaceVec<T, N, SizeT>` stays trivially copyable when `T` is trivially copyable. It makes no promise about unused bytes or pointer members of `T`, and trivial moves may leave the source unchanged.
+- **Snapshot copies.** Copying a trivially copyable vector can copy its entire capacity. Serialize only the live elements in `as_span()` and their count. For non-trivially copyable elements, copy and move assignment use a temporary vector of the same capacity, so allow for that stack space.
+- **Constant evaluation.** Scalar elements support C++23 constant evaluation. Inserting class objects uses raw storage and requires runtime execution.
 - **Insertion and overflow.** `try_emplace_back` and `try_push_back` return `T *` on success or `nullptr` when full without consuming their arguments, and throwing element construction can propagate without corrupting the container. `emplace_back` returns `T &`, `push_back` returns `void`, and both panic when full.
 - **Removal and access.** `swap_remove` replaces the removed slot with the last element and changes order. `pop_back`, `clear`, `as_span`, `get`, and iterators operate directly on the inline elements.
 

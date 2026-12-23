@@ -126,14 +126,15 @@ Use `InplaceVec<T, N, SizeT>` when the maximum element count is fixed and you wa
 ```cpp
 import loia.containers.seq;
 
-loia::InplaceVec<int, 4> buf;
-buf.push_back(10);
-int &second = buf.emplace_back(20);
-if (int *p = buf.try_push_back(30)) {
-    *p += second;
+int main() {
+    loia::InplaceVec<int, 3> buf;
+    buf.push_back(10);
+    buf.emplace_back(20);
+    if (!buf.try_push_back(30)) return 1;
+    buf.swap_remove(0); // Moves 30 into the first slot.
+    auto view = buf.as_span();
+    return view.size() == 2 && view[0] == 30 && view[1] == 20 ? 0 : 1;
 }
-buf.swap_remove(0);
-auto view = buf.as_span();
 ```
 
 ## Building and Testing
