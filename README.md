@@ -14,19 +14,19 @@ See [docs/contracts.md](docs/contracts.md) for value, comparison, hashing, reloc
 - **Centralized swappable allocator**: All owning types route heap allocations through `loia.alloc` (`export extern "C++"` `alloc_bytes`/`realloc_bytes`/`free_bytes` and a no-argument `oom_abort` provider hook), backed by a Bazel `label_flag` (`//:allocator`, defaulting to `//:system_alloc`) so switching to `mimalloc` or a custom allocator requires a single flag. Infallible operations abort on OOM; fallible `try_*` APIs return `bool`/`nullptr`/`Optional` without throwing.
 - **Trivial relocatability**: `loia::TriviallyRelocatable<T>` / `loia::is_trivially_relocatable_v<T>` combines explicit trait specialization, inheritance-safe intrusive opt-in (`using trivially_relocatable_self = MyType;`), trivially copyable detection, container propagation, and zero-bloat Clang structured-binding-pack inspection for plain aggregates — enabling `realloc`/`memmove` fast paths in `Vec` and `SmallVec`.
 
-## Modules (`v0.23.0`)
+## Modules (current checkout)
 
 | Module (Bazel Target) | Contents |
 | --- | --- |
-| `loia.core` (`//:core`) | Partitions `:lang` (`types`, `traits` incl. `RawLayout<T>` & `IsTriviallyRelocatable<T>`, `utility`, `SourceLocation`, `macro_rt::assert_fail`), `:num` (`limits`, `bit`, `ascii`, `math`, `atomic`, `time`), `:vocab` (`optional`, `span`, `array`, `str_view`, `bitset`, `panic`, `abort`, `check`), `:sum` (`tuple`, `variant`, `expected`, `error_set`, `macro_rt::try_*`), `:fn` (`fn`, `effect`, `diag`). Exposes `include/loia/macros/{assert,try}.h`. |
+| `loia.core` (`//:core`) | Partitions `:lang` (`types`, `traits` incl. `RawLayout<T>`, `IsTriviallyRelocatable<T>`, and `has_unique_object_representations[_v]`, `utility`, `bit_cast`, `SourceLocation`, `bench`, `macro_rt::assert_fail`), `:num` (`limits`, `bit`, `ascii`, `math`, `atomic`, `time`), `:vocab` (`optional`, `checked_{add,sub,mul}`, `span`, `array`, `str_view`, `bitset`, `panic`, `abort`, `check`), `:sum` (`tuple`, `variant`, `expected`, `error_set`, `macro_rt::try_*`), `:fn` (`fn`, `effect`, `diag`). Exposes `include/loia/macros/{assert,try}.h`. |
 | `loia.alloc` (`//:alloc`) | Centralized sized+aligned allocator seam (`default_align`, `export extern "C++"` `alloc_bytes`/`realloc_bytes`/`free_bytes`, location-aware `oom_abort`, overflow-checked `{alloc,realloc,free}_array`), paired with `label_flag("//:allocator")` (default `//:system_alloc`). |
 | `loia.mem` (`//:mem`) | Re-exports `loia.alloc`; provides `Box<T>` / `Optional<Box<T>>`, `Arc<T>` / `Weak<T>` / `Optional<Arc<T>>`, `Arena` / `ArenaScope`, `OffsetAllocator` / `Optional<OffsetAlloc>`, `Dyn<Trait>` / `DynRef` / `Box<Dyn<Trait>>`, and `UniqueFn<Sig>`. |
 | `loia.text` (`//:text`) | 24-byte SSO `String`, RFC 3629 `utf8`, zero-STL `charconv` (Eisel-Lemire + exact decimal + Zmij shortest floats), and `consteval`-checked `fmt` (`StrBuf`, `FormatString`, `format`, `format_to`, `Formatter<T>`). |
-| `loia.containers` (`//:containers`) | Re-exports `loia.containers.seq` (`//:containers_seq`: `Vec`, `SmallVec`, `Ring`, `AlignedArray`/`AlignedVec`, `algo`, `rng`), `loia.containers.tree` (`//:containers_tree`: `FlatSet`/`FlatMap`, `BTree*`), and `loia.containers.hash` (`//:containers_hash`: `Hash`, `HashMap`/`HashSet`, `SegmentedHashMap`/`SegmentedHashSet`). |
+| `loia.containers` (`//:containers`) | Re-exports `loia.containers.seq` (`//:containers_seq`: `Vec`, `SmallVec`, `Ring`, `AlignedArray`/`AlignedVec`, `algo`, `rng` incl. `SplitMix64` and `Xoshiro256`), `loia.containers.tree` (`//:containers_tree`: `FlatSet`/`FlatMap`, `BTree*`), and `loia.containers.hash` (`//:containers_hash`: `Hash`, `HashMap`/`HashSet`, `SegmentedHashMap`/`SegmentedHashSet`). |
 | `loia.json_meta` (`//:json_meta`) | Lightweight JSON customization & metadata module (`JsonMeta<T>`, `JsonEnum<E>`, `JsonCodec<T>`, `JsonRaw`, `JsonNullable<T>`, `JsonKvMap<V>`, `JsonCase`, `JsonNullPolicy`, `JsonKindMask`, `json_fields`/`json_field`, and field modifiers) without pulling in `loia.json` or `loia.reflect`. |
 | `loia.json` (`//:json`) | Re-exports `loia.json_meta`; provides strict RFC 8259 streaming `JsonReader`/`JsonWriter`, 32-byte `Json` DOM, `JsonRef`, `JsonArray`, `JsonObject`, `parse_json`, `dump_json`, `format_json_error`, and `json_equal`. |
 | `loia.xml` (`//:xml`) | Opt-in zero-STL port of `pugixml 1.15` core DOM, in-situ parser, encoding transcoding (UTF-8/16/32/Latin-1), and serializer (`XmlDocument`, `XmlNode`, `XmlAttribute`, `XmlText`, `XmlWriter`, `XmlError`, `parse_xml`, `parse_xml_in_place`, `dump_xml`, `format_xml_error`). Routes all allocations through `loia.alloc`. |
-| `loia.sys` (`//:sys`) | Re-exports `loia.sys.io_error` (`//:sys_io_error`: `IoErrorCode`, `IoError`, `IoResult<T>`, `io_error_from_os`); provides `path`, `io` (`write_stdout`/`write_stderr`, `print`/`println`/`eprint`/`eprintln`), `env`, `fs`, `sync` (`Mutex`, `StopSource`/`StopToken`, `CondVar`, `OnceFlag`), and `thread` (`Thread`, `ThreadId`, `this_thread`). |
+| `loia.sys` (`//:sys`) | Re-exports `loia.sys.io_error` (`//:sys_io_error`: `IoErrorCode`, `IoError`, `IoResult<T>`, `io_error_from_os`), and provides `process` (`loia::process::exit`), `path`, `io` (`write_stdout`/`write_stderr`, `print`/`println`/`eprint`/`eprintln`), `env`, `fs` (incl. `read_file_string`, `read_file_bytes`, `write_file_*`), `sync` (`Mutex`, `StopSource`/`StopToken`, `CondVar`, `OnceFlag`), and `thread` (`Thread`, `ThreadId`, `this_thread`). |
 | `loia` (`//:loia`) | Umbrella module re-exporting `loia.{core,mem,text,containers,json,sys}` (`-nostdinc -nostdinc++` clean) and exposing `include/loia/macros/{assert,try}.h`. Does **not** re-export `loia.xml`, `loia.reflect`, `loia.test`, or STL bridges. |
 | `loia.reflect` (`//:reflect`) | Opt-in zero-macro compile-time aggregate reflection (`loia::reflect::*`) and table-driven JSON reflection codec (`from_json`, `from_json_dom`, `to_json`, `to_json_dom`). Struct descriptors instantiate separate callbacks for encoding, text decoding, and DOM decoding. |
 | `loia.test` (`//:test`, `//:test_main`) | Opt-in zero-STL, `-fno-exceptions`-native C++23 unit test framework (`loia::test::*`, `loia::test::macro_rt::*`) with companion `include/loia/macros/test.h`. |
@@ -45,7 +45,7 @@ See [docs/contracts.md](docs/contracts.md) for value, comparison, hashing, reloc
 
 ## Durations and civil time
 
-Use `Duration::ns(n)`, `us(n)`, `ms(n)`, `s(n)`, or `from_seconds_f64(seconds)` to specify units. Replace direct `Duration(n)` construction with `Duration::ns(n)`.
+Read monotonic timestamps with `SteadyClock::now()` (and `TimePoint::elapsed()` for elapsed spans) or wall-clock timestamps with `SystemClock::now()`. Use `Duration::ns(n)`, `us(n)`, `ms(n)`, `s(n)`, or `from_seconds_f64(seconds)` to specify units. Replace direct `Duration(n)` construction with `Duration::ns(n)`.
 
 `civil_from_unix_seconds(seconds, offset_minutes)` and `SystemTime::to_civil(offset_minutes)` return a proleptic Gregorian `CivilDateTime`. Both default to UTC and accept a fixed offset east of UTC in minutes, without time zone or daylight saving rules. The resulting year must fit in `i32`. Formatting shows whole seconds and leaves the nanosecond field available separately.
 
@@ -82,6 +82,24 @@ void check_total(int actual, loia::SourceLocation loc = loia::SourceLocation::cu
 `loia.reflect` discovers field names and offsets without constructing an aggregate. Initializers may allocate, including non-empty vectors and long strings. `to_json(value, {.skip_defaults = true})` compares fields against a live default object and omits matching optionals and defaultable fields (`json_default` or `JsonMissingPolicy::Keep`). Required keys and fields without a usable comparison are retained. A cleared optional with an engaged initializer is written as `null` when the field accepts null. The option defaults to `false`.
 
 For coroutine support add `@loia//:coroutine` and `import loia.coroutine;` explicitly. The bridge uses libc++'s coroutine headers when available and falls back to `<coroutine>`. Handles can cross translation units that include the standard header directly. The umbrella module keeps its zero-STL build.
+
+## Checked arithmetic, bits, traits, and benchmarks
+
+The checked arithmetic helpers, representation trait, benchmark barriers, bounded SplitMix64 sampling, default SplitMix64 constructor, and process exit helper are new since 0.23.0.
+
+`loia.core` provides `loia::has_unique_object_representations<T>` and `loia::has_unique_object_representations_v<T>` alongside bit operations (`loia::bit_cast`, `popcount`, `countl_zero`, `countr_zero`, `countl_one`, `countr_one`, `bit_width`, `has_single_bit`, `bit_ceil`, `bit_floor`, `rotl`, `rotr`, and `byteswap`).
+
+`loia::checked_add(a, b)`, `loia::checked_sub(a, b)`, and `loia::checked_mul(a, b)` return `loia::Optional<T>` for same-type integers (excluding `bool`) and yield `nullopt` on overflow. Specify an explicit destination type such as `loia::checked_mul<loia::i16>(a, b)` to check whether the exact mathematical result fits in that destination without narrowing either input.
+
+`loia::bench::do_not_optimize(T &)` and `loia::bench::clobber_memory()` in `loia.core` provide compiler barriers for microbenchmarks. `do_not_optimize` makes the compiler treat a mutable lvalue as read and potentially modified. The computation producing the value can still be constant-folded. `clobber_memory` tells the compiler that externally accessible memory may have changed. Neither operation synchronizes threads.
+
+## Random numbers, comparators, and system helpers
+
+In `loia.containers.seq`, `loia::SplitMix64{}` default-constructs with a zero seed. `SplitMix64::uniform_u64(bound)` uses the same multiply-high rejection sampling as `Xoshiro256::uniform_u64(bound)` to draw uniformly from `[0, bound)`. Both require `bound > 0`, and a bound of `1` returns `0` without consuming a draw. Replays that previously used modulo reduction (`next_u64() % bound`) may produce different sequences.
+
+Sorting, search algorithms (`loia::sort`, `stable_sort`, `lower_bound`, `upper_bound`), and ordered or hash containers (`Flat*`, `BTree*`, `Hash*`) require `noexcept` comparators, hashers, and equality predicates, for example `[](const T &a, const T &b) noexcept { return a.key < b.key; }`. See [docs/contracts.md](docs/contracts.md) for the full contract and diagnostics cookbook.
+
+`loia::process::exit(i32)` in `loia.sys` exits with normal C `exit` semantics, running registered `atexit` handlers and flushing stdio streams without destroying automatic objects on the stack. For whole-file I/O, `loia.sys` provides `loia::fs::read_file_string(path, max_bytes)` alongside `read_file_bytes`, `write_file_string`, `write_file_bytes`, and `write_file_atomic`.
 
 ## Building and Testing
 
