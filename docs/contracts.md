@@ -48,7 +48,10 @@ Use `std::weak_ordering` or `std::partial_ordering` when member types have weake
 
 - **`loia.algo.seq` (`//:algo_seq`)** owns `Less`, `min`/`max`/`minmax`/`clamp`, `gcd`/`lcm`, and the sequence algorithms previously defined in `loia.containers.seq`. It depends on `loia.core` and `loia.alloc` (`stable_sort` can allocate temporary storage when the caller supplies no buffer).
 - **`loia.random` (`//:random`)** owns `SplitMix64`, `Xoshiro256`, and `os_random_bytes`. It depends on `loia.core` and uses `//:win32_internal` privately.
-The sequence module `loia.containers.seq` re-exports both modules for compatibility. This also preserves access through `loia.containers` and `loia`. When using the new modules directly, import `loia.core` explicitly for core types such as `loia::Span` and `loia::u64`.
+- **`loia.io` (`//:io`)** owns the generic streaming reader API (`loia::io::Reader`, `MemoryReader`, `BufferedReader<R, Fixed>`, `buffered`, `buffered_ref`) and re-exports `loia.sys.io_error` (`//:sys_io_error`). It depends only on `loia.core`, `loia.containers.seq`, `loia.text`, and `loia.sys.io_error` with no OS calls.
+- **`loia.sys` (`//:sys`)** re-exports `loia.io` (and transitively `loia.sys.io_error`) and adds OS-backed readers and stdin helpers (`Stdin`, `StdinReader`, `stdin_reader()`, `FileReader`, `read_stdin`, `read_stdin_all`) alongside `process`, `path`, `io`, `env`, `fs`, `sync`, and `thread`.
+
+The sequence module `loia.containers.seq` re-exports `loia.algo.seq` and `loia.random` for compatibility (preserving access through `loia.containers` and `loia`), and umbrella `loia` re-exports `loia.sys` (transitively exposing `loia.io`). When importing granular modules directly, import `loia.core` explicitly for core types such as `loia::Span` and `loia::u64`.
 
 ---
 
@@ -209,6 +212,36 @@ A type qualifies if any of the following hold:
 - **Constant evaluation.** C++23 supports scalar elements and plain structs such as `struct Point { int x, y; };` with trivial default construction, trivial move assignment and trivial copyability. Default member initializers can make default construction nontrivial. Other types use raw storage and require runtime insertion.
 - **Insertion and overflow.** `try_emplace_back` and `try_push_back` return `T *` on success or `nullptr` when full without consuming their arguments, and throwing element construction can propagate without corrupting the container. `emplace_back` returns `T &`, `push_back` returns `void`, and both panic when full.
 - **Removal and access.** `swap_remove` replaces the removed slot with the last element and changes order. `pop_back`, `clear`, `as_span`, `get`, and iterators operate directly on the inline elements.
+
+---
+
+## Streaming I/O Contract
+
+`loia::io::Reader<R>` requires a `noexcept` method `IoResult<usize> read(Span<u8>)`. On a nonempty request, zero means EOF. A short read is valid progress. A count larger than the requested size yields `InvalidInput`. The built-in sources include `io::MemoryReader`, `io::Stdin`, `fs::File`, and `io::BufferedReader` itself.
+
+### Ownership and buffering
+
+- `io::buffered(loia::move(source))` owns its source. `io::buffered_ref(source)` borrows it. The reader supports move construction only. Moving it invalidates views and leaves the old reader at EOF.
+- The default `BufferedReader<R>` uses `SmallVec<u8, 8192>`. A long record can grow the buffer. If growth fails, the reader reports `OutOfMemory` and preserves the buffered input.
+- Passing a writable `Span<u8>` as the last argument selects `BufferedReader<R, true>`. Its buffer never grows or allocates. Empty storage yields `InvalidInput` on refill. Keep borrowed sources, memory spans, and storage alive for the reader's lifetime.
+- `fill_buf()` returns `IoResult<Span<const u8>>`. An empty span means EOF. `consume(n)` advances over buffered bytes and panics if `n` exceeds the available count. Use borrowed spans and string views before the next mutating call, move, or destruction.
+- Buffered reads can advance the source beyond the last returned record. Avoid mixing them with direct reads, seeks, or C stdio on the same stream.
+
+### Records
+
+Each method returns `IoResult<Optional<StrView>>`. A present empty view is an empty record. Clean EOF returns `nullopt` after any final unterminated record. Source errors propagate separately.
+
+| Method | Delimiter behavior |
+|---|---|
+| `read_until(char)` | Excludes and consumes the specified byte. |
+| `next_line()` | Consumes LF and strips one CR immediately before LF. A lone CR at EOF remains in the result. |
+| `next_token()` | Skips leading ASCII whitespace and consumes one trailing whitespace byte. For `"42\r\n"` it leaves LF unread. |
+
+Fixed capacity counts bytes before the delimiter, including CR in a CRLF line. An exact fit succeeds with a one-byte probe for the delimiter or EOF. On `FileTooLarge`, use `fill_buf()` and `consume(n)` to process the buffered prefix. The reader retains the probed byte for the next refill.
+
+### Raw stdin
+
+`io::read_stdin(buffer)` reads from the OS handle, retries interrupted POSIX reads, and treats Windows pipe closure as EOF. An empty destination returns zero without reading. `io::read_stdin_all(max_bytes = nullopt)` collects bytes in a `Vec<u8>` until EOF. A bounded call may consume one extra byte to detect `FileTooLarge`.
 
 ---
 

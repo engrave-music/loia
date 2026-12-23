@@ -340,6 +340,31 @@ TEST("LoiaFs/WindowsWideConversionsAndLongPaths") {
 }
 #endif
 
+TEST("LoiaFs/BufferedFileOwnership") {
+    TempDir root;
+    REQUIRE(root.ok(), "{}", root.error.c_str());
+    auto path = lpath::join(root.path, "records.txt");
+    REQUIRE(lfs::write_file_string(path, "first\nsecond").is_ok());
+    auto file = lfs::File::open(path, lfs::OpenMode::Read);
+    REQUIRE(file.is_ok());
+    {
+        auto borrowed = loia::io::buffered_ref(*file);
+        auto line = borrowed.next_line();
+        REQUIRE(line.is_ok());
+        REQUIRE(line->has_value());
+        CHECK(**line == "first");
+    }
+    REQUIRE(file->seek(0).is_ok());
+    auto owned = loia::io::buffered(loia::move(*file));
+    static_assert(loia::SameAs<decltype(owned), loia::io::FileReader>);
+    CHECK(!file->is_open());
+    REQUIRE(owned.next_line().is_ok());
+    auto line = owned.next_line();
+    REQUIRE(line.is_ok());
+    REQUIRE(line->has_value());
+    CHECK(**line == "second");
+}
+
 TEST("LoiaFs/FileAllModesSeekTellSyncCloseAndMove") {
     TempDir root;
     REQUIRE(root.ok(), "{}", root.error.c_str());

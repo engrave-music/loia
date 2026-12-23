@@ -17,6 +17,7 @@ module loia.sys;
 
 import loia.core;
 import loia.text;
+import loia.containers.seq;
 import loia.internal.os_error;
 import loia.internal.win32;
 
@@ -98,6 +99,49 @@ IoResult<void> write_fd(int fd, Span<const u8> bytes) {
 #endif
 
 } // namespace
+
+IoResult<usize> read_stdin(Span<u8> buffer) noexcept {
+    if (buffer.empty()) return usize{0};
+    const usize count = buffer.size() > 0x7ffff000u ? 0x7ffff000u : buffer.size();
+#if defined(_WIN32)
+    const HANDLE handle = GetStdHandle(STD_INPUT_HANDLE);
+    if (!handle) return detail::make_io_error(IoErrorCode::BrokenPipe, "stdin is not attached");
+    if (handle == INVALID_HANDLE_VALUE) {
+        const DWORD error = GetLastError();
+        return detail::make_win32_error(error ? error : ERROR_INVALID_HANDLE, "io::read_stdin");
+    }
+    DWORD n = 0;
+    if (!ReadFile(handle, buffer.data(), static_cast<DWORD>(count), &n, nullptr)) {
+        const DWORD error = GetLastError();
+        if (error == ERROR_BROKEN_PIPE || error == ERROR_HANDLE_EOF) return usize{0};
+        return detail::make_win32_error(error, "io::read_stdin");
+    }
+    return static_cast<usize>(n);
+#else
+    for (;;) {
+        const ssize_t n = ::read(STDIN_FILENO, buffer.data(), count);
+        if (n >= 0) return static_cast<usize>(n);
+        if (errno != EINTR) return detail::make_errno_error(errno, "io::read_stdin");
+    }
+#endif
+}
+
+IoResult<Vec<u8>> read_stdin_all(Optional<u64> max_bytes) noexcept {
+    Vec<u8> bytes;
+    u8 chunk[8192];
+    for (;;) {
+        // Read at most one byte past the limit to distinguish exact fit from overflow.
+        usize count = sizeof(chunk);
+        if (max_bytes && *max_bytes - bytes.size() < count) count = static_cast<usize>(*max_bytes - bytes.size()) + 1;
+        auto n = read_stdin({chunk, count});
+        if (!n) return Unexpected(loia::move(n.error()));
+        if (!*n) return bytes;
+        if ((max_bytes && *n > *max_bytes - bytes.size()) || *n > bytes.max_size() - bytes.size())
+            return detail::make_io_error(IoErrorCode::FileTooLarge, "stdin exceeds limit");
+        if (!bytes.try_reserve(bytes.size() + *n)) return Unexpected(IoError{.code = IoErrorCode::OutOfMemory, .message = "out of memory"});
+        bytes.append_range({chunk, *n});
+    }
+}
 
 #if defined(_WIN32)
 

@@ -3,6 +3,7 @@ import loia.alloc;
 import loia.text;
 import loia.containers.seq;
 import loia.test;
+import loia.io;
 
 extern "C" {
 void loia_custom_alloc_reset() noexcept;
@@ -21,6 +22,16 @@ int main() {
         if (values.try_push_back(5)) return 101;
         values.swap_remove(1);
         if (values[1] != 3) return 102;
+    }
+    {
+        loia::u8 storage[3];
+        auto reader = loia::io::buffered(loia::io::MemoryReader(loia::StrView("abc defg").as_bytes()), storage);
+        auto first = reader.next_token();
+        if (!first || !*first || **first != "abc") return 104;
+        auto second = reader.next_token();
+        if (second || second.error().code != loia::IoErrorCode::FileTooLarge) return 105;
+        auto input = loia::io::buffered(loia::io::MemoryReader(loia::StrView("42").as_bytes()));
+        if (!input.next_token()) return 106;
     }
     if (loia_custom_alloc_count() || loia_custom_realloc_count() || loia_custom_free_count()) return 103;
 

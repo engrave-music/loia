@@ -126,6 +126,102 @@ loia::String capture_stderr(Fn &&fn) {
 #endif
 }
 
+// Redirect only the raw standard handle. Keep the writer open until the
+// callback closes it, so waiting for a full buffer would block the test.
+template <class Fn>
+void with_stdin_pipe(loia::StrView data, Fn fn) {
+#if defined(_WIN32)
+    HANDLE reader = nullptr, writer = nullptr;
+    REQUIRE(CreatePipe(&reader, &writer, nullptr, 0) != 0);
+    const HANDLE saved = GetStdHandle(STD_INPUT_HANDLE);
+    auto close_writer = [&]() noexcept {
+        if (writer) CloseHandle(writer);
+        writer = nullptr;
+    };
+    auto restore = loia::make_defer([&]() noexcept {
+        SetStdHandle(STD_INPUT_HANDLE, saved);
+        CloseHandle(reader);
+        close_writer();
+    });
+    REQUIRE(SetStdHandle(STD_INPUT_HANDLE, reader) != 0);
+    DWORD n = 0;
+    REQUIRE(WriteFile(writer, data.data(), static_cast<DWORD>(data.size()), &n, nullptr) != 0);
+    REQUIRE(n == data.size());
+#else
+    int fds[2];
+    REQUIRE(::pipe(fds) == 0);
+    const int saved = ::dup(STDIN_FILENO);
+    REQUIRE(saved >= 0);
+    auto close_writer = [&]() noexcept {
+        if (fds[1] >= 0) ::close(fds[1]);
+        fds[1] = -1;
+    };
+    auto restore = loia::make_defer([&]() noexcept {
+        ::dup2(saved, STDIN_FILENO);
+        ::close(saved);
+        ::close(fds[0]);
+        close_writer();
+    });
+    REQUIRE(::dup2(fds[0], STDIN_FILENO) == STDIN_FILENO);
+    REQUIRE(::write(fds[1], data.data(), data.size()) == static_cast<ssize_t>(data.size()));
+#endif
+    fn(close_writer);
+}
+
+TEST("Io/StdinPipe", loia::test::Serial) {
+    static_assert(loia::io::Reader<loia::io::Stdin>);
+    static_assert(!loia::SameAs<loia::io::StdinReader, loia::io::FileReader>);
+    with_stdin_pipe("42 response\r\n", [](auto close_writer) {
+        auto in = loia::io::stdin_reader();
+        auto token = in.next_token();
+        REQUIRE(token.is_ok());
+        REQUIRE(token->has_value());
+        CHECK(loia::from_chars<int>(**token).value_or(0) == 42);
+        auto line = in.next_line();
+        REQUIRE(line.is_ok());
+        REQUIRE(line->has_value());
+        CHECK(**line == "response");
+        close_writer();
+        auto end = in.next_token();
+        REQUIRE(end.is_ok());
+        CHECK(!end->has_value());
+    });
+    with_stdin_pipe("abc", [](auto close_writer) {
+        loia::u8 storage[3];
+        auto in = loia::io::stdin_reader(storage);
+        close_writer();
+        auto line = in.next_line();
+        REQUIRE(line.is_ok());
+        REQUIRE(line->has_value());
+        CHECK(**line == "abc");
+    });
+}
+
+TEST("Io/StdinLimitsAndRawBytes", loia::test::Serial) {
+    with_stdin_pipe(loia::StrView("a\0\r\n\xFF", 5), [](auto close_writer) {
+        close_writer();
+        CHECK(loia::io::read_stdin({}).value_or(1) == 0);
+        auto bytes = loia::io::read_stdin_all(5);
+        REQUIRE(bytes.is_ok());
+        REQUIRE(bytes->size() == 5);
+        CHECK((*bytes)[1] == 0);
+        CHECK((*bytes)[2] == '\r');
+        CHECK((*bytes)[3] == '\n');
+        CHECK((*bytes)[4] == 255);
+    });
+    with_stdin_pipe("abcde", [](auto close_writer) {
+        close_writer();
+        auto limit = loia::io::read_stdin_all(2);
+        REQUIRE(!limit);
+        CHECK(limit.error().code == loia::IoErrorCode::FileTooLarge);
+        auto remaining = loia::io::read_stdin_all();
+        REQUIRE(remaining.is_ok());
+        REQUIRE(remaining->size() == 2);
+        CHECK(remaining->front() == 'd');
+        CHECK(loia::io::read_stdin_all(0).is_ok());
+    });
+}
+
 TEST("EnvTest/MissingVariable", loia::test::Serial) {
     const loia::String name = make_test_var_name("MISSING");
     EnvVarGuard guard(name);

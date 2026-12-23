@@ -402,6 +402,20 @@ cc_module_library(
 )
 
 cc_module_library(
+    name = "io",
+    interface = "modules/loia.io.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.io",
+    two_phase = True,
+    deps = [
+        ":containers_seq",
+        ":core",
+        ":sys_io_error",
+        ":text",
+    ],
+)
+
+cc_module_library(
     name = "sys",
     srcs = [
         "src/env.cpp",
@@ -428,6 +442,7 @@ cc_module_library(
         ":alloc",
         ":containers_seq",
         ":core",
+        ":io",
         ":sys_io_error",
         ":text",
     ],
@@ -721,6 +736,18 @@ cc_module_test(
 
 # Standalone granular-component linkage & macro-hygiene regression tests.
 cc_module_test(
+    name = "io_standalone_test",
+    size = "small",
+    srcs = ["tests/io_standalone_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [
+        ":core",
+        ":io",
+        ":text",
+    ],
+)
+
+cc_module_test(
     name = "sys_io_error_standalone_test",
     size = "small",
     srcs = ["tests/sys_io_error_standalone_test.cpp"],
@@ -853,6 +880,7 @@ cc_module_test(
         ":alloc",
         ":containers_seq",
         ":core",
+        ":io",
         ":test",
         ":text",
     ],

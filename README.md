@@ -28,8 +28,9 @@ See [docs/contracts.md](docs/contracts.md) for value, comparison, hashing, reloc
 | `loia.json_meta` (`//:json_meta`) | Lightweight JSON customization & metadata module (`JsonMeta<T>`, `JsonEnum<E>`, `JsonCodec<T>`, `JsonRaw`, `JsonNullable<T>`, `JsonKvMap<V>`, `JsonCase`, `JsonNullPolicy`, `JsonKindMask`, `json_fields`/`json_field`, and field modifiers) without pulling in `loia.json` or `loia.reflect`. |
 | `loia.json` (`//:json`) | Re-exports `loia.json_meta`; provides strict RFC 8259 streaming `JsonReader`/`JsonWriter`, 32-byte `Json` DOM, `JsonRef`, `JsonArray`, `JsonObject`, `parse_json`, `dump_json`, `format_json_error`, and `json_equal`. |
 | `loia.xml` (`//:xml`) | Opt-in zero-STL port of `pugixml 1.15` core DOM, in-situ parser, encoding transcoding (UTF-8/16/32/Latin-1), and serializer (`XmlDocument`, `XmlNode`, `XmlAttribute`, `XmlText`, `XmlWriter`, `XmlError`, `parse_xml`, `parse_xml_in_place`, `dump_xml`, `format_xml_error`). Routes all allocations through `loia.alloc`. |
-| `loia.sys` (`//:sys`) | Re-exports `loia.sys.io_error` (`//:sys_io_error`: `IoErrorCode`, `IoError`, `IoResult<T>`, `io_error_from_os`), and provides `process` (`loia::process::exit`), `path`, `io` (`write_stdout`/`write_stderr`, `print`/`println`/`eprint`/`eprintln`), `env`, `fs` (incl. `read_file_string`, `read_file_bytes`, `write_file_*`), `sync` (`Mutex`, `StopSource`/`StopToken`, `CondVar`, `OnceFlag`), and `thread` (`Thread`, `ThreadId`, `this_thread`). |
-| `loia` (`//:loia`) | Umbrella module re-exporting `loia.{core,mem,text,containers,json,sys}` (which transitively exposes `loia.algo.seq` and `loia.random`, `-nostdinc -nostdinc++` clean) and exposing `include/loia/macros/{assert,try}.h`. Does **not** re-export `loia.xml`, `loia.reflect`, `loia.test`, or STL bridges. |
+| `loia.io` (`//:io`) | Re-exports `loia.sys.io_error` (`//:sys_io_error`); provides the `Reader` concept, `MemoryReader`, move-only `BufferedReader<R, Fixed>`, and `buffered` / `buffered_ref` helpers (`fill_buf`/`consume`, `read`, `read_until`, `next_line`, `next_token`). |
+| `loia.sys` (`//:sys`) | Re-exports `loia.io` (and transitively `loia.sys.io_error`), and provides `process` (`loia::process::exit`), `path`, `io` (`Stdin`, `StdinReader`, `stdin_reader()`, `FileReader`, raw `read_stdin`/`read_stdin_all`, `write_stdout`/`write_stderr`, `print`/`println`/`eprint`/`eprintln`), `env`, `fs` (incl. `read_file_string`, `read_file_bytes`, `write_file_*`), `sync` (`Mutex`, `StopSource`/`StopToken`, `CondVar`, `OnceFlag`), and `thread` (`Thread`, `ThreadId`, `this_thread`). |
+| `loia` (`//:loia`) | Umbrella module re-exporting `loia.{core,mem,text,containers,json,sys}` (which transitively exposes `loia.algo.seq`, `loia.random`, and `loia.io`, `-nostdinc -nostdinc++` clean) and exposing `include/loia/macros/{assert,try}.h`. Does **not** re-export `loia.xml`, `loia.reflect`, `loia.test`, or STL bridges. |
 | `loia.reflect` (`//:reflect`) | Opt-in zero-macro compile-time aggregate reflection (`loia::reflect::*`) and table-driven JSON reflection codec (`from_json`, `from_json_dom`, `to_json`, `to_json_dom`). Struct descriptors instantiate separate callbacks for encoding, text decoding, and DOM decoding. |
 | `loia.test` (`//:test`, `//:test_main`) | Opt-in zero-STL, `-fno-exceptions`-native C++23 unit test framework (`loia::test::*`, `loia::test::macro_rt::*`) with companion `include/loia/macros/test.h`. |
 | `loia.compare` (`//:compare`) | Opt-in C++23 three-way comparison bridge (`PartialOrdering`, `WeakOrdering`, `StrongOrdering`) wrapping `libc++`'s `<__compare/ordering.h>` (fallback `<compare>`). |
@@ -134,6 +135,41 @@ int main() {
     buf.swap_remove(0); // Moves 30 into the first slot.
     auto view = buf.as_span();
     return view.size() == 2 && view[0] == 30 && view[1] == 20 ? 0 : 1;
+}
+```
+
+## Streaming I/O
+
+Use `loia::io::stdin_reader()` from `loia.sys` for token or line input. The reader keeps 8 KiB inline and grows for long records. Pass a nonempty `Span<u8>` to `stdin_reader(storage)` for a fixed buffer. The reader returns `FileTooLarge` if a record exceeds that storage. For raw bytes, use `read_stdin(buffer)` or `read_stdin_all(max_bytes)`.
+
+`loia.io` provides the same buffering for other sources. Use `io::buffered(loia::move(file))` to transfer ownership, `io::buffered_ref(file)` to borrow an open file, or `io::buffered(io::MemoryReader(bytes))` to read a borrowed byte span. Each source has its own reader type.
+
+The reader can read ahead, so keep one reader per stream. Use each returned view before the next read, move, or destruction of the reader. See [streaming I/O contracts](docs/contracts.md#streaming-io-contract) for delimiter rules, EOF, and overflow recovery.
+
+This zero-STL program reads and prints signed integers until EOF.
+
+```cpp
+import loia.core;
+import loia.text;
+import loia.sys;
+
+int main() {
+    auto in = loia::io::stdin_reader();
+    for (;;) {
+        auto tok = in.next_token();
+        if (!tok) {
+            loia::eprintln("read error: {}", loia::io_error_code_name(tok.error().code));
+            return 1;
+        }
+        if (!*tok) break; // EOF
+        auto n = loia::from_chars<loia::i64>(**tok);
+        if (!n) {
+            loia::eprintln("invalid integer: {}", **tok);
+            return 1;
+        }
+        loia::println("{}", *n);
+    }
+    return 0;
 }
 ```
 

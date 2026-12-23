@@ -4,7 +4,7 @@ import loia.core;
 import loia.alloc;
 import loia.text;
 import loia.containers.seq;
-export import loia.sys.io_error;
+export import loia.io;
 
 export namespace loia::process {
 
@@ -46,6 +46,20 @@ export namespace loia::path {
 
 export namespace loia {
 namespace io {
+
+// A single short read is valid. Zero on a nonempty request indicates EOF.
+IoResult<usize> read_stdin(Span<u8> buffer) noexcept;
+IoResult<Vec<u8>> read_stdin_all(Optional<u64> max_bytes = nullopt) noexcept;
+
+struct Stdin {
+    IoResult<usize> read(Span<u8> buffer) noexcept { return read_stdin(buffer); }
+};
+
+using StdinReader = BufferedReader<Stdin>;
+
+inline StdinReader stdin_reader() noexcept { return buffered(Stdin{}); }
+
+inline auto stdin_reader(Span<u8> storage) noexcept { return buffered(Stdin{}, storage); }
 
 // Direct unbuffered OS writes (bypassing C stdio buffering). On Windows, raw bytes
 // are written without '\n' -> '\r\n' translation. On POSIX, callers writing to pipes
@@ -310,6 +324,10 @@ IoResult<String> from_wide_z(const wchar_t *wide) noexcept;
 #endif
 
 } // namespace loia::fs
+
+export namespace loia::io {
+using FileReader = BufferedReader<fs::File>;
+} // namespace loia::io
 
 export namespace loia {
 
