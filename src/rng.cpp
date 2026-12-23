@@ -13,7 +13,7 @@ module;
 #endif
 #endif
 
-module loia.containers.seq;
+module loia.random;
 
 import loia.core;
 import loia.internal.win32;

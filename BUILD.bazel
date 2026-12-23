@@ -199,7 +199,7 @@ cc_module_library(
 )
 
 # ---------------------------------------------------------------------------
-# Layer 2: loia.text, loia.containers.*, loia.json_meta
+# Layer 2: loia.text, loia.algo.seq, loia.random, loia.containers.*, loia.json_meta
 # ---------------------------------------------------------------------------
 
 cc_module_library(
@@ -234,20 +234,42 @@ cc_module_library(
 )
 
 cc_module_library(
-    name = "containers_seq",
-    srcs = [
-        "src/rng.cpp",
-        "src/vec.cpp",
+    name = "algo_seq",
+    interface = "modules/algo_seq.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.algo.seq",
+    two_phase = True,
+    deps = [
+        ":alloc",
+        ":core",
     ],
+)
+
+cc_module_library(
+    name = "random",
+    srcs = ["src/rng.cpp"],
     impl_copts = IMPL_COPTS,
     implementation_deps = [":win32_internal"],
+    interface = "modules/loia.random.cppm",
+    interface_copts = INTERFACE_STRICT_COPTS,
+    module_name = "loia.random",
+    two_phase = True,
+    deps = [":core"],
+)
+
+cc_module_library(
+    name = "containers_seq",
+    srcs = ["src/vec.cpp"],
+    impl_copts = IMPL_COPTS,
     interface = "modules/containers_seq.cppm",
     interface_copts = INTERFACE_STRICT_COPTS,
     module_name = "loia.containers.seq",
     two_phase = True,
     deps = [
+        ":algo_seq",
         ":alloc",
         ":core",
+        ":random",
     ],
 )
 
@@ -582,6 +604,39 @@ cc_module_test(
         ":loia",
         ":test",
         ":test_main",
+    ],
+)
+
+cc_module_test(
+    name = "algo_seq_standalone_test",
+    size = "small",
+    srcs = ["tests/algo_seq_standalone_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [
+        ":algo_seq",
+        ":core",
+    ],
+)
+
+cc_module_test(
+    name = "random_standalone_test",
+    size = "small",
+    srcs = ["tests/random_standalone_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [
+        ":core",
+        ":random",
+    ],
+)
+
+cc_module_test(
+    name = "containers_seq_compat_test",
+    size = "small",
+    srcs = ["tests/containers_seq_compat_test.cpp"],
+    impl_copts = STRICT_TEST_COPTS,
+    deps = [
+        ":containers_seq",
+        ":core",
     ],
 )
 
