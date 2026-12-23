@@ -1381,10 +1381,13 @@ TEST("InplaceVec/ThrowingCopyAndEmplace", loia::test::Serial) {
         loia::InplaceVec<Item, 3> dst;
         dst.emplace_back(9);
         Item::copy_countdown = 1;
+        CHECK_THROWS((loia::InplaceVec<Item, 3>(src)), ThrowErr);
+        CHECK(Item::live == 3);
+        Item::copy_countdown = 1;
         CHECK_THROWS(dst = src, ThrowErr);
         CHECK(Item::live == 3);
         CHECK(dst.size() == 1);
-        CHECK(dst.front().value == 9);
+        CHECK(dst.front().value == 1);
         Item::default_countdown = 0;
         CHECK_THROWS(loia::ignore = src.try_emplace_back(), ThrowErr);
         CHECK(src.size() == 2);

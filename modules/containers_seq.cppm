@@ -837,9 +837,9 @@ struct InplaceStorage {
 };
 
 // C++23 constant evaluation cannot cast byte storage to T*. A union gives
-// scalar arrays representation copies even when the tail is uninitialized.
+// trivial arrays representation copies even when the tail is uninitialized.
 template <class T, usize N>
-    requires(N > 0 && is_scalar_v<T>)
+    requires(N > 0 && is_trivially_default_constructible_v<T> && is_trivially_move_assignable_v<T> && is_trivially_copyable_v<T>)
 struct InplaceStorage<T, N> {
     union {
         T items[N];
@@ -867,14 +867,17 @@ struct InplaceStorage<T, 0> {
 
 } // namespace detail
 
-template <SingleObjectType T, usize N, class SizeT = detail::InplaceSize<N>>
+enum class InplaceVecCopy : u8 { Active, Trivial };
+
+template <SingleObjectType T, usize N, class SizeT = detail::InplaceSize<N>, InplaceVecCopy Copy = InplaceVecCopy::Active>
     requires(SameAs<T, remove_cv_t<T>> && UnsignedIntegral<SizeT> && SameAs<SizeT, remove_cv_t<SizeT>> && !SameAs<SizeT, bool> &&
-             N <= Limits<SizeT>::max())
+             N <= Limits<SizeT>::max() &&
+             (Copy == InplaceVecCopy::Active || (Copy == InplaceVecCopy::Trivial && is_trivially_copyable_v<T>) ))
 class InplaceVec {
     static_assert(NothrowRelocatable<T>, "loia::InplaceVec requires nothrow-movable, nothrow-destructible element types");
     static_assert(N <= Limits<usize>::max() / sizeof(T));
 
-    static constexpr bool trivial = is_trivially_copyable_v<T>;
+    static constexpr bool trivial = Copy == InplaceVecCopy::Trivial;
     [[no_unique_address]] detail::InplaceStorage<T, N> storage_;
     SizeT size_ = 0;
 
@@ -895,18 +898,18 @@ public:
         requires(trivial && is_copy_constructible_v<T>)
     = default;
 
-    InplaceVec(const InplaceVec &other) noexcept(is_nothrow_copy_constructible_v<T>)
+    constexpr InplaceVec(const InplaceVec &other) noexcept(is_nothrow_copy_constructible_v<T>)
         requires(!trivial && is_copy_constructible_v<T>)
         : InplaceVec() {
         // Delegation ensures the constructed prefix is destroyed if a copy throws.
-        for (const T &value : other) emplace_back(value);
+        copy_from(other);
     }
 
     constexpr InplaceVec(InplaceVec &&) noexcept
         requires(trivial)
     = default;
 
-    InplaceVec(InplaceVec &&other) noexcept
+    constexpr InplaceVec(InplaceVec &&other) noexcept
         requires(!trivial)
     {
         move_from(other);
@@ -916,13 +919,12 @@ public:
         requires(trivial && is_copy_constructible_v<T>)
     = default;
 
-    InplaceVec &operator=(const InplaceVec &other) noexcept(is_nothrow_copy_constructible_v<T>)
+    constexpr InplaceVec &operator=(const InplaceVec &other) noexcept(is_nothrow_copy_constructible_v<T>)
         requires(!trivial && is_copy_constructible_v<T>)
     {
         if (this != &other) {
-            InplaceVec staged(other);
             clear();
-            move_from(staged);
+            copy_from(other);
         }
         return *this;
     }
@@ -931,14 +933,12 @@ public:
         requires(trivial)
     = default;
 
-    InplaceVec &operator=(InplaceVec &&other) noexcept
+    constexpr InplaceVec &operator=(InplaceVec &&other) noexcept
         requires(!trivial)
     {
         if (this != &other) {
-            // An element of *this may own the source vector.
-            InplaceVec staged(loia::move(other));
             clear();
-            move_from(staged);
+            move_from(other);
         }
         return *this;
     }
@@ -1047,14 +1047,26 @@ public:
     }
 
 private:
-    void move_from(InplaceVec &other) noexcept {
+    constexpr void copy_from(const InplaceVec &other) noexcept(is_nothrow_copy_constructible_v<T>) {
+        if constexpr (is_trivially_copyable_v<T>) {
+            if !consteval {
+                if (!other.empty()) loia::mem_copy(data(), other.data(), other.size() * sizeof(T));
+                size_ = other.size_;
+                return;
+            }
+        }
+        // Commit each element separately so a throwing copy leaves a valid prefix.
+        for (const T &value : other) emplace_back(value);
+    }
+
+    constexpr void move_from(InplaceVec &other) noexcept {
         loia::relocate_n(other.data(), other.size(), data());
         size_ = loia::exchange(other.size_, SizeT{0});
     }
 };
 
-template <class T, usize N, class SizeT>
-struct IsTriviallyRelocatable<InplaceVec<T, N, SizeT>> : bool_constant<is_trivially_relocatable_v<T>> {};
+template <class T, usize N, class SizeT, InplaceVecCopy Copy>
+struct IsTriviallyRelocatable<InplaceVec<T, N, SizeT, Copy>> : bool_constant<is_trivially_relocatable_v<T>> {};
 
 } // namespace loia
 

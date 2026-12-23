@@ -16,7 +16,7 @@ static_assert(sizeof(InplaceVec<u8, 255>) == 256);
 static_assert(sizeof(InplaceVec<u8, 256>) == 258);
 static_assert(sizeof(InplaceVec<u8, 65536>) == 65540);
 static_assert(sizeof(InplaceVec<u8, 4, u32>) == 8);
-static_assert(is_trivially_copyable_v<InplaceVec<int, 8>>);
+static_assert(!is_trivially_copyable_v<InplaceVec<int, 8>>);
 static_assert(TriviallyRelocatable<InplaceVec<int, 8>>);
 static_assert(noexcept(declval<InplaceVec<int, 2> &>().try_emplace_back(3)));
 
@@ -31,6 +31,25 @@ static_assert([] {
     return copy.size() == 1 && copy.front() == 7 && v.size() == 3 && v.as_span()[1] == 4;
 }());
 
+struct Point {
+    int x;
+    int y;
+};
+
+constexpr auto make_points() {
+    InplaceVec<Point, 8> v;
+    v.emplace_back(1, 2);
+    v.push_back({3, 4});
+    auto copy = v;
+    copy.swap_remove(0);
+    v = copy;
+    copy = move(v);
+    return copy;
+}
+
+constexpr auto points = make_points();
+static_assert(points.size() == 1 && points.front().x == 3 && points.as_span()[0].y == 4);
+
 struct Action {
     u32 id = 0;
     u32 flags = 0;
@@ -38,12 +57,51 @@ struct Action {
 };
 
 using Menu = InplaceVec<Action, 512>;
-static_assert(is_trivially_copyable_v<Menu>);
+using Snapshot = InplaceVec<Action, 512, u16, InplaceVecCopy::Trivial>;
+static_assert(is_trivially_copyable_v<Snapshot>);
+static_assert(sizeof(Snapshot) == sizeof(Menu));
+static_assert(!is_trivially_copyable_v<Menu>);
 static_assert(sizeof(Menu) == 512 * sizeof(Action) + alignof(Action));
 static_assert(SameAs<decltype(declval<const Menu &>().as_span()), Span<const Action>>);
 static_assert(SameAs<decltype(declval<const Menu &>().get(0)), Optional<const Action &>>);
 
+TEST("InplaceVec/ActiveCopiesLeaveSpareStorageUntouched") {
+    InplaceVec<u8, 512> src, dst;
+    for (usize i = 0; i < src.capacity(); ++i) {
+        src.push_back(11);
+        dst.push_back(22);
+    }
+    // Keep the unused bytes initialized and inspect their representation only.
+    src.clear();
+    src.push_back(42);
+    dst = src;
+    REQUIRE(dst.size() == 1);
+    CHECK(dst.front() == 42);
+    u8 tail = 0;
+    mem_copy(&tail, dst.data() + 511, 1);
+    CHECK(tail == 22);
+    src.front() = 17;
+    dst = move(src);
+    CHECK(src.empty());
+    REQUIRE(dst.size() == 1);
+    CHECK(dst.front() == 17);
+    mem_copy(&tail, dst.data() + 511, 1);
+    CHECK(tail == 22);
+    auto &alias = dst;
+    dst = alias;
+    dst = move(alias);
+    REQUIRE(dst.size() == 1);
+    CHECK(dst.front() == 17);
+    dst = src;
+    CHECK(dst.empty());
+}
+
 TEST("InplaceVec/CompactSnapshot") {
+    Snapshot snapshot;
+    snapshot.emplace_back(7, 1, 2);
+    Snapshot clone = snapshot;
+    CHECK(clone.front().id == 7);
+    CHECK(clone.data() != snapshot.data());
     Menu menu;
     for (u32 i = 0; i < menu.capacity(); ++i) REQUIRE(menu.try_push_back(Action{i, 1, 2}));
     CHECK(menu.full());
@@ -89,10 +147,11 @@ struct alignas(64) Owner {
     int *live;
     Owner *self;
     int id;
+    int moves = 0;
 
     Owner(int &count, int value) noexcept : live(&count), self(this), id(value) { ++*live; }
 
-    Owner(Owner &&other) noexcept : Owner(*other.live, exchange(other.id, -1)) {}
+    Owner(Owner &&other) noexcept : Owner(*other.live, exchange(other.id, -1)) { moves = other.moves + 1; }
 
     ~Owner() noexcept {
         CHECK(self == this);
@@ -123,7 +182,9 @@ TEST("InplaceVec/MoveOnlyNonAssignable") {
         CHECK(a.empty());
         CHECK(b.size() == 2);
         a.emplace_back(live, 4);
+        const int moves = b.front().moves;
         a = move(b);
+        CHECK(a.front().moves == moves + 1);
         CHECK(b.empty());
         CHECK(a.front().id == 3);
         CHECK(a.back().id == 2);
