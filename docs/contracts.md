@@ -48,10 +48,11 @@ Use `std::weak_ordering` or `std::partial_ordering` when member types have weake
 
 - **`loia.algo.seq` (`//:algo_seq`)** owns `Less`, `min`/`max`/`minmax`/`clamp`, `gcd`/`lcm`, and the sequence algorithms previously defined in `loia.containers.seq`. It depends on `loia.core` and `loia.alloc` (`stable_sort` can allocate temporary storage when the caller supplies no buffer).
 - **`loia.random` (`//:random`)** owns `SplitMix64`, `Xoshiro256`, and `os_random_bytes`. It depends on `loia.core` and uses `//:win32_internal` privately.
-- **`loia.io` (`//:io`)** owns the generic streaming reader API (`loia::io::Reader`, `MemoryReader`, `BufferedReader<R, Fixed>`, `buffered`, `buffered_ref`) and re-exports `loia.sys.io_error` (`//:sys_io_error`). It depends only on `loia.core`, `loia.containers.seq`, `loia.text`, and `loia.sys.io_error` with no OS calls.
-- **`loia.sys` (`//:sys`)** re-exports `loia.io` (and transitively `loia.sys.io_error`) and adds OS-backed readers and stdin helpers (`Stdin`, `StdinReader`, `stdin_reader()`, `FileReader`, `read_stdin`, `read_stdin_all`) alongside `process`, `path`, `io`, `env`, `fs`, `sync`, and `thread`.
+- **`loia.scan` (`//:scan`)** owns compile-time-checked pattern scanning (`Scannable`, `ScanString`, `ScanError`, `ScanErrorCode`, `scan`, `scan_prefix`). It depends only on `loia.core` and `loia.text` with no allocations or OS calls.
+- **`loia.io` (`//:io`)** owns the generic streaming reader API (`loia::io::Reader`, `MemoryReader`, `BufferedReader<R, Fixed>`, `buffered`, `buffered_ref`, `InputError`, `InputResult`) and re-exports `loia.scan` (`//:scan`) and `loia.sys.io_error` (`//:sys_io_error`). It depends only on `loia.core`, `loia.containers.seq`, `loia.text`, `loia.scan`, and `loia.sys.io_error` with no OS calls.
+- **`loia.sys` (`//:sys`)** re-exports `loia.io` (and transitively `loia.scan` and `loia.sys.io_error`) and adds OS-backed readers and stdin helpers (`Stdin`, `StdinReader`, `stdin_reader()`, `FileReader`, `read_stdin`, `read_stdin_all`) alongside `process`, `path`, `io`, `env`, `fs`, `sync`, and `thread`.
 
-The sequence module `loia.containers.seq` re-exports `loia.algo.seq` and `loia.random` for compatibility (preserving access through `loia.containers` and `loia`), and umbrella `loia` re-exports `loia.sys` (transitively exposing `loia.io`). When importing granular modules directly, import `loia.core` explicitly for core types such as `loia::Span` and `loia::u64`.
+The sequence module `loia.containers.seq` re-exports `loia.algo.seq` and `loia.random` for compatibility (preserving access through `loia.containers` and `loia`), and umbrella `loia` re-exports `loia.sys` (transitively exposing `loia.io` and `loia.scan`). When importing granular modules directly, import `loia.core` explicitly for core types such as `loia::Span` and `loia::u64`.
 
 ---
 
@@ -239,9 +240,69 @@ Each method returns `IoResult<Optional<StrView>>`. A present empty view is an em
 
 Fixed capacity counts bytes before the delimiter, including CR in a CRLF line. An exact fit succeeds with a one-byte probe for the delimiter or EOF. On `FileTooLarge`, use `fill_buf()` and `consume(n)` to process the buffered prefix. The reader retains the probed byte for the next refill.
 
+### Typed reads
+
+`io::InputResult<T>` is `Expected<Optional<T>, io::InputError>`, where `InputError` is `ErrorSet<IoError, ScanError>`. Clean EOF yields an empty `Optional`. After checking for errors, use `result->has_value()` to test for a value. This works even for `next<bool>()`, where a present `false` is valid data.
+
+- `next<T>()` parses one complete token. A parse error consumes that token.
+- `scan<Ts...>(fmt)` matches one complete line and returns an `InputResult<Tuple<Ts...>>`. A parse error consumes that line.
+- An I/O failure preserves the buffered record for retry or recovery. A returned `StrView` borrows the buffer until the next mutating call, move, or destruction.
+
 ### Raw stdin
 
 `io::read_stdin(buffer)` reads from the OS handle, retries interrupted POSIX reads, and treats Windows pipe closure as EOF. An empty destination returns zero without reading. `io::read_stdin_all(max_bytes = nullopt)` collects bytes in a `Vec<u8>` until EOF. A bounded call may consume one extra byte to detect `FileTooLarge`.
+
+---
+
+## Scanning Contract
+
+`loia.scan` (`//:scan`, re-exported by `loia.io`, `loia.sys`, and `loia`) provides `noexcept`, zero-allocation pattern scanning over `StrView`.
+
+- `scan_prefix<Ts...>(input, fmt)` returns `Expected<Parsed<Tuple<Ts...>>, ScanError>`, leaving any unconsumed suffix in `Parsed::rest`.
+- `scan<Ts...>(input, fmt)` calls `scan_prefix` and requires `rest.empty()`, returning `ScanErrorCode::TrailingInput` otherwise.
+- `loia::Tuple` does not specialize `std::tuple_size` in zero-STL builds; extract fields with `loia::get<I>(tuple)`.
+
+### Compile-time pattern checking
+
+`ScanString<Ts...>` validates the format string in `consteval` (failing compilation via `loia::consteval_fail` on invalid patterns) and stores pre-split literal/specifier parts so runtime scanning never reparses the pattern:
+
+- The number of placeholders must equal `sizeof...(Ts)`. Zero-field patterns (`scan<>(input, "literal")`) are allowed.
+- `{{` and `}}` escape literal `{` and `}`. Unmatched `}` or malformed `{...}` fails compilation.
+- Adjacent fields (`"{}{}"`) are rejected. Separate fields with a literal or ASCII whitespace.
+- Each placeholder is `{}` or `{:<spec>}` (a single specifier character; no field indices, widths, or flags), and `<spec>` must be valid for the corresponding `Ts` type.
+
+### ASCII whitespace and literals
+
+- ASCII whitespace is defined by `loia::is_ascii_space` (`' '`, `'\t'`, `'\n'`, `'\v'`, `'\f'`, `'\r'`).
+- Any contiguous run of ASCII whitespace in a pattern literal matches **one or more** ASCII whitespace bytes in the input. Missing whitespace yields `LiteralMismatch`.
+- Non-whitespace characters (and escaped `{{` / `}}`) match byte-for-byte.
+
+### Supported types and formats (`Scannable<T>`)
+
+`Scannable<T>` accepts unqualified (`remove_cv_t<T>`) types from the table below:
+
+| Type | Valid specifiers | Parsing rules |
+| --- | --- | --- |
+| Integers (`CharconvInt`: signed/unsigned `<= 64`-bit, excluding `bool` and char types) | `{}`, `{:d}` (base 10), `{:x}`/`{:X}` (base 16), `{:o}` (base 8), `{:b}` (base 2) | Parsed via `loia::from_chars_prefix<T>(rest, radix)`. Optional leading `-` for signed types; no leading `+`, no `0x`/`0o`/`0b` prefixes, and no implicit leading whitespace skipping. Hex digits are case-insensitive. |
+| Floats (`f32`, `f64`) | `{}`, `{:f}`, `{:g}` | Parsed via `loia::from_chars_prefix<T>(rest)`. Decimal notation with optional leading `-`, integer/fractional digits with optional `.`, and optional `e`/`E` exponent with optional `+`/`-`. No leading `+`, no `inf`/`nan`, and no hex floats. |
+| `bool` | `{}` only | Matches exact lowercase `"true"` or `"false"`; anything else yields `InvalidValue`. |
+| `char` | `{}`, `{:c}` | Consumes exactly one byte (including whitespace). |
+| `StrView` | `{}`, `{:s}` | Borrows a nonempty slice directly from `input` without allocating, stopping at the first ASCII whitespace byte or the first full match of the immediately following literal (so `"{}->{}"` matches `"a-b"` in `"a-b->7"`, and `"{}: {}"` stops at `": "`). Zero matched bytes yields `MissingField`. The slice shares `input`'s lifetime. |
+
+### Errors and recovery
+
+`ScanError` carries `{ ScanErrorCode code; usize offset; usize field; }`, where `offset` is the byte offset in `input` where matching failed (the mismatching literal byte, the start of the failed field, or the start of trailing input) and `field` is the count of fields already matched (`0..sizeof...(Ts)`):
+
+| `ScanErrorCode` | Meaning |
+| --- | --- |
+| `LiteralMismatch` | Input did not match a literal character or lacked required ASCII whitespace. |
+| `MissingField` | Input ended where a field was expected, or a `StrView` field matched zero bytes. |
+| `InvalidValue` | Malformed integer, float, or `bool` token. |
+| `Overflow` | Integer outside `[min(T), max(T)]`, or float magnitude rounding to `±infinity`. |
+| `Underflow` | Non-zero float magnitude rounding to `±0.0`. |
+| `TrailingInput` | `scan` reports bytes remaining after the final literal. `scan_prefix` returns them in `Parsed::rest`. |
+
+`scan` and `scan_prefix` never mutate `input` or allocate; callers can inspect `offset`/`field`, retry with an alternate pattern, or advance through `Parsed::rest`. For stream recovery on `BufferedReader`, see [Typed reads](#typed-reads).
 
 ---
 
